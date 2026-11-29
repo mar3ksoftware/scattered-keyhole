@@ -85,11 +85,32 @@ jobs:
           cd mobile
           TAG="${{ github.event.release.tag_name || inputs.tag }}"
           cp build/app/outputs/flutter-apk/app-release.apk "Scattered-Keyhole-$TAG-android.apk"
+
+          # Linux bundle (tar.xz) for manual extraction.
           stage="Scattered-Keyhole-$TAG-linux-x64"
           mkdir -p "$stage"
           cp -a build/linux/x64/release/bundle/. "$stage/"
           tar -cJf "Scattered-Keyhole-$TAG-linux-x64.tar.xz" "$stage"
-          rm -rf "$stage"
+
+          # AppImage: wrap the bundle in an AppDir and run appimagetool.
+          APPDIR="Scattered-Keyhole-$TAG.AppDir"
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+          cp -a build/linux/x64/release/bundle/. "$APPDIR/usr/bin/"
+          cat > "$APPDIR/Scattered-Keyhole.desktop" <<DESKTOP
+          [Desktop Entry]
+          Name=Scattered Keyhole
+          Exec=scattered_keyhole
+          Icon=scattered-keyhole
+          Type=Application
+          Categories=Network;Chat;
+          DESKTOP
+          cp "$APPDIR/Scattered-Keyhole.desktop" "$APPDIR/usr/share/applications/"
+          ln -s usr/bin/scattered_keyhole "$APPDIR/AppRun"
+          # appimagetool
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
+          chmod +x /tmp/appimagetool
+          ARCH=x86_64 /tmp/appimagetool "$APPDIR" "Scattered-Keyhole-$TAG-x86_64.AppImage"
+          rm -rf "$stage" "$APPDIR"
 
       - name: Attach to release
         uses: softprops/action-gh-release@v2
@@ -98,3 +119,4 @@ jobs:
           files: |
             mobile/Scattered-Keyhole-${{ github.event.release.tag_name || inputs.tag }}-android.apk
             mobile/Scattered-Keyhole-${{ github.event.release.tag_name || inputs.tag }}-linux-x64.tar.xz
+            mobile/Scattered-Keyhole-${{ github.event.release.tag_name || inputs.tag }}-x86_64.AppImage
