@@ -577,8 +577,6 @@ Wszystkie punkty roadmapy (1-9) sa ukonczone:
 8. Polaczenia - 1:1 glos/wideo + polaczenia grupowe (mesh do 6 / SFU przez LiveKit) + ustawienia audio.
 9. Hardening bezpieczenstwa + pelny przeglad bezpieczenstwa.
 
-Szczegoly: `.slim/roadmap.md` oraz `.slim/notes/`.
-
 ## Licencja
 
 Scattered Keyhole jest wolnym oprogramowaniem na licencji GNU Affero General Public License w wersji 3.0 - pelny tekst w pliku [LICENSE](LICENSE).

@@ -582,8 +582,6 @@ All roadmap items (1-9) are complete:
 8. Calls — 1:1 voice/video + group calls (mesh up to 6 / SFU via LiveKit) + audio settings.
 9. Security hardening + full security sweep.
 
-See `.slim/roadmap.md` for the full spec and `.slim/notes/` for lane briefs and contracts.
-
 ## License
 
 Scattered Keyhole is free software under the GNU Affero General Public License v3.0 — see [LICENSE](LICENSE) for the full text.
