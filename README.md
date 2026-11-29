@@ -476,6 +476,30 @@ What the server stores:
 
 What the server never stores: message bodies (E2EE, relay only), session state beyond the in-memory registry.
 
+### Optional persistence (persistent rooms)
+
+By default the server is fully ephemeral — no message history survives a restart
+(`PERSISTENCE_ENABLED=false`). A host can opt in with env vars:
+
+- `PERSISTENCE_ENABLED=true` — master switch; enables persistent rooms.
+- `PERSISTENT_DEFAULT=true` — new rooms/DMs default to persistent (default false).
+- `ALLOW_DM_PERSISTENCE=true` — allow DMs to persist (default false).
+- `ALLOW_GROUP_PERSISTENCE=true` — allow groups to persist (default true when enabled).
+- `MAX_MESSAGES_PER_ROOM=10000` — per-room cap.
+- `MAX_MEDIA_BYTES_TOTAL=1073741824` — server-wide disk quota for media blobs.
+- `MEDIA_DIR=./media` — blob storage path.
+- `WIPE_ON_STARTUP=true` — delete history on boot (restores crash-wipe).
+- `PERSISTENT_MEDIA=true` — persist media blobs alongside messages.
+- `MESSAGE_TTL_MAX=0` — cap disappearing timers in persistent rooms (0 = no cap).
+
+Group admins toggle persistence per room (server policy permitting). Persistent
+rooms get store-and-forward offline delivery; ephemeral rooms stay fail-fast.
+
+Privacy note: persistent rooms keep an encrypted copy of history on the server.
+A compromise of a member's long-term identity key exposes their readable
+history — forward secrecy applies only to ephemeral rooms. This trade-off is
+documented and the feature is opt-in per host and per room.
+
 Known limitations, accepted by design:
 
 - **The server sees metadata.** Usernames, group membership, presence, e2ee public keys, group names and descriptions, and disappearing-message timer settings are visible to the server because it is the relay. TLS protects them from network observers only — not from the server operator.
