@@ -389,6 +389,7 @@ export type GroupUpdatedPayload = {
   readonly name: string;
   readonly description: string;
   readonly topology?: CallTopology;
+  readonly persistent?: boolean;
   readonly u: string;
   readonly timestamp: number;
 };

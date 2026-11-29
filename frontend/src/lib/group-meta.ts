@@ -77,6 +77,7 @@ export function applyGroupUpdated(
     readonly name: string;
     readonly description: string;
     readonly topology?: CallTopology;
+    readonly persistent?: boolean;
   },
 ): readonly GroupInfo[] {
   const index = groups.findIndex((g) => g.groupId === update.groupId);
@@ -89,6 +90,7 @@ export function applyGroupUpdated(
     name: update.name,
     description: update.description,
     ...(update.topology !== undefined ? { topology: update.topology } : {}),
+    ...(update.persistent !== undefined ? { persistent: update.persistent } : {}),
   };
   return next;
 }
