@@ -1,3 +1,4 @@
+import 'message.dart';
 import 'group_call.dart';
 import 'json_utils.dart';
 
@@ -404,8 +405,9 @@ class GroupUpdatedPayload {
     required this.u,
     required this.timestamp,
     this.topology,
+    this.persistent,
   });
-
+ 
   factory GroupUpdatedPayload.fromJson(Map<String, dynamic> json) {
     return GroupUpdatedPayload(
       groupId: readString(json['groupId']),
@@ -418,6 +420,7 @@ class GroupUpdatedPayload {
       topology: json['topology'] is String
           ? CallTopology.normalize(json['topology'])
           : null,
+      persistent: json['persistent'] is bool ? json['persistent'] as bool : null,
     );
   }
 
@@ -431,4 +434,64 @@ class GroupUpdatedPayload {
 
   /// Optional new topology; absent on older servers (keep the current one).
   final String? topology;
+
+  /// Optional new persistence flag; absent on older servers (keep current).
+  final bool? persistent;
+}
+
+/// Outbound `group:persistent:set` — admin-only persistence toggle.
+class GroupPersistentPayload {
+  const GroupPersistentPayload({required this.groupId, required this.persistent});
+
+  factory GroupPersistentPayload.fromJson(Map<String, dynamic> json) {
+    return GroupPersistentPayload(
+      groupId: readString(json['groupId']),
+      persistent: json['persistent'] == true,
+    );
+  }
+
+  final String groupId;
+  final bool persistent;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'groupId': groupId,
+        'persistent': persistent,
+      };
+}
+
+/// Outbound `group:history` — request stored messages since a cursor.
+class GroupHistoryPayload {
+  const GroupHistoryPayload({required this.groupId, this.since});
+
+  factory GroupHistoryPayload.fromJson(Map<String, dynamic> json) {
+    return GroupHistoryPayload(
+      groupId: readString(json['groupId']),
+      since: json['since'] is int ? json['since'] as int : null,
+    );
+  }
+
+  final String groupId;
+  final int? since;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'groupId': groupId,
+        if (since != null) 'since': since,
+      };
+}
+
+/// Inbound `group:history:result`.
+class GroupHistoryResultPayload {
+  const GroupHistoryResultPayload({required this.groupId, required this.messages});
+
+  factory GroupHistoryResultPayload.fromJson(Map<String, dynamic> json) {
+    return GroupHistoryResultPayload(
+      groupId: readString(json['groupId']),
+      messages: readList(json['messages'])
+          .map((entry) => GroupMessage.fromJson(asJsonMap(entry)))
+          .toList(),
+    );
+  }
+
+  final String groupId;
+  final List<GroupMessage> messages;
 }

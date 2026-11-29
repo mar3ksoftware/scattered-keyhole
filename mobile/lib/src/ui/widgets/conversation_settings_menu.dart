@@ -17,6 +17,8 @@ class ConversationSettingsMenu extends StatelessWidget {
     this.onEditGroup,
     this.topology,
     this.onTopology,
+    this.persistent,
+    this.onPersistent,
   });
 
   final int timerSeconds;
@@ -32,6 +34,12 @@ class ConversationSettingsMenu extends StatelessWidget {
   /// Admin-only topology switch; null hides the section for non-admins.
   final void Function(String topology)? onTopology;
 
+  /// Current persistence flag for group conversations; null hides the section.
+  final bool? persistent;
+
+  /// Admin-only persistence toggle; null hides it for non-admins.
+  final void Function(bool persistent)? onPersistent;
+
   void _select(int seconds) {
     if (disabled) return;
     (onSelect ?? onSelectTimer)?.call(seconds);
@@ -39,10 +47,11 @@ class ConversationSettingsMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         const Padding(
           padding: EdgeInsets.fromLTRB(12, 8, 12, 4),
           child: Text(
@@ -99,7 +108,22 @@ class ConversationSettingsMenu extends StatelessWidget {
               ),
             ),
         ],
+        if (onPersistent != null) ...[
+          const Divider(height: 16),
+          TextButton(
+            key: const Key('persistent-toggle'),
+            onPressed: disabled ? null : () => onPersistent!(persistent != true),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Persistent history'),
+                if (persistent == true) const Text('✓'),
+              ],
+            ),
+          ),
+        ],
       ],
+    ),
     );
   }
 }

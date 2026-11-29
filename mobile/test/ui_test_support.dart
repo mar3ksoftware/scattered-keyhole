@@ -224,6 +224,14 @@ class FakeSocketService implements SocketService {
       _record(ChatEvents.groupTopology, payload);
 
   @override
+  void sendGroupPersistentSet(GroupPersistentPayload payload) =>
+      _record(ChatEvents.groupPersistentSet, payload);
+
+  @override
+  void sendGroupHistory(GroupHistoryPayload payload) =>
+      _record(ChatEvents.groupHistory, payload);
+
+  @override
   void sendGroupCallJoin(GroupCallJoinPayload payload) =>
       _record(ChatEvents.groupCallJoin, payload);
 
@@ -457,6 +465,15 @@ class FakeSocketService implements SocketService {
   Unsubscribe onGroupUpdated(void Function(GroupUpdatedPayload payload) handler) {
     return _register(ChatEvents.groupUpdated, (data) {
       handler(data! as GroupUpdatedPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onGroupHistoryResult(
+    void Function(GroupHistoryResultPayload payload) handler,
+  ) {
+    return _register(ChatEvents.groupHistoryResult, (data) {
+      handler(data! as GroupHistoryResultPayload);
     });
   }
 

@@ -74,6 +74,18 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     _voice = VoiceRecorderController(onSend: _sendVoiceFile);
+    _maybeLoadHistory();
+  }
+
+  void _maybeLoadHistory() {
+    final id = _groupId;
+    if (id == null) return;
+    for (final group in _controller.groups) {
+      if (group.groupId == id && group.persistent) {
+        _controller.loadGroupHistory(id);
+        return;
+      }
+    }
   }
 
   @override
@@ -93,6 +105,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _editing = null;
       _safetyNumber = null;
       _controller.stopTyping();
+      _maybeLoadHistory();
     }
   }
 
@@ -415,6 +428,14 @@ class _ChatScreenState extends State<ChatScreen> {
                             onTopology: group != null &&
                                     (group.isAdmin(_controller.me?.username))
                                 ? (next) => _controller.setGroupTopology(
+                                      group.groupId,
+                                      next,
+                                    )
+                                : null,
+                            persistent: group?.persistent,
+                            onPersistent: group != null &&
+                                    (group.isAdmin(_controller.me?.username))
+                                ? (next) => _controller.setGroupPersistent(
                                       group.groupId,
                                       next,
                                     )
