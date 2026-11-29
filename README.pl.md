@@ -563,6 +563,22 @@ Testy steruja prawdziwymi klientami `ChatController` podlaczonymi do dzialajaceg
 - **Ponizej 250 LOC.** Kazdy plik produkcyjny miesci sie w 250 liniach.
 - **Tylko nazwane eksporty.** Zadnych `export default` gdziekolwiek.
 
+## Status roadmapy
+
+Wszystkie punkty roadmapy (1-9) sa ukonczone:
+
+1. Pakiet przekazywania Tier-1 (pisanie, potwierdzenia przeczytania DM, odpowiedzi, reakcje, edycja/usuwanie, nieprzeczytane, wzmianki, profile).
+2. Tier-2 glos + ankiety.
+3. Timery znikajacych wiadomosci, przypiecia, metadane grup.
+4. Uprawnienia per pokoj, role, widocznosc.
+5. Kolejka offline - wchlonieta przez punkt 7 (store-and-forward dla pokojow trwalych).
+6. Numery bezpieczenstwa + kryptografia post-kwantowa (hybrydowa wymiana kluczy PQ).
+7. Opcjonalna trwalosc (pokoje trwale) - opcjonalna per host i per pokoj.
+8. Polaczenia - 1:1 glos/wideo + polaczenia grupowe (mesh do 6 / SFU przez LiveKit) + ustawienia audio.
+9. Hardening bezpieczenstwa + pelny przeglad bezpieczenstwa.
+
+Szczegoly: `.slim/roadmap.md` oraz `.slim/notes/`.
+
 ## Licencja
 
 Scattered Keyhole jest wolnym oprogramowaniem na licencji GNU Affero General Public License w wersji 3.0 - pelny tekst w pliku [LICENSE](LICENSE).
