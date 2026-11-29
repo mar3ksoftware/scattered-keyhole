@@ -17,6 +17,8 @@ Future<int?> showConversationSettingsSheet(
   VoidCallback? onEditGroup,
   String? topology,
   void Function(String topology)? onTopology,
+  bool? persistent,
+  void Function(bool persistent)? onPersistent,
   ChatController? controller,
   ConversationTarget? target,
   GroupInfo? group,
@@ -56,6 +58,8 @@ Future<int?> showConversationSettingsSheet(
                 },
           topology: topology,
           onTopology: onTopology,
+          persistent: persistent,
+          onPersistent: onPersistent,
           onSelect: (seconds) => Navigator.of(sheetContext).pop(seconds),
         ),
       );

@@ -132,6 +132,17 @@ abstract interface class SocketService {
   /// `group:topology` — admin-only switch of a room's call topology.
   void sendGroupTopology(GroupTopologyPayload payload);
 
+  /// `group:persistent:set` — admin-only persistence toggle.
+  void sendGroupPersistentSet(GroupPersistentPayload payload);
+
+  /// `group:history` — request stored messages for a persistent room.
+  void sendGroupHistory(GroupHistoryPayload payload);
+
+  /// Inbound `group:history:result`.
+  Unsubscribe onGroupHistoryResult(
+    void Function(GroupHistoryResultPayload payload) handler,
+  );
+
   /// `group_call:join` — enter a mesh group call.
   void sendGroupCallJoin(GroupCallJoinPayload payload);
 
@@ -501,6 +512,16 @@ class IoSocketService implements SocketService {
   }
 
   @override
+  void sendGroupPersistentSet(GroupPersistentPayload payload) {
+    _socket.emit(ChatEvents.groupPersistentSet, payload.toJson());
+  }
+
+  @override
+  void sendGroupHistory(GroupHistoryPayload payload) {
+    _socket.emit(ChatEvents.groupHistory, payload.toJson());
+  }
+
+  @override
   void sendGroupCallJoin(GroupCallJoinPayload payload) {
     _socket.emit(ChatEvents.groupCallJoin, payload.toJson());
   }
@@ -748,6 +769,15 @@ class IoSocketService implements SocketService {
   Unsubscribe onGroupUpdated(void Function(GroupUpdatedPayload payload) handler) {
     return _on(ChatEvents.groupUpdated, (data) {
       handler(GroupUpdatedPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onGroupHistoryResult(
+    void Function(GroupHistoryResultPayload payload) handler,
+  ) {
+    return _on(ChatEvents.groupHistoryResult, (data) {
+      handler(GroupHistoryResultPayload.fromJson(asJsonMap(data)));
     });
   }
 

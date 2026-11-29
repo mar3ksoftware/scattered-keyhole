@@ -1320,6 +1320,12 @@ class ChatController extends ChangeNotifier {
     _notify();
   }
 
+  void _handleGroupHistoryResult(GroupHistoryResultPayload payload) {
+    for (final wire in payload.messages) {
+      _handleGroupMessage(wire);
+    }
+  }
+
   void _handleMessagePinned(MessagePinnedPayload payload) {
     final key = relayKeyFor(
       u: payload.u,
@@ -1728,6 +1734,17 @@ class ChatController extends ChangeNotifier {
         topology: CallTopology.normalize(topology),
       ),
     );
+  }
+
+  void setGroupPersistent(String groupId, bool persistent) {
+    _socket.sendGroupPersistentSet(
+      GroupPersistentPayload(groupId: groupId, persistent: persistent),
+    );
+  }
+
+  void loadGroupHistory(String groupId) {
+    if (groupId.isEmpty) return;
+    _socket.sendGroupHistory(GroupHistoryPayload(groupId: groupId));
   }
 
   Future<void> _handleGroupCallRoster(GroupCallRosterPayload payload) async {
@@ -2805,6 +2822,7 @@ class ChatController extends ChangeNotifier {
       _socket.onPollVoted(_handlePollVoted),
       _socket.onPollClosed(_handlePollClosed),
       _socket.onGroupUpdated(_handleGroupUpdated),
+      _socket.onGroupHistoryResult(_handleGroupHistoryResult),
       _socket.onMessagePinned(_handleMessagePinned),
       _socket.onDisappearingChanged(_handleDisappearingChanged),
       _socket.onNotice(_handleNotice),

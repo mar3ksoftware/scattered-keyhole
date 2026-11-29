@@ -43,6 +43,7 @@ List<GroupInfo> applyGroupUpdated(
     name: update.name,
     description: update.description,
     topology: update.topology,
+    persistent: update.persistent ?? current.persistent,
   );
   return next;
 }
