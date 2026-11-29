@@ -568,6 +568,22 @@ The suite drives real `ChatController` clients against the running backend and v
 - **Under 250 LOC** — every production file stays under 250 lines
 - **Named exports only** — no `export default` anywhere
 
+## Roadmap status
+
+All roadmap items (1-9) are complete:
+
+1. Tier-1 relay bundle (typing, DM read receipts, replies, reactions, edit/delete, unread, mentions, profiles).
+2. Tier-2 voice + polls.
+3. Disappearing timers, pins, group metadata.
+4. Per-room permissions, roles, visibility.
+5. Offline queue — absorbed by item 7 (store-and-forward for persistent rooms).
+6. Safety numbers + post-quantum crypto (hybrid PQ key exchange).
+7. Optional encrypted persistence (persistent rooms) — opt-in per host and per room.
+8. Calls — 1:1 voice/video + group calls (mesh up to 6 / SFU via LiveKit) + audio settings.
+9. Security hardening + full security sweep.
+
+See `.slim/roadmap.md` for the full spec and `.slim/notes/` for lane briefs and contracts.
+
 ## License
 
 Scattered Keyhole is free software under the GNU Affero General Public License v3.0 — see [LICENSE](LICENSE) for the full text.
