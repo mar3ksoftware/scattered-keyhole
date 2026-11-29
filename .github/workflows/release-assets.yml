@@ -1,14 +1,19 @@
 name: Release assets
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - 'backend/**'
+      - 'frontend/**'
+      - '.github/workflows/**'
   workflow_dispatch:
     inputs:
       tag:
         description: Release tag to attach the builds to
-        default: v1.1.0
-        required: true
-  release:
-    types: [published]
+        default: ''
+        required: false
 
 permissions:
   contents: write
@@ -45,6 +50,7 @@ jobs:
           Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath $name -Force
 
       - name: Attach to release
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.tag != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.release.tag_name || inputs.tag }}
@@ -113,6 +119,7 @@ jobs:
           rm -rf "$stage" "$APPDIR"
 
       - name: Attach to release
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.tag != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.release.tag_name || inputs.tag }}
