@@ -476,6 +476,25 @@ Serwer przechowuje:
 
 Serwer nigdy nie przechowuje: tresci wiadomosci (E2EE, tylko przekaz) ani stanu sesji poza rejestrem w pamieci.
 
+### Opcjonalna trwalosc (pokoje trwale)
+
+Domyslnie serwer jest w pelni efemeryczny - zadna historia nie przetrwa
+restartu (`PERSISTENCE_ENABLED=false`). Host moze wlaczyc to przez zmienne
+srodowiskowe: `PERSISTENCE_ENABLED`, `PERSISTENT_DEFAULT`,
+`ALLOW_DM_PERSISTENCE`, `ALLOW_GROUP_PERSISTENCE`, `MAX_MESSAGES_PER_ROOM`,
+`MAX_MEDIA_BYTES_TOTAL`, `MEDIA_DIR`, `WIPE_ON_STARTUP`, `PERSISTENT_MEDIA`,
+`MESSAGE_TTL_MAX` (pelna lista i domyslne wartosci w sekcji konfiguracji).
+
+Administrator grupy wlacza trwalosc per pokoj (jesli polityka serwera pozwala).
+Pokoje trwale maja dostarczanie store-and-forward offline; efemeryczne
+pozostaja fail-fast.
+
+Uwaga o prywatnosci: pokoje trwale przechowuja szyfrowana kopie historii
+na serwerze. Skompromitowanie dlugoterminowego klucza tozsamosci czlonka
+ujawnia jego czytelna historie - forward secrecy dotyczy tylko pokojow
+efemerycznych. Ten kompromis jest udokumentowany, a funkcja jest opcjonalna
+per host i per pokoj.
+
 Znane ograniczenia, zaakceptowane przez projekt:
 
 - **Serwer widzi metadane.** Nazwy uzytkownikow, czlonkostwo w grupach, obecnosc, klucze publiczne e2ee, nazwy i opisy grup oraz ustawienia timera znikania wiadomosci sa dla serwera widoczne, bo to on jest przekaznikiem. TLS chroni je tylko przed obserwatorami sieci - nie przed operatorem serwera.
