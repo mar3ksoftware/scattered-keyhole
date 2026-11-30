@@ -57,6 +57,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// Voice recorder session for this conversation (spec H).
   late final VoiceRecorderController _voice;
+  String _searchQuery = '';
+  bool _showSearch = false;
 
   ChatController get _controller => widget.controller;
   String? get _peer => widget.peerUsername;
@@ -120,20 +122,26 @@ class _ChatScreenState extends State<ChatScreen> {
 
   List<MessageView> _messages() {
     final peer = _peer;
+    List<MessageView> base;
     if (peer != null) {
-      return [
+      base = [
         for (final message in _controller.messagesForPeer(peer))
           MessageView.fromPrivate(message),
       ];
+    } else {
+      final id = _groupId;
+      if (id != null) {
+        base = [
+          for (final message in _controller.groupMessagesFor(id))
+            MessageView.fromGroup(message),
+        ];
+      } else {
+        base = const <MessageView>[];
+      }
     }
-    final id = _groupId;
-    if (id != null) {
-      return [
-        for (final message in _controller.groupMessagesFor(id))
-          MessageView.fromGroup(message),
-      ];
-    }
-    return const <MessageView>[];
+    final q = _showSearch ? _searchQuery.trim().toLowerCase() : '';
+    if (q.isEmpty) return base;
+    return base.where((m) => (m.body ?? m.text).toLowerCase().contains(q)).toList();
   }
 
   /// Wire reply ref for [view] (C4): id + author username + ≤140-char excerpt.
@@ -399,6 +407,12 @@ class _ChatScreenState extends State<ChatScreen> {
                           controller: _controller,
                           groupId: group.groupId,
                         ),
+                  onSearch: target == null
+                      ? null
+                      : () => setState(() {
+                            _showSearch = !_showSearch;
+                            if (!_showSearch) _searchQuery = '';
+                          }),
                   onSettings: target == null
                       ? null
                       : () async {
@@ -526,6 +540,29 @@ class _ChatScreenState extends State<ChatScreen> {
                                 ],
                               ),
                             ),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              key: const Key('search-messages'),
+                              onPressed: () => setState(() {
+                                _showSearch = !_showSearch;
+                                if (!_showSearch) _searchQuery = '';
+                              }),
+                              child: Text(_showSearch ? 'Close search' : 'Search'),
+                            ),
+                          ),
+                          if (_showSearch)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                              child: TextField(
+                                autofocus: true,
+                                onChanged: (v) => setState(() => _searchQuery = v),
+                                decoration: const InputDecoration(
+                                  hintText: 'Search messages…',
+                                  prefixIcon: Icon(Icons.search, size: 18),
+                                ),
+                              ),
+                            ),
                           Expanded(
                             child: MessageList(
                               messages: messages,
@@ -641,6 +678,7 @@ class _ChatHeader extends StatelessWidget {
     this.subtitle,
     this.onMembers,
     this.onSettings,
+    this.onSearch,
     this.onCall,
     this.callLabel,
     this.onStartGroupCall,
@@ -657,6 +695,7 @@ class _ChatHeader extends StatelessWidget {
   final VoidCallback onLogout;
   final VoidCallback? onMembers;
   final VoidCallback? onSettings;
+  final VoidCallback? onSearch;
 
   /// Dials the open DM; null outside a DM or while a call is already up.
   final VoidCallback? onCall;
@@ -779,6 +818,8 @@ class _ChatHeader extends StatelessWidget {
                   color: AppColors.textSecondary,
                 ),
               ),
+            // Search is triggered from the body (see below) to avoid header
+            // overflow on narrow screens.
             if (onMembers != null)
               IconButton(
                 tooltip: 'Members',
