@@ -285,6 +285,10 @@ export function MessageBubble({ message, showSender, onReply }: MessageBubblePro
     <div
       ref={rootRef}
       id={`message-${message.id}`}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        setMenuOpen(true);
+      }}
       className={`group flex flex-col gap-0.5 ${isOwn ? 'items-end' : 'items-start'}`}
     >
       {!isOwn && (showSender === true || isGroup) && (
