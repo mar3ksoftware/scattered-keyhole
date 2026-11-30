@@ -16,3 +16,17 @@ export function isAdminOf(
   if (group === undefined) return false;
   return group.members.find((m) => m.username === username)?.isAdmin === true;
 }
+
+// Whether a given user is an admin of the group identified by groupId.
+// Used to render an admin badge next to a member's name in chat.
+export function isGroupAdmin(
+  groups: readonly GroupInfo[],
+  groupId: string | undefined,
+  username: string,
+): boolean {
+  if (groupId === undefined) return false;
+  const group = groups.find((g) => g.groupId === groupId);
+  if (group === undefined) return false;
+  const member = group.members.find((m) => m.username === username);
+  return member?.isAdmin === true || member?.userId === group.createdBy;
+}

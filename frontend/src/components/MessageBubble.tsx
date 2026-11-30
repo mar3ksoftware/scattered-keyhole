@@ -5,7 +5,7 @@ import { useChat } from '../context/ChatContext';
 import { conversationKeyFor } from '../lib/conversation';
 import { replyExcerptFor } from '../lib/envelope';
 import { splitMentions } from '../lib/mentions';
-import { isAdminOf } from '../lib/permissions';
+import { isAdminOf, isGroupAdmin } from '../lib/permissions';
 import { pinMenuLabel } from '../lib/pins';
 import type {
   ConversationTarget,
@@ -288,7 +288,16 @@ export function MessageBubble({ message, showSender, onReply }: MessageBubblePro
       className={`group flex flex-col gap-0.5 ${isOwn ? 'items-end' : 'items-start'}`}
     >
       {!isOwn && (showSender === true || isGroup) && (
-        <span className="text-xs text-zinc-500 px-1">{message.fromUsername}</span>
+        <span className="flex items-center gap-1 text-xs text-zinc-500 px-1">
+          {message.fromUsername}
+          {isGroup &&
+            'groupId' in message &&
+            isGroupAdmin(groups, (message as { groupId: string }).groupId, message.fromUsername) && (
+              <span className="rounded-full bg-indigo-500/15 px-1.5 py-0.5 text-[9px] font-medium text-indigo-400">
+                admin
+              </span>
+            )}
+        </span>
       )}
       <div
         className={`max-w-[70%] px-4 py-2 ${
