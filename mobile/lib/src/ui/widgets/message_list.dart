@@ -61,13 +61,24 @@ class MessageList extends StatefulWidget {
 class _MessageListState extends State<MessageList> {
   final ScrollController _scrollController = ScrollController();
   double? _lastKeyboardInset;
+  bool _showScrollButton = false;
 
   List<MessageView> get _messages => widget.messages;
 
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToBottom());
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    final nearBottom = pos.maxScrollExtent - pos.pixels < 120;
+    if (nearBottom != !_showScrollButton) {
+      setState(() => _showScrollButton = !nearBottom);
+    }
   }
 
   @override
@@ -93,6 +104,7 @@ class _MessageListState extends State<MessageList> {
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
   }
@@ -155,33 +167,46 @@ class _MessageListState extends State<MessageList> {
         subtitle: 'Messages you send appear here, end to end encrypted.',
       );
     }
-    return ListView.builder(
-      controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-      itemCount: _messages.length,
-      itemBuilder: (context, index) {
-        final message = _messages[index];
-        return _SwipeableMessage(
-          message: message,
-          onReply: widget.onReply == null ? null : () => widget.onReply!(message),
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: MessageBubble.fromView(
-              message,
-              controller: widget.controller,
-              target: widget.target,
-              readState: _readStateFor(message),
-              segments: _segmentsFor(message),
-              onReply: widget.onReply,
-              onEdit: widget.onEdit,
-              onPin: widget.onPin,
-              onUnpin: widget.onUnpin,
-              canPin: widget.canPin,
-              isPinnedMessage: message.id != null && message.id == widget.pinnedMessageId,
+    return Stack(
+      children: [
+        ListView.builder(
+          controller: _scrollController,
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+          itemCount: _messages.length,
+          itemBuilder: (context, index) {
+            final message = _messages[index];
+            return _SwipeableMessage(
+              message: message,
+              onReply: widget.onReply == null ? null : () => widget.onReply!(message),
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: MessageBubble.fromView(
+                  message,
+                  controller: widget.controller,
+                  target: widget.target,
+                  readState: _readStateFor(message),
+                  segments: _segmentsFor(message),
+                  onReply: widget.onReply,
+                  onEdit: widget.onEdit,
+                  onPin: widget.onPin,
+                  onUnpin: widget.onUnpin,
+                  canPin: widget.canPin,
+                  isPinnedMessage: message.id != null && message.id == widget.pinnedMessageId,
+                ),
+              ),
+            );
+          },
+        ),
+        if (_showScrollButton)
+          Positioned(
+            right: 16,
+            bottom: 16,
+            child: FloatingActionButton.small(
+              onPressed: _jumpToBottom,
+              child: const Icon(Icons.arrow_downward),
             ),
           ),
-        );
-      },
+      ],
     );
   }
 }
