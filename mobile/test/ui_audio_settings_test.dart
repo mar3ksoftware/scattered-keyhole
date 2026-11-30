@@ -37,10 +37,10 @@ void main() {
     signIn(fake);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('open-audio-settings')));
+    await tester.tap(find.byKey(const Key('open-settings')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('audio-settings-sheet')), findsOneWidget);
+    expect(find.byKey(const Key('mobile-settings-sheet')), findsOneWidget);
   });
 
   testWidgets('toggling echo cancellation updates the controller', (tester) async {
@@ -49,7 +49,10 @@ void main() {
     signIn(fake);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('open-audio-settings')));
+    await tester.tap(find.byKey(const Key('open-settings')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Audio'));
     await tester.pumpAndSettle();
 
     final before = controller.audioSettings.echoCancellation;
