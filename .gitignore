@@ -10,9 +10,3 @@ dist/
 .omo/
 .playwright-mcp/
 
-# BEGIN local metadata
-.slim/worktrees/
-.slim/worktrees.json
-.slim/roadmap.md
-# END local metadata
-.slim/notes/
