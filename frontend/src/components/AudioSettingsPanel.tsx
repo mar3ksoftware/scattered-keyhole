@@ -297,6 +297,9 @@ export function AudioSettingsPanel({
   const [outputs, setOutputs] = useState<readonly AudioDeviceOption[]>([]);
   const [capturing, setCapturing] = useState<KeyTarget | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
+  const [micLevel, setMicLevel] = useState(0);
+  const [testingMic, setTestingMic] = useState(false);
+  const [testingSpeaker, setTestingSpeaker] = useState(false);
 
   const refreshDevices = useCallback(async () => {
     if (typeof navigator === 'undefined' || navigator.mediaDevices === undefined) return;
@@ -375,6 +378,101 @@ export function AudioSettingsPanel({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [isOpen, capturing, onClose]);
 
+  // Live mic level meter while the panel is open.
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    let ctx: AudioContext | null = null;
+    let stream: MediaStream | null = null;
+    let raf = 0;
+    const run = async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        ctx = new AudioContext();
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        const tick = () => {
+          if (cancelled) return;
+          analyser.getByteFrequencyData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i++) sum += data[i] ?? 0;
+          setMicLevel(Math.min(1, sum / (data.length * 128)));
+          raf = requestAnimationFrame(tick);
+        };
+        raf = requestAnimationFrame(tick);
+      } catch {
+        // No mic permission; meter stays at 0.
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      if (stream !== null) for (const t of stream.getTracks()) t.stop();
+      if (ctx !== null) void ctx.close();
+      setMicLevel(0);
+    };
+  }, [isOpen]);
+
+  const testSpeaker = useCallback(async () => {
+    setTestingSpeaker(true);
+    try {
+      const ctx = new AudioContext();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = 440;
+      gain.gain.value = 0.1;
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.5);
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await ctx.close();
+    } catch {
+      // Ignore.
+    } finally {
+      setTestingSpeaker(false);
+    }
+  }, []);
+
+  const testMicrophone = useCallback(async () => {
+    setTestingMic(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const ctx = new AudioContext();
+      const source = ctx.createMediaStreamSource(stream);
+      const dest = ctx.createMediaStreamDestination();
+      source.connect(dest);
+      const recorder = new MediaRecorder(dest.stream);
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      };
+      recorder.start();
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      recorder.stop();
+      await new Promise<void>((resolve) => {
+        recorder.onstop = () => resolve();
+      });
+      const blob = new Blob(chunks, { type: 'audio/webm' });
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      await audio.play();
+      await new Promise<void>((resolve) => {
+        audio.onended = () => resolve();
+      });
+      URL.revokeObjectURL(url);
+      for (const t of stream.getTracks()) t.stop();
+      await ctx.close();
+    } catch {
+      // Ignore.
+    } finally {
+      setTestingMic(false);
+    }
+  }, []);
+
   if (!isOpen) return null;
 
   return createPortal(
@@ -409,6 +507,39 @@ export function AudioSettingsPanel({
             onRefreshDevices={() => void refreshDevices()}
             onRequestLabels={() => void requestLabels()}
           />
+          <fieldset className="mt-5">
+            <legend className="mb-2 text-sm font-medium text-zinc-300">Test audio</legend>
+            <div className="mb-3">
+              <p className="mb-1 text-xs text-zinc-500">Microphone level</p>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+                <div
+                  className="h-full bg-emerald-500 transition-all"
+                  style={{ width: `${Math.round(micLevel * 100)}%` }}
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void testMicrophone()}
+                disabled={testingMic}
+                className="rounded-lg border border-zinc-700/50 bg-zinc-800/50 px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-700/50 disabled:opacity-50"
+              >
+                {testingMic ? 'Recording…' : 'Test microphone'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void testSpeaker()}
+                disabled={testingSpeaker}
+                className="rounded-lg border border-zinc-700/50 bg-zinc-800/50 px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-700/50 disabled:opacity-50"
+              >
+                {testingSpeaker ? 'Playing…' : 'Test speaker'}
+              </button>
+            </div>
+            <p className="mt-2 text-xs text-zinc-500">
+              Test microphone records 2 seconds and plays it back. Test speaker plays a 440 Hz tone.
+            </p>
+          </fieldset>
         </div>
       </div>
     </div>,
