@@ -1,0 +1,19 @@
+name: Validate branch name
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check branch name
+        run: |
+          branch="${GITHUB_HEAD_REF}"
+          pattern="^(feature|bugfix|hotfix|refactor|docs|test|chore|release)/[a-z0-9-]+$"
+          if ! echo "$branch" | grep -Eq "$pattern"; then
+            echo "Branch name '$branch' does not match convention"
+            echo "Expected: <type>/<description> (types: feature, bugfix, hotfix, refactor, docs, test, chore, release)"
+            exit 1
+          fi
