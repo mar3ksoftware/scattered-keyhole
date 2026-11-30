@@ -108,6 +108,8 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
     loadGroupHistory,
   } = useChat();
   const [showMembers, setShowMembers] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showSearch, setShowSearch] = useState(false);
   const [editingGroup, setEditingGroup] = useState(false);
   const [reply, setReply] = useState<ReplyRef | null>(null);
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
@@ -142,12 +144,19 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
 
   // The peer may be offline, so match by username instead of requiring them to
   // be present in the active user list.
-  const filteredMessages =
+  const baseMessages =
     selectedUser !== null
       ? messages.filter((m) => m.fromUsername === selectedUser || m.toUsername === selectedUser)
       : selectedGroup !== null
         ? groupMessages.filter((m) => m.groupId === selectedGroup)
         : [];
+  const filteredMessages =
+    searchQuery.trim().length === 0
+      ? baseMessages
+      : baseMessages.filter((m) => {
+          const text = (m.body ?? m.plaintext ?? '').toLowerCase();
+          return text.includes(searchQuery.trim().toLowerCase());
+        });
 
   const conversationTarget: ConversationTarget | null =
     selectedUser !== null
@@ -388,6 +397,31 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
                 }}
                 onOpen={revealPinned}
               />
+            )}
+            <div className="flex items-center justify-end px-4 py-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSearch((v) => !v);
+                  if (showSearch) setSearchQuery('');
+                }}
+                className="text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+                aria-label="Toggle message search"
+              >
+                {showSearch ? 'Close search' : 'Search'}
+              </button>
+            </div>
+            {showSearch && (
+              <div className="px-4 py-2 border-b border-zinc-800/50">
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search messages…"
+                  autoFocus
+                  className="w-full rounded-lg border border-zinc-700/50 bg-zinc-800/50 px-3 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                />
+              </div>
             )}
             <MessageList messages={filteredMessages} onReply={setReply} />
             <div className="min-h-6 px-5 pt-1 text-xs text-zinc-500" aria-live="polite">
