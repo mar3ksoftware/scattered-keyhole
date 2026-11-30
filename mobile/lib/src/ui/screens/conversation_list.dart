@@ -6,7 +6,7 @@ import '../theme/app_theme.dart';
 import '../widgets/connection_status.dart';
 import '../widgets/create_group_sheet.dart';
 import '../widgets/empty_state.dart';
-import '../widgets/audio_settings_sheet.dart';
+import '../widgets/mobile_settings_sheet.dart';
 import '../widgets/profile_editor_sheet.dart';
 
 /// The master list: connection header, Users/Groups tabs, the roster and
@@ -102,13 +102,13 @@ class _ConversationListState extends State<ConversationList> {
           ),
           ConnectionBadge(status: status),
           IconButton(
-            key: const Key('open-audio-settings'),
+            key: const Key('open-settings'),
             icon: const Icon(
-              Icons.headset_mic_outlined,
+              Icons.settings_outlined,
               size: 22,
               color: AppColors.textSecondary,
             ),
-            onPressed: () => showAudioSettingsSheet(
+            onPressed: () => showMobileSettingsSheet(
               context,
               controller: widget.controller,
             ),
