@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/models.dart';
 import '../../state/chat_controller.dart';
 import '../../utils/mentions.dart';
+import '../theme/app_theme.dart';
 import 'empty_state.dart';
 import 'message_bubble.dart';
 
@@ -160,23 +161,89 @@ class _MessageListState extends State<MessageList> {
       itemCount: _messages.length,
       itemBuilder: (context, index) {
         final message = _messages[index];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: MessageBubble.fromView(
-            message,
-            controller: widget.controller,
-            target: widget.target,
-            readState: _readStateFor(message),
-            segments: _segmentsFor(message),
-            onReply: widget.onReply,
-            onEdit: widget.onEdit,
-            onPin: widget.onPin,
-            onUnpin: widget.onUnpin,
-            canPin: widget.canPin,
-            isPinnedMessage: message.id != null && message.id == widget.pinnedMessageId,
+        return _SwipeableMessage(
+          message: message,
+          onReply: widget.onReply == null ? null : () => widget.onReply!(message),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: MessageBubble.fromView(
+              message,
+              controller: widget.controller,
+              target: widget.target,
+              readState: _readStateFor(message),
+              segments: _segmentsFor(message),
+              onReply: widget.onReply,
+              onEdit: widget.onEdit,
+              onPin: widget.onPin,
+              onUnpin: widget.onUnpin,
+              canPin: widget.canPin,
+              isPinnedMessage: message.id != null && message.id == widget.pinnedMessageId,
+            ),
           ),
         );
       },
+    );
+  }
+}
+
+/// Wraps a message in a horizontal swipe-to-reply gesture (mobile only).
+/// Swiping right beyond a threshold triggers [onReply].
+class _SwipeableMessage extends StatefulWidget {
+  const _SwipeableMessage({
+    required this.message,
+    required this.child,
+    this.onReply,
+  });
+
+  final MessageView message;
+  final Widget child;
+  final VoidCallback? onReply;
+
+  @override
+  State<_SwipeableMessage> createState() => _SwipeableMessageState();
+}
+
+class _SwipeableMessageState extends State<_SwipeableMessage> {
+  double _dragOffset = 0;
+  static const double _threshold = 60;
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.onReply == null) return widget.child;
+    return GestureDetector(
+      onHorizontalDragUpdate: (details) {
+        if (details.delta.dx > 0) {
+          setState(() => _dragOffset = (_dragOffset + details.delta.dx).clamp(0, _threshold + 20));
+        }
+      },
+      onHorizontalDragEnd: (_) {
+        if (_dragOffset >= _threshold) {
+          widget.onReply?.call();
+        }
+        setState(() => _dragOffset = 0);
+      },
+      onHorizontalDragCancel: () => setState(() => _dragOffset = 0),
+      child: Stack(
+        children: [
+          if (_dragOffset > 0)
+            Positioned(
+              left: 8,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: Icon(
+                  Icons.reply,
+                  size: 20,
+                  color: AppColors.accentSoft.withValues(alpha: (_dragOffset / _threshold).clamp(0, 1)),
+                ),
+              ),
+            ),
+          Transform.translate(
+            offset: Offset(_dragOffset, 0),
+            child: widget.child,
+          ),
+        ],
+      ),
     );
   }
 }
