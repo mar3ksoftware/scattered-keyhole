@@ -19,43 +19,6 @@ permissions:
   contents: write
 
 jobs:
-  build-windows:
-    runs-on: windows-2022
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.47.9'
-          channel: stable
-
-      - name: Enable Windows desktop
-        run: flutter config --enable-windows-desktop
-
-      - name: Get dependencies
-        run: flutter pub get
-        working-directory: mobile
-
-      - name: Build release
-        run: flutter build windows --release
-        working-directory: mobile
-
-      - name: Package
-        shell: pwsh
-        run: |
-          $name = "Scattered-Keyhole-${{ github.event.release.tag_name || inputs.tag }}-windows-x64.zip"
-          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath $name -Force
-
-      - name: Attach to release
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.tag != ''
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.event.release.tag_name || inputs.tag }}
-          files: mobile/Scattered-Keyhole-${{ github.event.release.tag_name || inputs.tag }}-windows-x64.zip
-
   build-unix:
     runs-on: ubuntu-latest
     steps:
