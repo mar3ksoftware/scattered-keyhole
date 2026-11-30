@@ -94,6 +94,7 @@ const tls =
     : {};
 const server = Bun.serve({
   port: config.port,
+  hostname: process.env['HOST'] ?? '0.0.0.0',
   ...tls,
   idleTimeout: Math.ceil(config.pingInterval / 1000) + 5,
   fetch(req, srv) {
