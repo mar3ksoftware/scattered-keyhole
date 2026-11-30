@@ -4,6 +4,7 @@ import { conversationKeyFor } from '../lib/conversation';
 import { replyExcerptFor } from '../lib/envelope';
 import { isAdminOf } from '../lib/permissions';
 import type { ConversationTarget, ReplyRef } from '../types';
+import { CallDetailsModal } from './CallDetailsModal';
 import { CallMuteButton } from './CallMuteButton';
 import { ChatHeader } from './ChatHeader';
 import { EditGroupModal } from './EditGroupModal';
@@ -109,6 +110,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
   } = useChat();
   const [showMembers, setShowMembers] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [showCallDetails, setShowCallDetails] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [editingGroup, setEditingGroup] = useState(false);
   const [reply, setReply] = useState<ReplyRef | null>(null);
@@ -349,6 +351,13 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
           {callState === 'calling' && <span className="text-xs text-zinc-400">Calling…</span>}
           {callState === 'connected' && (
             <>
+              <button
+                type="button"
+                onClick={() => setShowCallDetails(true)}
+                className="text-xs text-zinc-400 hover:text-zinc-200"
+              >
+                Details
+              </button>
               <CallMuteButton muted={callMuted} onToggle={toggleCallMute} />
               <button
                 type="button"
@@ -465,6 +474,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
           onClose={() => setEditingGroup(false)}
         />
       )}
+      <CallDetailsModal isOpen={showCallDetails} onClose={() => setShowCallDetails(false)} />
     </div>
   );
 }
