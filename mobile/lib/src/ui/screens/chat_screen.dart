@@ -642,6 +642,8 @@ class _ChatScreenState extends State<ChatScreen> {
                             onToggleMute: _controller.toggleCallMute,
                             onPttDown: () => _controller.setPttHeld(true),
                             onPttUp: () => _controller.setPttHeld(false),
+                            speakerOn: _controller.speakerOn,
+                            onToggleSpeaker: () => _controller.toggleSpeaker(),
                           ),
                         ),
                       if (groupCallHere)
