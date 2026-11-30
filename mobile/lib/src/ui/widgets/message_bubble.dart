@@ -293,6 +293,23 @@ class MessageBubble extends StatelessWidget {
     return group.isAdmin(controller.me?.username ?? '');
   }
 
+  bool get _senderIsAdmin {
+    final target = _target;
+    if (target == null || !target.isGroup) return false;
+    final controller = this.controller;
+    final s = sender;
+    if (controller == null || s == null) return false;
+    for (final g in controller.groups) {
+      if (g.groupId == target.groupId) {
+        for (final m in g.members) {
+          if (m.username == s) return m.isAdmin;
+        }
+        return g.createdBy == s; // owner is admin
+      }
+    }
+    return false;
+  }
+
   bool get _canPinMessage => !isPinnedMessage && canPin && onPin != null;
   bool get _canUnpinMessage => isPinnedMessage && canPin && onUnpin != null;
 
@@ -752,13 +769,35 @@ class MessageBubble extends StatelessWidget {
               if (showSender)
                 Padding(
                   padding: const EdgeInsets.only(left: 4, bottom: 3),
-                  child: Text(
-                    sender!,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.textMuted,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        sender!,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                      if (_senderIsAdmin)
+                        Container(
+                          margin: const EdgeInsets.only(left: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: AppColors.accentTint,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Text(
+                            'admin',
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.accentSoft,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               Container(
