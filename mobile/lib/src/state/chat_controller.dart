@@ -19,7 +19,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
+import 'package:flutter_webrtc/flutter_webrtc.dart' as webrtc;
 
 import '../calls/call_transport.dart';
 import '../calls/sfu_transport.dart';
@@ -207,8 +207,10 @@ class ChatController extends ChangeNotifier {
 
   bool _callMuted = false;
   bool _pttHeld = false;
+  bool _speakerOn = false;
 
   bool get callMuted => _callMuted;
+  bool get speakerOn => _speakerOn;
 
   /// Default typing hide window, in milliseconds (spec C1: 6 s).
   static const int typingHideMs = 6000;
@@ -1391,6 +1393,16 @@ class ChatController extends ChangeNotifier {
     _notify();
   }
 
+  Future<void> toggleSpeaker() async {
+    _speakerOn = !_speakerOn;
+    try {
+      await webrtc.Helper.setSpeakerphoneOn(_speakerOn);
+    } catch (_) {
+      // Best-effort; platform may not support it.
+    }
+    _notify();
+  }
+
   void setPttHeld(bool held) {
     _pttHeld = held;
     _applyMicEnabled();
@@ -1445,6 +1457,7 @@ class ChatController extends ChangeNotifier {
     _pendingIce.clear();
     _callMuted = false;
     _pttHeld = false;
+    _speakerOn = false;
     _notify();
 
     try {
@@ -1629,6 +1642,7 @@ class ChatController extends ChangeNotifier {
     _pendingIce.clear();
     _callMuted = false;
     _pttHeld = false;
+    _speakerOn = false;
     _notify();
     if (transport == null) return;
     try {
@@ -1675,7 +1689,7 @@ class ChatController extends ChangeNotifier {
   }
 
   /// Shared capture stream for mesh peer connections; null until captured.
-  MediaStream? get groupCallLocalStream => _groupCallCapture?.localStream;
+  webrtc.MediaStream? get groupCallLocalStream => _groupCallCapture?.localStream;
 
   /// Transport backing one mesh peer tile; null for SFU rooms.
   CallTransport? groupCallTransportFor(String userId) =>
@@ -2000,7 +2014,7 @@ class ChatController extends ChangeNotifier {
   /// Captures mic and camera once per group call and shares the stream across
   /// every peer connection. Returns null when capture failed (and the call was
   /// torn down).
-  Future<MediaStream?> _ensureGroupCapture() async {
+  Future<webrtc.MediaStream?> _ensureGroupCapture() async {
     final existing = _groupCallCapture;
     // The transport only exists after a successful getUserMedia, so its
     // presence is the capture flag even when the platform reports no stream.
