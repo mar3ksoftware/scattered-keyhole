@@ -54,7 +54,13 @@ jobs:
       - name: Package
         run: |
           cd mobile
-          TAG="${{ github.event.release.tag_name || inputs.tag || 'latest' }}"
+          if [ -n "${{ github.event.release.tag_name || '' }}" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          elif [ -n "${{ inputs.tag || '' }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="latest"
+          fi
           cp build/app/outputs/flutter-apk/app-release.apk "Scattered-Keyhole-$TAG-android.apk"
 
           # Linux bundle (tar.xz) for manual extraction.
@@ -76,17 +82,17 @@ jobs:
           Categories=Network;Chat;
           DESKTOP
           cp "$APPDIR/Scattered-Keyhole.desktop" "$APPDIR/usr/share/applications/"
-          # Provide a minimal valid icon so appimagetool does not reject .DirIcon.
+          # Provide a valid icon at the top level so appimagetool accepts .DirIcon.
+          ICON="$APPDIR/scattered-keyhole.png"
           if [ -f "$APPDIR/usr/bin/data/flutter_assets/assets/icon.png" ]; then
-            cp "$APPDIR/usr/bin/data/flutter_assets/assets/icon.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/scattered-keyhole.png" 2>/dev/null || true
+            cp "$APPDIR/usr/bin/data/flutter_assets/assets/icon.png" "$ICON"
+          else
+            # Fallback: a minimal valid 1x1 PNG (generated with Python to avoid
+            # shell escaping issues).
+            python3 -c "import base64; open('$ICON','wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAGgwJ/lm7l5QAAAABJRU5ErkJggg=='))"
           fi
-          if [ ! -f "$APPDIR/usr/share/icons/hicolor/256x256/apps/scattered-keyhole.png" ]; then
-            # Fallback: generate a 1x1 PNG placeholder so .DirIcon is valid.
-            printf '\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82' > "$APPDIR/usr/share/icons/hicolor/256x256/apps/scattered-keyhole.png"
-          fi
-          # Copy icon to top level so appimagetool can create .DirIcon.
-          cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/scattered-keyhole.png" "$APPDIR/scattered-keyhole.png"
-          ln -sf usr/share/icons/hicolor/256x256/apps/scattered-keyhole.png "$APPDIR/.DirIcon"
+          cp "$ICON" "$APPDIR/usr/share/icons/hicolor/256x256/apps/scattered-keyhole.png" 2>/dev/null || true
+          ln -sf scattered-keyhole.png "$APPDIR/.DirIcon"
           ln -s usr/bin/scattered_keyhole "$APPDIR/AppRun"
           # appimagetool
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
