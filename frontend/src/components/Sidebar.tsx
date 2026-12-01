@@ -6,6 +6,7 @@ import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { ProfileEditor } from './ProfileEditor';
 import { ProfileQuickView } from './ProfileQuickView';
 import { SettingsModal } from './SettingsModal';
+import { StarredMessagesModal } from './StarredMessagesModal';
 import { UserList } from './UserList';
 
 type SidebarProps = {
@@ -36,11 +37,12 @@ export function Sidebar({
   selectedGroup,
   onSelectGroup,
 }: SidebarProps) {
-  const { user, users, groups, error, connectionStatus, displayNameOf } = useChat();
+  const { user, users, groups, error, connectionStatus, displayNameOf, loadStarred } = useChat();
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [showProfileEditor, setShowProfileEditor] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showStarred, setShowStarred] = useState(false);
   const [profileViewUser, setProfileViewUser] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'users' | 'groups'>('users');
 
@@ -150,6 +152,16 @@ export function Sidebar({
       </button>
       <button
         type="button"
+        onClick={() => {
+          loadStarred();
+          setShowStarred(true);
+        }}
+        className="shrink-0 border-t border-zinc-800/50 px-4 py-2.5 text-left text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800/40 hover:text-zinc-200"
+      >
+        Starred messages
+      </button>
+      <button
+        type="button"
         onClick={() => setShowSettings(true)}
         className="shrink-0 border-t border-zinc-800/50 px-4 py-2.5 text-left text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800/40 hover:text-zinc-200"
       >
@@ -179,6 +191,7 @@ export function Sidebar({
       <ProfileQuickView username={profileViewUser} onClose={() => setProfileViewUser(null)} />
       <SettingsModal isOpen={showSettings} onClose={() => setShowSettings(false)} />
       <KeyboardShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
+      <StarredMessagesModal isOpen={showStarred} onClose={() => setShowStarred(false)} />
     </div>
   );
 }
