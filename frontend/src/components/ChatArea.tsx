@@ -321,7 +321,6 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
             ? (persistent) => setGroupPersistent(selectedGroupInfo.groupId, persistent)
             : undefined
         }
-        isAdmin={canAdmin}
         callControls={
           selectedGroupInfo !== undefined ? (
             <GroupCallControls
