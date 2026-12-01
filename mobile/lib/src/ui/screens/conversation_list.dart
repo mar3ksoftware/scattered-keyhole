@@ -8,6 +8,7 @@ import '../widgets/create_group_sheet.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mobile_settings_sheet.dart';
 import '../widgets/profile_editor_sheet.dart';
+import '../widgets/profile_quick_view_sheet.dart';
 import '../widgets/starred_messages_sheet.dart';
 
 /// The master list: connection header, Users/Groups tabs, the roster and
@@ -220,6 +221,11 @@ class _ConversationListState extends State<ConversationList> {
       key: ValueKey(user.userId),
       selected: selectedPeer == user.username,
       onTap: () => widget.onSelectPeer(user.username),
+      onLongPress: () => showProfileQuickViewSheet(
+        context,
+        controller: controller,
+        username: user.username,
+      ),
       leading: const _PresenceDot(),
       title: displayName,
       subtitle: displayName == user.username ? null : user.username,
@@ -469,6 +475,7 @@ class _RosterRow extends StatelessWidget {
     super.key,
     required this.selected,
     required this.onTap,
+    this.onLongPress,
     required this.leading,
     required this.title,
     this.subtitle,
@@ -478,6 +485,7 @@ class _RosterRow extends StatelessWidget {
 
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   final Widget leading;
   final String title;
   final String? subtitle;
@@ -499,6 +507,7 @@ class _RosterRow extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: onTap,
+          onLongPress: onLongPress,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
             curve: Curves.easeOut,
