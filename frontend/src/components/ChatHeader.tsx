@@ -26,6 +26,8 @@ type ChatHeaderProps = {
   readonly onSelectTopology?: ((topology: CallTopology) => void) | undefined;
   readonly groupPersistent?: boolean | undefined;
   readonly onSelectPersistent?: ((persistent: boolean) => void) | undefined;
+  // Whether the current user is an admin of the open group (shown as a badge).
+  readonly isAdmin?: boolean | undefined;
 };
 
 function SettingsIcon() {
@@ -65,6 +67,7 @@ export function ChatHeader({
   onSelectTopology,
   groupPersistent,
   onSelectPersistent,
+  isAdmin,
 }: ChatHeaderProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const showSettings = onSelectTimer !== undefined;
@@ -100,9 +103,16 @@ export function ChatHeader({
         </button>
       )}
       <div className="min-w-0 flex-1">
-        <h1 className="truncate text-base font-semibold text-zinc-100 sm:text-lg">
-          {username ?? 'Scattered Keyhole'}
-        </h1>
+        <div className="flex items-center gap-2">
+          <h1 className="truncate text-base font-semibold text-zinc-100 sm:text-lg">
+            {username ?? 'Scattered Keyhole'}
+          </h1>
+          {isAdmin === true && (
+            <span className="shrink-0 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-medium text-indigo-400">
+              admin
+            </span>
+          )}
+        </div>
         {subtitle !== undefined && <p className="truncate text-xs text-zinc-500">{subtitle}</p>}
       </div>
       {callControls}
