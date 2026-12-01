@@ -624,6 +624,8 @@ export type ClientToServerEvents = {
   'message:edit': (payload: MessageEditPayload) => void;
   'message:delete': (payload: MessageDeletePayload) => void;
   'message:pin': (payload: MessagePinPayload) => void;
+  'message:star': (payload: { readonly messageId: string; readonly conversationKey: string; readonly starred: boolean }) => void;
+  'starred:list': (payload: Record<string, never>) => void;
   'disappearing:set': (payload: DisappearingSetPayload) => void;
   'call:offer': (payload: { readonly to: string; readonly sdp: string }) => void;
   'call:answer': (payload: { readonly to: string; readonly sdp: string }) => void;
@@ -695,6 +697,7 @@ export type ServerToClientEvents = {
   'message:edited': (payload: MessageEditedPayload) => void;
   'message:deleted': (payload: MessageDeletedPayload) => void;
   'message:pinned': (payload: MessagePinnedPayload) => void;
+  'starred:result': (payload: { readonly ids: readonly string[] }) => void;
   'disappearing:changed': (payload: DisappearingChangedPayload) => void;
   notice: (payload: NoticePayload) => void;
   'call:offer': (payload: {
@@ -751,6 +754,8 @@ export const EVENTS = {
     MESSAGE_EDIT: 'message:edit',
     MESSAGE_DELETE: 'message:delete',
     MESSAGE_PIN: 'message:pin',
+    MESSAGE_STAR: 'message:star',
+    STARRED_LIST: 'starred:list',
     DISAPPEARING_SET: 'disappearing:set',
     CALL_OFFER: 'call:offer',
     CALL_ANSWER: 'call:answer',
@@ -802,6 +807,7 @@ export const EVENTS = {
     MESSAGE_EDITED: 'message:edited',
     MESSAGE_DELETED: 'message:deleted',
     MESSAGE_PINNED: 'message:pinned',
+    STARRED_RESULT: 'starred:result',
     DISAPPEARING_CHANGED: 'disappearing:changed',
     NOTICE: 'notice',
     CALL_OFFER: 'call:offer',

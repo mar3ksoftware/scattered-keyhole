@@ -758,6 +758,9 @@ export type ChatContextValue = {
   readonly setGroupTopology: (groupId: string, topology: CallTopology) => void;
   readonly setGroupPersistent: (groupId: string, persistent: boolean) => void;
   readonly loadGroupHistory: (groupId: string) => void;
+  readonly starredIds: ReadonlySet<string>;
+  readonly starMessage: (messageId: string, conversationKey: string, starred: boolean) => void;
+  readonly loadStarred: () => void;
   readonly promoteMember: (groupId: string, username: string) => void;
   readonly demoteMember: (groupId: string, username: string) => void;
   readonly redactMessage: (target: ConversationTarget, targetId: string) => void;
@@ -839,6 +842,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   // Audio preferences are device-local (never chat data). The ref mirror lets
   // the call callbacks read the latest values without re-binding.
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => loadAudioSettings());
+  const [starredIds, setStarredIds] = useState<ReadonlySet<string>>(() => new Set());
   const audioSettingsRef = useRef(audioSettings);
   const [callMuted, setCallMutedState] = useState(false);
   const callMutedRef = useRef(false);
@@ -1592,6 +1596,20 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     socketRef.current.emit(EVENTS.CLIENT.GROUP_HISTORY, { groupId });
   }, []);
 
+  const starMessage = useCallback((messageId: string, conversationKey: string, starred: boolean) => {
+    socketRef.current.emit(EVENTS.CLIENT.MESSAGE_STAR, { messageId, conversationKey, starred });
+    setStarredIds((prev) => {
+      const next = new Set(prev);
+      if (starred) next.add(messageId);
+      else next.delete(messageId);
+      return next;
+    });
+  }, []);
+
+  const loadStarred = useCallback(() => {
+    socketRef.current.emit(EVENTS.CLIENT.STARRED_LIST, {});
+  }, []);
+
   const promoteMember = useCallback((groupId: string, username: string) => {
     socketRef.current.emit(EVENTS.CLIENT.GROUP_MEMBER_PROMOTE, { groupId, username });
   }, []);
@@ -2174,6 +2192,10 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       }
     });
 
+    socket.on(EVENTS.SERVER.STARRED_RESULT, (result) => {
+      setStarredIds(new Set(result.ids ?? []));
+    });
+
     socket.on(EVENTS.SERVER.GROUP_MESSAGE_DELIVERY_FAILED, (data) => {
       showError(data.message);
     });
@@ -2532,6 +2554,9 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     setGroupTopology,
     setGroupPersistent,
     loadGroupHistory,
+    starredIds,
+    starMessage,
+    loadStarred,
     connectionStatus: state.connectionStatus,
     error: state.error,
     unread: state.unread,
