@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useChat } from '../context/ChatContext';
+import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { SettingsModal } from './SettingsModal';
 import { CreateGroupModal } from './CreateGroupModal';
 import { GroupList } from './GroupList';
@@ -45,7 +46,21 @@ export function Sidebar({
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [showProfileEditor, setShowProfileEditor] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const [activeTab, setActiveTab] = useState<'users' | 'groups'>('users');
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const target = event.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase();
+        if (tag === 'input' || tag === 'textarea') return;
+        setShowShortcuts(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // The tab counter must match what UserList shows (it excludes the current user).
   const otherUsers =
@@ -128,8 +143,15 @@ export function Sidebar({
 
       <button
         type="button"
+        onClick={() => setShowShortcuts(true)}
+        className="shrink-0 border-t border-zinc-800/50 px-4 py-2.5 text-left text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800/40 hover:text-zinc-200"
+      >
+        Keyboard shortcuts
+      </button>
+      <button
+        type="button"
         onClick={() => setShowSettings(true)}
-        className="mt-auto shrink-0 border-t border-zinc-800/50 px-4 py-2.5 text-left text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800/40 hover:text-zinc-200"
+        className="shrink-0 border-t border-zinc-800/50 px-4 py-2.5 text-left text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800/40 hover:text-zinc-200"
       >
         Settings
       </button>
@@ -157,6 +179,10 @@ export function Sidebar({
       <SettingsModal
         isOpen={showSettings}
         onClose={() => setShowSettings(false)}
+      />
+      <KeyboardShortcutsModal
+        isOpen={showShortcuts}
+        onClose={() => setShowShortcuts(false)}
       />
     </div>
   );
