@@ -224,6 +224,20 @@ class FakeSocketService implements SocketService {
       _record(ChatEvents.groupTopology, payload);
 
   @override
+  void sendStarMessage(MessageStarPayload payload) =>
+      _record(ChatEvents.messageStar, payload);
+
+  @override
+  void sendStarredList() => _record(ChatEvents.starredList, null);
+
+  @override
+  Unsubscribe onStarredResult(void Function(StarredResultPayload payload) handler) {
+    return _register(ChatEvents.starredResult, (data) {
+      handler(data! as StarredResultPayload);
+    });
+  }
+
+  @override
   void sendGroupPersistentSet(GroupPersistentPayload payload) =>
       _record(ChatEvents.groupPersistentSet, payload);
 

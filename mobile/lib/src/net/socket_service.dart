@@ -132,6 +132,15 @@ abstract interface class SocketService {
   /// `group:topology` — admin-only switch of a room's call topology.
   void sendGroupTopology(GroupTopologyPayload payload);
 
+  /// `message:star` — star/unstar a message.
+  void sendStarMessage(MessageStarPayload payload);
+
+  /// `starred:list` — request the user's starred message ids.
+  void sendStarredList();
+
+  /// Inbound `starred:result`.
+  Unsubscribe onStarredResult(void Function(StarredResultPayload payload) handler);
+
   /// `group:persistent:set` — admin-only persistence toggle.
   void sendGroupPersistentSet(GroupPersistentPayload payload);
 
@@ -509,6 +518,23 @@ class IoSocketService implements SocketService {
   @override
   void sendGroupTopology(GroupTopologyPayload payload) {
     _socket.emit(ChatEvents.groupTopology, payload.toJson());
+  }
+
+  @override
+  void sendStarMessage(MessageStarPayload payload) {
+    _socket.emit(ChatEvents.messageStar, payload.toJson());
+  }
+
+  @override
+  void sendStarredList() {
+    _socket.emit(ChatEvents.starredList, <String, dynamic>{});
+  }
+
+  @override
+  Unsubscribe onStarredResult(void Function(StarredResultPayload payload) handler) {
+    return _on(ChatEvents.starredResult, (data) {
+      handler(StarredResultPayload.fromJson(asJsonMap(data)));
+    });
   }
 
   @override

@@ -473,3 +473,43 @@ class NoticePayload {
 
   final String message;
 }
+
+/// Outbound `message:star` — star/unstar a message.
+class MessageStarPayload {
+  const MessageStarPayload({
+    required this.messageId,
+    required this.conversationKey,
+    required this.starred,
+  });
+
+  factory MessageStarPayload.fromJson(Map<String, dynamic> json) {
+    return MessageStarPayload(
+      messageId: readString(json['messageId']),
+      conversationKey: readString(json['conversationKey']),
+      starred: readBool(json['starred']),
+    );
+  }
+
+  final String messageId;
+  final String conversationKey;
+  final bool starred;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'messageId': messageId,
+        'conversationKey': conversationKey,
+        'starred': starred,
+      };
+}
+
+/// Inbound `starred:result`.
+class StarredResultPayload {
+  const StarredResultPayload({required this.ids});
+
+  factory StarredResultPayload.fromJson(Map<String, dynamic> json) {
+    return StarredResultPayload(
+      ids: readList(json['ids']).map((e) => readString(e)).toList(),
+    );
+  }
+
+  final List<String> ids;
+}

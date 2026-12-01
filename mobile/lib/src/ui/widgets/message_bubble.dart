@@ -645,6 +645,13 @@ class MessageBubble extends StatelessWidget {
                   title: const Text('Unpin message'),
                   onTap: () => Navigator.pop(sheetContext, 'unpin'),
                 ),
+              if (id != null)
+                ListTile(
+                  title: Text(
+                    (controller?.starredIds.contains(id) ?? false) ? 'Unstar' : 'Star',
+                  ),
+                  onTap: () => Navigator.pop(sheetContext, 'star'),
+                ),
             ],
           ),
         );
@@ -667,6 +674,13 @@ class MessageBubble extends StatelessWidget {
         onPin?.call(_view());
       case 'unpin':
         onUnpin?.call(_view());
+      case 'star':
+        final convo = _target;
+        final messageId = id;
+        if (convo != null && messageId != null) {
+          final key = convo.isGroup ? 'group:${convo.groupId}' : 'dm:${_view().author ?? ""}';
+          controller?.starMessage(messageId, key, !(controller?.starredIds.contains(messageId) ?? false));
+        }
       default:
         break;
     }
@@ -796,6 +810,11 @@ class MessageBubble extends StatelessWidget {
                               color: AppColors.accentSoft,
                             ),
                           ),
+                        ),
+                      if (id != null && (controller?.starredIds.contains(id) ?? false))
+                        const Padding(
+                          padding: EdgeInsets.only(left: 4),
+                          child: Icon(Icons.star, size: 12, color: AppColors.accentSoft),
                         ),
                     ],
                   ),
