@@ -55,6 +55,7 @@ import {
   validateMessageId,
   validateMessagePayload,
   validateMessagePinPayload,
+  validateMessageStarPayload,
   validateMessageReactPayload,
   validateMessageRedactPayload,
   validateMlkemCiphertextPayload,
@@ -105,6 +106,7 @@ export function createServer(
   tombstoneStore: TombstoneStore,
   messageStore: MessageStore,
   persistentMessageStore: import('./persistent-message-store.js').PersistentMessageStore | null,
+  starredStore: import('./starred-store.js').StarredStore | null,
   logger: Logger,
   livekit: LivekitConfig = { livekitUrl: null, livekitApiKey: null, livekitApiSecret: null },
 ): void {
@@ -1837,6 +1839,46 @@ export function createServer(
           timestamp: m.timestamp,
           expiresAt: m.expiresAt,
         })),
+      });
+    });
+
+    socket.on(EVENTS.CLIENT.MESSAGE_STAR, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateMessageStarPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+      if (starredStore === null) return;
+
+      if (valResult.data.starred) {
+        starredStore.star(sender.userId, valResult.data.messageId, valResult.data.conversationKey);
+      } else {
+        starredStore.unstar(sender.userId, valResult.data.messageId);
+      }
+    });
+
+    socket.on(EVENTS.CLIENT.STARRED_LIST, () => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+      if (starredStore === null) {
+        socket.emit(EVENTS.SERVER.STARRED_RESULT, { ids: [] });
+        return;
+      }
+      const entries = starredStore.list(sender.userId);
+      socket.emit(EVENTS.SERVER.STARRED_RESULT, {
+        ids: entries.map((e) => e.messageId),
       });
     });
 

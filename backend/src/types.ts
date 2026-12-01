@@ -471,6 +471,20 @@ export type MessagePinPayload = {
   readonly pinned: boolean;
 };
 
+export type MessageStarPayload = {
+  readonly messageId: string;
+  readonly conversationKey: string;
+  readonly starred: boolean;
+};
+
+export type StarredListPayload = {
+  readonly userId?: string;
+};
+
+export type StarredResultPayload = {
+  readonly ids: readonly string[];
+};
+
 export type MessagePinnedPayload = {
   readonly targetId: string;
   readonly pinned: boolean;
@@ -619,6 +633,8 @@ export const EVENTS = {
     GROUP_KICK_VOTE: 'group:kick:vote',
     GROUP_MESSAGE_SEND: 'group:message:send',
     MESSAGE_PIN: 'message:pin',
+    MESSAGE_STAR: 'message:star',
+    STARRED_LIST: 'starred:list',
     DISAPPEARING_SET: 'disappearing:set',
     GROUP_MEMBER_PROMOTE: 'group:member:promote',
     GROUP_MEMBER_DEMOTE: 'group:member:demote',
@@ -673,6 +689,7 @@ export const EVENTS = {
     GROUP_KICK_TALLY: 'group:kick:tally',
     MEDIA_TOKEN: 'media:token',
     MESSAGE_PINNED: 'message:pinned',
+    STARRED_RESULT: 'starred:result',
     DISAPPEARING_CHANGED: 'disappearing:changed',
     NOTICE: 'notice',
     GROUP_CALL_ROSTER: 'group_call:roster',
@@ -734,6 +751,7 @@ export type ServerToClientEvents = {
   readonly [EVENTS.SERVER.POLL_CLOSED]: (payload: PollClosedPayload) => void;
   readonly [EVENTS.SERVER.PROFILE_UPDATED]: (payload: ProfileUpdatedPayload) => void;
   readonly [EVENTS.SERVER.MESSAGE_PINNED]: (payload: MessagePinnedPayload) => void;
+  readonly [EVENTS.SERVER.STARRED_RESULT]: (payload: StarredResultPayload) => void;
   readonly [EVENTS.SERVER.DISAPPEARING_CHANGED]: (payload: DisappearingChangedPayload) => void;
   readonly [EVENTS.SERVER.NOTICE]: (payload: NoticePayload) => void;
   readonly [EVENTS.SERVER.GROUP_CALL_ROSTER]: (payload: GroupCallRosterPayload) => void;
@@ -776,6 +794,8 @@ export type ClientToServerEvents = {
   readonly [EVENTS.CLIENT.POLL_CLOSE]: (payload: PollClosePayload) => void;
   readonly [EVENTS.CLIENT.PROFILE_UPDATE]: (payload: ProfileUpdatePayload) => void;
   readonly [EVENTS.CLIENT.MESSAGE_PIN]: (payload: MessagePinPayload) => void;
+  readonly [EVENTS.CLIENT.MESSAGE_STAR]: (payload: MessageStarPayload) => void;
+  readonly [EVENTS.CLIENT.STARRED_LIST]: (payload: StarredListPayload) => void;
   readonly [EVENTS.CLIENT.DISAPPEARING_SET]: (payload: DisappearingSetPayload) => void;
   readonly [EVENTS.CLIENT.GROUP_MEMBER_PROMOTE]: (payload: GroupTargetPayload) => void;
   readonly [EVENTS.CLIENT.GROUP_MEMBER_DEMOTE]: (payload: GroupTargetPayload) => void;

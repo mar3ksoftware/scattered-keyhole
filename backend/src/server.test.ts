@@ -179,6 +179,7 @@ describe('Socket.io Server', () => {
       tombstoneStore,
       messageStore,
     null,
+    null,
       pino({ level: 'silent' }),
     );
 

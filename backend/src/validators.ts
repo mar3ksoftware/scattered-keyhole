@@ -166,6 +166,14 @@ const messagePinPayloadSchema = z
   })
   .refine(exactlyOneTarget, { message: exactlyOneTargetMessage });
 
+const messageStarPayloadSchema = z.strictObject({
+  messageId: z.string().min(1),
+  conversationKey: z.string().min(1),
+  starred: z.boolean(),
+});
+
+const starredListPayloadSchema = z.strictObject({}).optional();
+
 // Mirrors CONSTANTS.DISAPPEARING_PRESETS: off / 24 hours / 7 days / 30 days.
 const disappearingSetPayloadSchema = z
   .strictObject({
@@ -346,6 +354,14 @@ export function validateMessagePinPayload(
   input: unknown,
 ): ValidationResult<z.infer<typeof messagePinPayloadSchema>> {
   return toValidationResult(messagePinPayloadSchema, input);
+}
+
+export function validateMessageStarPayload(input: unknown): ValidationResult<z.infer<typeof messageStarPayloadSchema>> {
+  return toValidationResult(messageStarPayloadSchema, input);
+}
+
+export function validateStarredListPayload(input: unknown): ValidationResult<z.infer<typeof starredListPayloadSchema>> {
+  return toValidationResult(starredListPayloadSchema ?? z.strictObject({}), input ?? {});
 }
 
 export function validateDisappearingSetPayload(
