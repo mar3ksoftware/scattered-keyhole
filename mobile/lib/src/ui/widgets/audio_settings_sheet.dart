@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as webrtc;
+import 'package:record/record.dart';
 
 import '../../state/audio_settings.dart';
 import '../../state/chat_controller.dart';
@@ -32,11 +34,30 @@ class AudioSettingsSheet extends StatefulWidget {
 class _AudioSettingsSheetState extends State<AudioSettingsSheet> {
   List<webrtc.MediaDeviceInfo> _inputs = <webrtc.MediaDeviceInfo>[];
   List<webrtc.MediaDeviceInfo> _outputs = <webrtc.MediaDeviceInfo>[];
+  final AudioRecorder _recorder = AudioRecorder();
+  final AudioPlayer _player = AudioPlayer();
+  double _micLevel = 0;
+  bool _testingMic = false;
+  bool _pollingLevel = false;
 
   @override
   void initState() {
     super.initState();
     _loadDevices();
+    _startLevelPolling();
+  }
+
+  void _startLevelPolling() {
+    _pollingLevel = true;
+    Future<void>.microtask(() async {
+      while (_pollingLevel && mounted) {
+        try {
+          final amp = await _recorder.getAmplitude();
+          if (mounted) setState(() => _micLevel = (amp.current / -10).clamp(0.0, 1.0));
+        } catch (_) {}
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+    });
   }
 
   Future<void> _loadDevices() async {
@@ -50,6 +71,30 @@ class _AudioSettingsSheetState extends State<AudioSettingsSheet> {
       });
     } catch (_) {
       // Enumeration can fail without permission.
+    }
+  }
+
+  @override
+  void dispose() {
+    _pollingLevel = false;
+    _recorder.dispose();
+    _player.dispose();
+    super.dispose();
+  }
+
+  Future<void> _testMicrophone() async {
+    if (_testingMic) return;
+    setState(() => _testingMic = true);
+    try {
+      final path = '/tmp/mic_test.m4a';
+      await _recorder.start(const RecordConfig(), path: path);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      await _recorder.stop();
+      await _player.play(DeviceFileSource(path));
+    } catch (_) {
+      // Best-effort.
+    } finally {
+      if (mounted) setState(() => _testingMic = false);
     }
   }
 
@@ -132,6 +177,17 @@ class _AudioSettingsSheetState extends State<AudioSettingsSheet> {
             ),
             const SizedBox(height: 4),
             const Text('Output device selection is not supported on this platform', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+            const SizedBox(height: 12),
+            const Text('Test audio', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
+            const SizedBox(height: 6),
+            const Text('Microphone level', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+            const SizedBox(height: 4),
+            LinearProgressIndicator(value: _micLevel),
+            const SizedBox(height: 8),
+            ElevatedButton(
+              onPressed: _testingMic ? null : _testMicrophone,
+              child: Text(_testingMic ? 'Recording...' : 'Test microphone (2s)'),
+            ),
           ],
         ),
       ),
