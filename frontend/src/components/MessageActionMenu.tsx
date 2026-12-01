@@ -7,6 +7,7 @@ type MessageActionMenuProps = {
   // From lib/pinMenuLabel: `Pin message` / `Unpin message` / null (spec B).
   readonly pinLabel: 'Pin message' | 'Unpin message' | null;
   readonly isStarred: boolean;
+  readonly hasThread: boolean;
   readonly onReply: () => void;
   readonly onReact: () => void;
   readonly onEdit: () => void;
@@ -14,6 +15,7 @@ type MessageActionMenuProps = {
   readonly onRedact: () => void;
   readonly onPin: () => void;
   readonly onStar: () => void;
+  readonly onViewThread: () => void;
 };
 
 // The hover menu's entries (reply/react/edit/pin/delete). Split out of
@@ -26,6 +28,7 @@ export function MessageActionMenu({
   canRedact,
   pinLabel,
   isStarred,
+  hasThread,
   onReply,
   onReact,
   onEdit,
@@ -33,6 +36,7 @@ export function MessageActionMenu({
   onRedact,
   onPin,
   onStar,
+  onViewThread,
 }: MessageActionMenuProps) {
   return (
     <>
@@ -77,6 +81,15 @@ export function MessageActionMenu({
       >
         {isStarred ? 'Unstar' : 'Star'}
       </button>
+      {hasThread && (
+        <button
+          type="button"
+          onClick={onViewThread}
+          className="w-full px-3 py-1.5 text-left text-sm text-zinc-200 hover:bg-zinc-800/70 rounded-md"
+        >
+          View thread
+        </button>
+      )}
       {canDelete && (
         <button
           type="button"
