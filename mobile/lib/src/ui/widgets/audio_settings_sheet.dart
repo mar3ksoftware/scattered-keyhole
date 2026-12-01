@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as webrtc;
@@ -38,6 +41,7 @@ class _AudioSettingsSheetState extends State<AudioSettingsSheet> {
   final AudioPlayer _player = AudioPlayer();
   double _micLevel = 0;
   bool _testingMic = false;
+  bool _testingSpeaker = false;
   bool _pollingLevel = false;
 
   @override
@@ -95,6 +99,49 @@ class _AudioSettingsSheetState extends State<AudioSettingsSheet> {
       // Best-effort.
     } finally {
       if (mounted) setState(() => _testingMic = false);
+    }
+  }
+
+  Future<void> _testSpeaker() async {
+    if (_testingSpeaker) return;
+    setState(() => _testingSpeaker = true);
+    try {
+      // Generate a 0.5s 440 Hz sine wave as a WAV file in memory.
+      const sampleRate = 44100;
+      const duration = 0.5;
+      final numSamples = (sampleRate * duration).toInt();
+      final samples = List<int>.filled(numSamples, 0);
+      for (var i = 0; i < numSamples; i++) {
+        final t = i / sampleRate;
+        final value = (32767 * 0.3 * math.sin(t * 440 * 2 * math.pi)).round();
+        samples[i] = value;
+      }
+      // Build WAV header (44 bytes) + 16-bit PCM data.
+      final data = Uint8List(44 + numSamples * 2);
+      final bd = ByteData.view(data.buffer);
+      // RIFF header
+      data[0] = 0x52; data[1] = 0x49; data[2] = 0x46; data[3] = 0x46; // 'RIFF'
+      bd.setUint32(4, 36 + numSamples * 2, Endian.little);
+      data[8] = 0x57; data[9] = 0x41; data[10] = 0x56; data[11] = 0x45; // 'WAVE'
+      data[12] = 0x66; data[13] = 0x6D; data[14] = 0x74; data[15] = 0x20; // 'fmt '
+      bd.setUint32(16, 16, Endian.little);
+      bd.setUint16(20, 1, Endian.little); // PCM
+      bd.setUint16(22, 1, Endian.little); // mono
+      bd.setUint32(24, sampleRate, Endian.little);
+      bd.setUint32(28, sampleRate * 2, Endian.little);
+      bd.setUint16(32, 2, Endian.little);
+      bd.setUint16(34, 16, Endian.little);
+      data[36] = 0x64; data[37] = 0x61; data[38] = 0x74; data[39] = 0x61; // 'data'
+      bd.setUint32(40, numSamples * 2, Endian.little);
+      for (var i = 0; i < numSamples; i++) {
+        bd.setInt16(44 + i * 2, samples[i], Endian.little);
+      }
+      await _player.play(BytesSource(data, mimeType: 'audio/wav'));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+    } catch (_) {
+      // Best-effort.
+    } finally {
+      if (mounted) setState(() => _testingSpeaker = false);
     }
   }
 
@@ -177,6 +224,26 @@ class _AudioSettingsSheetState extends State<AudioSettingsSheet> {
             ),
             const SizedBox(height: 4),
             const Text('Output device selection is not supported on this platform', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+            const SizedBox(height: 12),
+            const Text('Test audio', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
+            const SizedBox(height: 6),
+            const Text('Microphone level', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+            const SizedBox(height: 4),
+            LinearProgressIndicator(value: _micLevel),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                ElevatedButton(
+                  onPressed: _testingMic ? null : _testMicrophone,
+                  child: Text(_testingMic ? 'Recording...' : 'Test mic (2s)'),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: _testingSpeaker ? null : _testSpeaker,
+                  child: Text(_testingSpeaker ? 'Playing...' : 'Test speaker'),
+                ),
+              ],
+            ),
             const SizedBox(height: 12),
             const Text('Test audio', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
             const SizedBox(height: 6),
