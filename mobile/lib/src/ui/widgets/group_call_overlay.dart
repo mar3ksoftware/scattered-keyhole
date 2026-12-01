@@ -25,6 +25,7 @@ class GroupCallOverlay extends StatelessWidget {
     required this.localStream,
     required this.sfu,
     required this.onLeave,
+    this.onInvite,
   });
 
   final GroupCallState state;
@@ -41,6 +42,7 @@ class GroupCallOverlay extends StatelessWidget {
   final SfuTransport? sfu;
 
   final VoidCallback onLeave;
+  final VoidCallback? onInvite;
 
   @override
   Widget build(BuildContext context) {
@@ -127,19 +129,39 @@ class GroupCallOverlay extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-              child: ElevatedButton.icon(
-                key: const Key('leave-group-call-overlay'),
-                onPressed: onLeave,
-                icon: const Icon(Icons.call_end, size: 20),
-                label: const Text('Leave call'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.danger,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 14,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (onInvite != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: ElevatedButton.icon(
+                        key: const Key('invite-group-call'),
+                        onPressed: onInvite,
+                        icon: const Icon(Icons.person_add, size: 20),
+                        label: const Text('Invite'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.surfaceAlt,
+                          foregroundColor: AppColors.textPrimary,
+                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                        ),
+                      ),
+                    ),
+                  ElevatedButton.icon(
+                    key: const Key('leave-group-call-overlay'),
+                    onPressed: onLeave,
+                    icon: const Icon(Icons.call_end, size: 20),
+                    label: const Text('Leave call'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.danger,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 14,
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ],
