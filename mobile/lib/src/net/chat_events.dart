@@ -28,6 +28,9 @@ abstract final class ChatEvents {
   static const groupPersistentSet = 'group:persistent:set';
   static const groupHistory = 'group:history';
   static const messagePin = 'message:pin';
+  static const messageStar = 'message:star';
+  static const starredList = 'starred:list';
+  static const starredResult = 'starred:result';
   static const disappearingSet = 'disappearing:set';
 
   // Group calls (mesh signaling + SFU token request).

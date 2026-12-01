@@ -205,6 +205,8 @@ class ChatController extends ChangeNotifier {
   /// memory here so call code can read them synchronously.
   AudioSettings _audioSettings;
 
+  final Set<String> _starredIds = <String>{};
+
   bool _callMuted = false;
   bool _pttHeld = false;
   bool _speakerOn = false;
@@ -1322,6 +1324,13 @@ class ChatController extends ChangeNotifier {
     _notify();
   }
 
+  void _handleStarredResult(StarredResultPayload payload) {
+    _starredIds
+      ..clear()
+      ..addAll(payload.ids);
+    _notify();
+  }
+
   void _handleGroupHistoryResult(GroupHistoryResultPayload payload) {
     for (final wire in payload.messages) {
       _handleGroupMessage(wire);
@@ -1384,6 +1393,28 @@ class ChatController extends ChangeNotifier {
   CallTransport? get callTransport => _call;
 
   AudioSettings get audioSettings => _audioSettings;
+
+  Set<String> get starredIds => Set<String>.unmodifiable(_starredIds);
+
+  void starMessage(String messageId, String conversationKey, bool starred) {
+    _socket.sendStarMessage(
+      MessageStarPayload(
+        messageId: messageId,
+        conversationKey: conversationKey,
+        starred: starred,
+      ),
+    );
+    if (starred) {
+      _starredIds.add(messageId);
+    } else {
+      _starredIds.remove(messageId);
+    }
+    _notify();
+  }
+
+  void loadStarred() {
+    _socket.sendStarredList();
+  }
 
   /// Replaces the audio preferences, persists them and live-applies to an
   /// active 1:1 call (constraints + bitrate).
@@ -2836,6 +2867,7 @@ class ChatController extends ChangeNotifier {
       _socket.onPollVoted(_handlePollVoted),
       _socket.onPollClosed(_handlePollClosed),
       _socket.onGroupUpdated(_handleGroupUpdated),
+      _socket.onStarredResult(_handleStarredResult),
       _socket.onGroupHistoryResult(_handleGroupHistoryResult),
       _socket.onMessagePinned(_handleMessagePinned),
       _socket.onDisappearingChanged(_handleDisappearingChanged),
