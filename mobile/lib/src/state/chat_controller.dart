@@ -205,6 +205,8 @@ class ChatController extends ChangeNotifier {
   /// memory here so call code can read them synchronously.
   AudioSettings _audioSettings;
 
+  bool _notifMuted = false;
+
   final Set<String> _starredIds = <String>{};
 
   bool _callMuted = false;
@@ -1324,6 +1326,13 @@ class ChatController extends ChangeNotifier {
     _notify();
   }
 
+  void _handleNotifPrefsResult(NotifPrefsResultPayload payload) {
+    if (payload.conversationKey == 'global') {
+      _notifMuted = payload.muted;
+      _notify();
+    }
+  }
+
   void _handleStarredResult(StarredResultPayload payload) {
     _starredIds
       ..clear()
@@ -1393,6 +1402,20 @@ class ChatController extends ChangeNotifier {
   CallTransport? get callTransport => _call;
 
   AudioSettings get audioSettings => _audioSettings;
+
+  bool get notifMuted => _notifMuted;
+
+  void setNotifMuted(bool muted) {
+    _notifMuted = muted;
+    _socket.sendNotifPrefsSet(
+      NotifPrefsSetPayload(
+        conversationKey: 'global',
+        muted: muted,
+        mentionOnly: false,
+      ),
+    );
+    _notify();
+  }
 
   Set<String> get starredIds => Set<String>.unmodifiable(_starredIds);
 
@@ -2867,6 +2890,7 @@ class ChatController extends ChangeNotifier {
       _socket.onPollVoted(_handlePollVoted),
       _socket.onPollClosed(_handlePollClosed),
       _socket.onGroupUpdated(_handleGroupUpdated),
+      _socket.onNotifPrefsResult(_handleNotifPrefsResult),
       _socket.onStarredResult(_handleStarredResult),
       _socket.onGroupHistoryResult(_handleGroupHistoryResult),
       _socket.onMessagePinned(_handleMessagePinned),

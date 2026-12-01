@@ -132,6 +132,12 @@ abstract interface class SocketService {
   /// `group:topology` — admin-only switch of a room's call topology.
   void sendGroupTopology(GroupTopologyPayload payload);
 
+  /// `notif:prefs:set` — update notification preferences.
+  void sendNotifPrefsSet(NotifPrefsSetPayload payload);
+
+  /// Inbound `notif:prefs:result`.
+  Unsubscribe onNotifPrefsResult(void Function(NotifPrefsResultPayload payload) handler);
+
   /// `message:star` — star/unstar a message.
   void sendStarMessage(MessageStarPayload payload);
 
@@ -518,6 +524,18 @@ class IoSocketService implements SocketService {
   @override
   void sendGroupTopology(GroupTopologyPayload payload) {
     _socket.emit(ChatEvents.groupTopology, payload.toJson());
+  }
+
+  @override
+  void sendNotifPrefsSet(NotifPrefsSetPayload payload) {
+    _socket.emit(ChatEvents.notifPrefsSet, payload.toJson());
+  }
+
+  @override
+  Unsubscribe onNotifPrefsResult(void Function(NotifPrefsResultPayload payload) handler) {
+    return _on(ChatEvents.notifPrefsResult, (data) {
+      handler(NotifPrefsResultPayload.fromJson(asJsonMap(data)));
+    });
   }
 
   @override

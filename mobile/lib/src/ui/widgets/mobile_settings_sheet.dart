@@ -105,6 +105,15 @@ class _MobileSettingsSheetState extends State<MobileSettingsSheet> {
               const SizedBox(height: 8),
               const Text('Messages are end-to-end encrypted. Ephemeral rooms leave no trace. Persistent rooms store ciphertext only (opt-in, host-controlled).',
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              const SizedBox(height: 12),
+              SwitchListTile(
+                title: const Text('Mute all notifications'),
+                value: widget.controller.notifMuted,
+                onChanged: (v) {
+                  widget.controller.setNotifMuted(v);
+                  setState(() {});
+                },
+              ),
             ],
           ],
         ),

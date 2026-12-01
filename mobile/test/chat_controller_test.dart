@@ -225,6 +225,17 @@ class FakeSocketService implements SocketService {
       _record(ChatEvents.groupTopology, payload);
 
   @override
+  void sendNotifPrefsSet(NotifPrefsSetPayload payload) =>
+      _record(ChatEvents.notifPrefsSet, payload);
+
+  @override
+  Unsubscribe onNotifPrefsResult(void Function(NotifPrefsResultPayload payload) handler) {
+    return _register(ChatEvents.notifPrefsResult, (data) {
+      handler(data! as NotifPrefsResultPayload);
+    });
+  }
+
+  @override
   void sendStarMessage(MessageStarPayload payload) =>
       _record(ChatEvents.messageStar, payload);
 
