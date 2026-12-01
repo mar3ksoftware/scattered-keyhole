@@ -162,6 +162,7 @@ describe('Poll relays', () => {
       tombstoneStore,
       messageStore,
     null,
+    null,
       pino({ level: 'silent' }),
     );
 

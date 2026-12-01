@@ -204,6 +204,7 @@ describe('Tier-3 group metadata, pins, and disappearing timers', () => {
       tombstoneStore,
       messageStore,
     null,
+    null,
       pino({ level: 'silent' }),
     );
 

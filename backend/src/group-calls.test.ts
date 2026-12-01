@@ -155,6 +155,7 @@ function startHarness(livekit?: LivekitConfig): Harness {
     tombstoneStore,
     messageStore,
     null,
+    null,
     pino({ level: 'silent' }),
     livekit,
   );

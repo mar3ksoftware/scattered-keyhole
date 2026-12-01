@@ -124,6 +124,7 @@ beforeAll(async () => {
     tombstoneStore,
     messageStore,
     null,
+    null,
     pino({ level: 'silent' }),
   );
   const handler = engine.handler();

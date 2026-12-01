@@ -168,6 +168,7 @@ describe('Tier-1 relays', () => {
       tombstoneStore,
       messageStore,
     null,
+    null,
       pino({ level: 'silent' }),
     );
 
