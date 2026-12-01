@@ -458,6 +458,10 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
             peers={groupCallPeers}
             localStream={groupCallLocalStream}
             onLeave={leaveGroupCall}
+            onInvite={() => {
+              const text = `Join my group call in Scattered Keyhole: ${groupCallName}`;
+              void navigator.clipboard?.writeText(text);
+            }}
           />
         )}
       </div>
