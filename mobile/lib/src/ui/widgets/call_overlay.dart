@@ -85,6 +85,7 @@ class CallOverlay extends StatelessWidget {
     this.speakerOn = false,
     this.onToggleSpeaker,
     this.onDetails,
+    this.onMinimize,
   });
 
   final CallState state;
@@ -100,6 +101,7 @@ class CallOverlay extends StatelessWidget {
   final bool speakerOn;
   final VoidCallback? onToggleSpeaker;
   final VoidCallback? onDetails;
+  final VoidCallback? onMinimize;
 
   @override
   Widget build(BuildContext context) {
@@ -130,10 +132,21 @@ class CallOverlay extends StatelessWidget {
             right: 16,
             child: _LocalPreview(stream: transport?.localStream),
           ),
+          if (onMinimize != null)
+            Positioned(
+              top: 16,
+              left: 16,
+              child: IconButton(
+                key: const Key('minimize-call'),
+                tooltip: 'Minimize',
+                onPressed: onMinimize,
+                icon: const Icon(Icons.minimize, size: 20, color: AppColors.textSecondary),
+              ),
+            ),
           if (connected)
             Positioned(
               top: 20,
-              left: 16,
+              left: 56,
               right: 136,
               child: Text(
                 peerName,

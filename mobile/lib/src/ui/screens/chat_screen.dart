@@ -65,6 +65,8 @@ class _ChatScreenState extends State<ChatScreen> {
   String? get _peer => widget.peerUsername;
   String? get _groupId => widget.groupId;
 
+  bool _callMinimized = false;
+
   ConversationTarget? get _target {
     final peer = _peer;
     if (peer != null) return ConversationTarget.dm(peer);
@@ -109,6 +111,9 @@ class _ChatScreenState extends State<ChatScreen> {
       _safetyNumber = null;
       _controller.stopTyping();
       _maybeLoadHistory();
+    }
+    if (_controller.callState == CallState.idle && _callMinimized) {
+      _callMinimized = false;
     }
   }
 
@@ -630,7 +635,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           ),
                         ],
                       ),
-                      if (callActive)
+                      if (callActive && !_callMinimized)
                         Positioned.fill(
                           child: CallOverlay(
                             state: callState,
@@ -650,6 +655,17 @@ class _ChatScreenState extends State<ChatScreen> {
                               controller: _controller,
                               peerName: callPeer == null ? '' : _controller.displayNameOf(callPeer),
                             ),
+                            onMinimize: () => setState(() => _callMinimized = true),
+                          ),
+                        ),
+                      if (callActive && _callMinimized)
+                        Positioned(
+                          right: 16,
+                          bottom: 80,
+                          child: FloatingActionButton(
+                            key: const Key('minimized-call'),
+                            onPressed: () => setState(() => _callMinimized = false),
+                            child: const Icon(Icons.call),
                           ),
                         ),
                       if (groupCallHere)
