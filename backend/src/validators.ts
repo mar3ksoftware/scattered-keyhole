@@ -182,6 +182,12 @@ const disappearingSetPayloadSchema = z
   })
   .refine(exactlyOneTarget, { message: exactlyOneTargetMessage });
 
+const notifPrefsSetPayloadSchema = z.strictObject({
+  conversationKey: z.string().min(1),
+  muted: z.boolean(),
+  mentionOnly: z.boolean(),
+});
+
 // Poll definitions live inside the ciphertext, so only the pollId (the id of
 // the message carrying the poll) and the chosen option index cross the wire.
 const pollVotePayloadSchema = z
@@ -362,6 +368,10 @@ export function validateMessageStarPayload(input: unknown): ValidationResult<z.i
 
 export function validateStarredListPayload(input: unknown): ValidationResult<z.infer<typeof starredListPayloadSchema>> {
   return toValidationResult(starredListPayloadSchema ?? z.strictObject({}), input ?? {});
+}
+
+export function validateNotifPrefsSetPayload(input: unknown): ValidationResult<z.infer<typeof notifPrefsSetPayloadSchema>> {
+  return toValidationResult(notifPrefsSetPayloadSchema, input);
 }
 
 export function validateDisappearingSetPayload(

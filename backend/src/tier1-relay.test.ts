@@ -169,6 +169,7 @@ describe('Tier-1 relays', () => {
       messageStore,
     null,
     null,
+    null,
       pino({ level: 'silent' }),
     );
 

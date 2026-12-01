@@ -163,6 +163,7 @@ describe('Poll relays', () => {
       messageStore,
     null,
     null,
+    null,
       pino({ level: 'silent' }),
     );
 

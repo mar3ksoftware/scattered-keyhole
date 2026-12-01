@@ -156,6 +156,7 @@ function startHarness(livekit?: LivekitConfig): Harness {
     messageStore,
     null,
     null,
+    null,
     pino({ level: 'silent' }),
     livekit,
   );

@@ -12,6 +12,7 @@ import { createMediaHttpHandler } from './media-http';
 import { MediaStore } from './media-store';
 import { MessageStore } from './message-store';
 import { StarredStore } from './starred-store';
+import { NotificationPrefsStore } from './notification-prefs-store';
 import { PersistentMessageStore } from './persistent-message-store';
 import { ProfileStore } from './profile-store';
 import { RateLimiterRegistry } from './rate-limiter';
@@ -53,6 +54,7 @@ const profileStore = new ProfileStore();
 const dmSettingsStore = new DmSettingsStore();
 const messageStore = new MessageStore(db);
 const starredStore = new StarredStore(db);
+const notificationPrefsStore = new NotificationPrefsStore(db);
 const persistentMessageStore = config.persistenceEnabled
   ? new PersistentMessageStore(db, config.mediaDir, config.maxMessagesPerRoom)
   : null;
@@ -81,6 +83,7 @@ createServer(
   messageStore,
   persistentMessageStore,
   starredStore,
+  notificationPrefsStore,
   logger,
   {
     livekitUrl: config.livekitUrl,
