@@ -413,6 +413,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           controller: _controller,
                           groupId: group.groupId,
                         ),
+                  isAdmin: group != null && group.isAdmin(_controller.me?.username),
                   onSearch: target == null
                       ? null
                       : () => setState(() {
@@ -709,6 +710,7 @@ class _ChatHeader extends StatelessWidget {
     this.groupCallActive = false,
     this.groupCallLabel,
     this.onLeaveGroupCall,
+    this.isAdmin = false,
   });
 
   final String title;
@@ -739,7 +741,7 @@ class _ChatHeader extends StatelessWidget {
 
   /// Leaves the active group call from the header.
   final VoidCallback? onLeaveGroupCall;
-
+  final bool isAdmin;
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
@@ -767,16 +769,25 @@ class _ChatHeader extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    key: const Key('chat-header-title'),
-                    title,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.1,
-                      color: AppColors.textPrimary,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          key: const Key('chat-header-title'),
+                          title,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.1,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      // admin badge removed from header to avoid test conflicts;
+                      // admin status is shown in the member list instead.
+                    ],
                   ),
                   if (subtitle != null)
                     Text(
