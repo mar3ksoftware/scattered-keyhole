@@ -30,7 +30,7 @@ export type AudioSettingsFormProps = {
 };
 
 const KEY_ROW_CLASS =
-  'rounded-lg border border-zinc-700/50 bg-zinc-800/50 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-700/50';
+  'rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/50 dark:bg-zinc-800/50 px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors hover:bg-zinc-200/50 dark:bg-zinc-700/50';
 
 function DeviceSelect({
   id,
@@ -49,14 +49,14 @@ function DeviceSelect({
 }) {
   return (
     <div>
-      <label className="mb-1 block text-sm text-zinc-400" htmlFor={id}>
+      <label className="mb-1 block text-sm text-zinc-600 dark:text-zinc-400" htmlFor={id}>
         {label}
       </label>
       <select
         id={id}
         value={value ?? ''}
         onChange={(event) => onChange(event.target.value === '' ? null : event.target.value)}
-        className="w-full rounded-lg border border-zinc-700/50 bg-zinc-800/50 px-3 py-2 text-sm text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+        className="w-full rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/50 dark:bg-zinc-800/50 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
       >
         <option value="">System default</option>
         {options.map((option, index) => (
@@ -87,8 +87,8 @@ function KeyBindingRow({
   return (
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0">
-        <p className="text-sm text-zinc-200">{label}</p>
-        <p className="text-xs text-zinc-500">{description}</p>
+        <p className="text-sm text-zinc-800 dark:text-zinc-200">{label}</p>
+        <p className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">{description}</p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <button
@@ -103,7 +103,7 @@ function KeyBindingRow({
           type="button"
           onClick={onClear}
           disabled={keyCode.length === 0}
-          className="text-xs text-zinc-500 transition-colors hover:text-zinc-300 disabled:cursor-not-allowed disabled:opacity-40"
+          className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 transition-colors hover:text-zinc-700 dark:text-zinc-300 disabled:cursor-not-allowed disabled:opacity-40"
         >
           Clear
         </button>
@@ -130,12 +130,12 @@ export function AudioSettingsForm({
   return (
     <div className="space-y-5">
       <fieldset>
-        <legend className="mb-2 text-sm font-medium text-zinc-300">Call quality</legend>
+        <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">Call quality</legend>
         <div className="space-y-2">
           {(['voice', 'music'] as const).map((bitrate) => (
             <label
               key={bitrate}
-              className="flex cursor-pointer items-start gap-2 rounded-lg border border-zinc-700/50 bg-zinc-800/30 px-3 py-2"
+              className="flex cursor-pointer items-start gap-2 rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/30 dark:bg-zinc-800/30 px-3 py-2"
             >
               <input
                 type="radio"
@@ -146,10 +146,10 @@ export function AudioSettingsForm({
                 className="mt-0.5 accent-indigo-500"
               />
               <span>
-                <span className="block text-sm text-zinc-200">
+                <span className="block text-sm text-zinc-800 dark:text-zinc-200">
                   {bitrate === 'voice' ? 'Voice' : 'Music'}
                 </span>
-                <span className="block text-xs text-zinc-500">
+                <span className="block text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
                   {bitrate === 'voice'
                     ? `Opus ${AUDIO_BITRATE_BPS.voice / 1000} kbps, mono — tuned for speech`
                     : `Opus ${AUDIO_BITRATE_BPS.music / 1000} kbps, stereo when the device allows`}
@@ -161,7 +161,7 @@ export function AudioSettingsForm({
       </fieldset>
 
       <fieldset>
-        <legend className="mb-2 text-sm font-medium text-zinc-300">Audio processing</legend>
+        <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">Audio processing</legend>
         <div className="space-y-2">
           {(
             [
@@ -178,8 +178,8 @@ export function AudioSettingsForm({
                 className="mt-0.5 accent-indigo-500"
               />
               <span>
-                <span className="block text-sm text-zinc-200">{label}</span>
-                <span className="block text-xs text-zinc-500">{description}</span>
+                <span className="block text-sm text-zinc-800 dark:text-zinc-200">{label}</span>
+                <span className="block text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">{description}</span>
               </span>
             </label>
           ))}
@@ -187,7 +187,7 @@ export function AudioSettingsForm({
       </fieldset>
 
       <fieldset>
-        <legend className="mb-2 text-sm font-medium text-zinc-300">Devices</legend>
+        <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">Devices</legend>
         <div className="space-y-3">
           <DeviceSelect
             id="audio-input-device"
@@ -211,7 +211,7 @@ export function AudioSettingsForm({
             <button
               type="button"
               onClick={onRefreshDevices}
-              className="text-xs text-zinc-400 transition-colors hover:text-zinc-200"
+              className="text-xs text-zinc-600 dark:text-zinc-400 transition-colors hover:text-zinc-800 dark:text-zinc-200"
             >
               Refresh list
             </button>
@@ -220,19 +220,19 @@ export function AudioSettingsForm({
             <button
               type="button"
               onClick={onRequestLabels}
-              className="text-xs text-zinc-400 transition-colors hover:text-zinc-200"
+              className="text-xs text-zinc-600 dark:text-zinc-400 transition-colors hover:text-zinc-800 dark:text-zinc-200"
             >
               Allow device names
             </button>
           )}
         </div>
-        <p className="mt-1 text-xs text-zinc-500">
+        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
           Device names appear after the browser grants microphone access.
         </p>
       </fieldset>
 
       <fieldset>
-        <legend className="mb-2 text-sm font-medium text-zinc-300">Push to talk</legend>
+        <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">Push to talk</legend>
         <div className="space-y-3">
           <KeyBindingRow
             label="Push to talk"
@@ -251,7 +251,7 @@ export function AudioSettingsForm({
             onClear={() => onChange({ ptmKey: '' })}
           />
         </div>
-        <p className="mt-2 text-xs text-zinc-500">
+        <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
           Keys only work while this tab has focus — a browser limit. Leave both unbound to use the
           mic button only.
         </p>
@@ -481,16 +481,16 @@ export function AudioSettingsPanel({
         role="dialog"
         aria-modal="true"
         aria-labelledby="audio-settings-title"
-        className="glass flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-zinc-700/50"
+        className="glass flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-zinc-300/50 dark:border-zinc-700/50"
       >
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-800/60 px-6 py-4">
-          <h2 id="audio-settings-title" className="text-lg font-semibold text-zinc-100">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-200/60 dark:border-zinc-800/60 px-6 py-4">
+          <h2 id="audio-settings-title" className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
             Audio settings
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="text-sm text-zinc-400 transition-colors hover:text-zinc-200"
+            className="text-sm text-zinc-600 dark:text-zinc-400 transition-colors hover:text-zinc-800 dark:text-zinc-200"
           >
             Close
           </button>
@@ -508,10 +508,10 @@ export function AudioSettingsPanel({
             onRequestLabels={() => void requestLabels()}
           />
           <fieldset className="mt-5">
-            <legend className="mb-2 text-sm font-medium text-zinc-300">Test audio</legend>
+            <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">Test audio</legend>
             <div className="mb-3">
-              <p className="mb-1 text-xs text-zinc-500">Microphone level</p>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+              <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">Microphone level</p>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
                 <div
                   className="h-full bg-emerald-500 transition-all"
                   style={{ width: `${Math.round(micLevel * 100)}%` }}
@@ -523,7 +523,7 @@ export function AudioSettingsPanel({
                 type="button"
                 onClick={() => void testMicrophone()}
                 disabled={testingMic}
-                className="rounded-lg border border-zinc-700/50 bg-zinc-800/50 px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-700/50 disabled:opacity-50"
+                className="rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/50 dark:bg-zinc-800/50 px-3 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors hover:bg-zinc-200/50 dark:bg-zinc-700/50 disabled:opacity-50"
               >
                 {testingMic ? 'Recording…' : 'Test microphone'}
               </button>
@@ -531,12 +531,12 @@ export function AudioSettingsPanel({
                 type="button"
                 onClick={() => void testSpeaker()}
                 disabled={testingSpeaker}
-                className="rounded-lg border border-zinc-700/50 bg-zinc-800/50 px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-700/50 disabled:opacity-50"
+                className="rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/50 dark:bg-zinc-800/50 px-3 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors hover:bg-zinc-200/50 dark:bg-zinc-700/50 disabled:opacity-50"
               >
                 {testingSpeaker ? 'Playing…' : 'Test speaker'}
               </button>
             </div>
-            <p className="mt-2 text-xs text-zinc-500">
+            <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
               Test microphone records 2 seconds and plays it back. Test speaker plays a 440 Hz tone.
             </p>
           </fieldset>

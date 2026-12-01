@@ -17,13 +17,13 @@ export function UserList({ users, selectedUser, onSelectUser, onViewProfile }: U
   return (
     <div className="flex flex-col flex-1 overflow-y-auto">
       <div className="flex items-center justify-between px-3 py-2">
-        <span className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Online</span>
-        <span className="text-xs font-medium text-zinc-500 bg-zinc-800 px-2 py-0.5 rounded-full">
+        <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 uppercase tracking-wider">Online</span>
+        <span className="text-xs font-medium text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 rounded-full">
           {otherUsers.length}
         </span>
       </div>
       {otherUsers.length === 0 ? (
-        <p className="px-3 py-4 text-sm text-zinc-500">No other users online</p>
+        <p className="px-3 py-4 text-sm text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">No other users online</p>
       ) : (
         <div className="flex flex-col gap-1 px-2">
           {otherUsers.map((otherUser) => (

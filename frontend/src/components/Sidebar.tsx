@@ -65,7 +65,7 @@ export function Sidebar({
 
   return (
     <div className="glass flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center gap-2 border-b border-zinc-800/50 px-4 py-3 sm:px-6 sm:py-4">
+      <div className="flex shrink-0 items-center gap-2 border-b border-zinc-200/50 dark:border-zinc-800/50 px-4 py-3 sm:px-6 sm:py-4">
         <svg
           xmlns="http://www.w3.org/2000/svg"
           width="18"
@@ -83,12 +83,12 @@ export function Sidebar({
           <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
           <path d="M7 11V7a5 5 0 0 1 10 0v4" />
         </svg>
-        <h1 className="truncate text-lg font-semibold text-zinc-100">Scattered Keyhole</h1>
+        <h1 className="truncate text-lg font-semibold text-zinc-900 dark:text-zinc-100">Scattered Keyhole</h1>
       </div>
 
       <EphemeralBanner error={error} connectionStatus={connectionStatus} />
 
-      <div className="flex shrink-0 border-b border-zinc-800/50">
+      <div className="flex shrink-0 border-b border-zinc-200/50 dark:border-zinc-800/50">
         <button
           type="button"
           onClick={() => setActiveTab('users')}
@@ -96,7 +96,7 @@ export function Sidebar({
           className={`min-h-10 flex-1 touch-manipulation px-2 py-2 text-xs font-medium transition-colors ${
             activeTab === 'users'
               ? 'border-b-2 border-indigo-400 text-indigo-400'
-              : 'text-zinc-500 hover:text-zinc-300'
+              : 'text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 hover:text-zinc-700 dark:text-zinc-300'
           }`}
         >
           Users ({otherUsers.length})
@@ -108,7 +108,7 @@ export function Sidebar({
           className={`min-h-10 flex-1 touch-manipulation px-2 py-2 text-xs font-medium transition-colors ${
             activeTab === 'groups'
               ? 'border-b-2 border-indigo-400 text-indigo-400'
-              : 'text-zinc-500 hover:text-zinc-300'
+              : 'text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 hover:text-zinc-700 dark:text-zinc-300'
           }`}
         >
           Groups ({groups.length})
@@ -146,7 +146,7 @@ export function Sidebar({
       <button
         type="button"
         onClick={() => setShowShortcuts(true)}
-        className="shrink-0 border-t border-zinc-800/50 px-4 py-2.5 text-left text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800/40 hover:text-zinc-200"
+        className="shrink-0 border-t border-zinc-200/50 dark:border-zinc-800/50 px-4 py-2.5 text-left text-xs font-medium text-zinc-600 dark:text-zinc-400 transition-colors hover:bg-zinc-100/40 dark:bg-zinc-800/40 hover:text-zinc-800 dark:text-zinc-200"
       >
         Keyboard shortcuts
       </button>
@@ -156,14 +156,14 @@ export function Sidebar({
           loadStarred();
           setShowStarred(true);
         }}
-        className="shrink-0 border-t border-zinc-800/50 px-4 py-2.5 text-left text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800/40 hover:text-zinc-200"
+        className="shrink-0 border-t border-zinc-200/50 dark:border-zinc-800/50 px-4 py-2.5 text-left text-xs font-medium text-zinc-600 dark:text-zinc-400 transition-colors hover:bg-zinc-100/40 dark:bg-zinc-800/40 hover:text-zinc-800 dark:text-zinc-200"
       >
         Starred messages
       </button>
       <button
         type="button"
         onClick={() => setShowSettings(true)}
-        className="shrink-0 border-t border-zinc-800/50 px-4 py-2.5 text-left text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800/40 hover:text-zinc-200"
+        className="shrink-0 border-t border-zinc-200/50 dark:border-zinc-800/50 px-4 py-2.5 text-left text-xs font-medium text-zinc-600 dark:text-zinc-400 transition-colors hover:bg-zinc-100/40 dark:bg-zinc-800/40 hover:text-zinc-800 dark:text-zinc-200"
       >
         Settings
       </button>
@@ -171,16 +171,16 @@ export function Sidebar({
       <button
         type="button"
         onClick={() => setShowProfileEditor(true)}
-        className="shrink-0 border-t border-zinc-800/50 px-4 py-3 text-left transition-colors hover:bg-zinc-800/40"
+        className="shrink-0 border-t border-zinc-200/50 dark:border-zinc-800/50 px-4 py-3 text-left transition-colors hover:bg-zinc-100/40 dark:bg-zinc-800/40"
       >
         <div className="flex min-w-0 items-center gap-2">
           <span
-            className="min-w-0 truncate text-sm font-medium text-zinc-100"
+            className="min-w-0 truncate text-sm font-medium text-zinc-900 dark:text-zinc-100"
             title={user?.username}
           >
             {user === null ? '...' : displayNameOf(user.username)}
           </span>
-          <span className="shrink-0 rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-400">
+          <span className="shrink-0 rounded-full bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 text-xs text-zinc-600 dark:text-zinc-400">
             {user?.isGuest === true ? 'Guest' : 'Account'}
           </span>
         </div>

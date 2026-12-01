@@ -75,13 +75,13 @@ export function ChatHeader({
   };
 
   return (
-    <header className="flex min-w-0 shrink-0 items-center gap-2 border-b border-zinc-800/50 px-4 py-3 sm:px-6 sm:py-4">
+    <header className="flex min-w-0 shrink-0 items-center gap-2 border-b border-zinc-200/50 dark:border-zinc-800/50 px-4 py-3 sm:px-6 sm:py-4">
       {showBack === true && onBack !== undefined && (
         <button
           type="button"
           onClick={onBack}
           aria-label="Back to conversations"
-          className="-ml-2 inline-flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800/60 hover:text-zinc-200 active:bg-zinc-800 md:hidden"
+          className="-ml-2 inline-flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-lg text-zinc-600 dark:text-zinc-400 transition-colors hover:bg-zinc-100/60 dark:bg-zinc-800/60 hover:text-zinc-800 dark:text-zinc-200 active:bg-zinc-100 dark:bg-zinc-800 md:hidden"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -100,17 +100,17 @@ export function ChatHeader({
         </button>
       )}
       <div className="min-w-0 flex-1">
-        <h1 className="truncate text-base font-semibold text-zinc-100 sm:text-lg">
+        <h1 className="truncate text-base font-semibold text-zinc-900 dark:text-zinc-100 sm:text-lg">
           {username ?? 'Scattered Keyhole'}
         </h1>
-        {subtitle !== undefined && <p className="truncate text-xs text-zinc-500">{subtitle}</p>}
+        {subtitle !== undefined && <p className="truncate text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">{subtitle}</p>}
       </div>
       {callControls}
       {onMembersClick !== undefined && (
         <button
           type="button"
           onClick={onMembersClick}
-          className="inline-flex min-h-10 shrink-0 touch-manipulation items-center gap-1.5 rounded-lg px-2 text-sm text-zinc-500 transition-colors hover:text-zinc-300"
+          className="inline-flex min-h-10 shrink-0 touch-manipulation items-center gap-1.5 rounded-lg px-2 text-sm text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 transition-colors hover:text-zinc-700 dark:text-zinc-300"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -140,7 +140,7 @@ export function ChatHeader({
             aria-haspopup="menu"
             aria-expanded={settingsOpen}
             onClick={() => setSettingsOpen((open) => !open)}
-            className="inline-flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-800/60 hover:text-zinc-300"
+            className="inline-flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-lg text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 transition-colors hover:bg-zinc-100/60 dark:bg-zinc-800/60 hover:text-zinc-700 dark:text-zinc-300"
           >
             <SettingsIcon />
           </button>
@@ -169,7 +169,7 @@ export function ChatHeader({
       <button
         type="button"
         onClick={onLogout}
-        className="inline-flex min-h-10 shrink-0 touch-manipulation items-center rounded-lg px-2 text-sm text-zinc-500 transition-colors hover:text-zinc-300"
+        className="inline-flex min-h-10 shrink-0 touch-manipulation items-center rounded-lg px-2 text-sm text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 transition-colors hover:text-zinc-700 dark:text-zinc-300"
       >
         Logout
       </button>

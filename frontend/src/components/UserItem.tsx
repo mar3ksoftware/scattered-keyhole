@@ -19,7 +19,7 @@ export function UserItem({ user, isSelected, onSelect, onViewProfile }: UserItem
       className={`flex items-center gap-2 px-3 py-2 rounded-lg transition-colors border ${
         isSelected
           ? 'bg-indigo-600/20 border-indigo-500/30'
-          : 'hover:bg-zinc-800/50 border-transparent'
+          : 'hover:bg-zinc-100/50 dark:bg-zinc-800/50 border-transparent'
       }`}
     >
       <button
@@ -29,9 +29,9 @@ export function UserItem({ user, isSelected, onSelect, onViewProfile }: UserItem
       >
         <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-zinc-100 truncate">{displayName}</span>
+          <span className="block text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{displayName}</span>
           {displayName !== user.username && (
-            <span className="block text-xs text-zinc-500 truncate">{user.username}</span>
+            <span className="block text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 truncate">{user.username}</span>
           )}
         </span>
       </button>
@@ -40,7 +40,7 @@ export function UserItem({ user, isSelected, onSelect, onViewProfile }: UserItem
           type="button"
           onClick={() => onViewProfile(user.username)}
           aria-label={`View profile of ${user.username}`}
-          className="shrink-0 rounded-lg p-1 text-zinc-500 transition-colors hover:bg-zinc-800/60 hover:text-zinc-200"
+          className="shrink-0 rounded-lg p-1 text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 transition-colors hover:bg-zinc-100/60 dark:bg-zinc-800/60 hover:text-zinc-800 dark:text-zinc-200"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"

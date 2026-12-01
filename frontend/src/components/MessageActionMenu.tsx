@@ -44,7 +44,7 @@ export function MessageActionMenu({
         type="button"
         onClick={onReply}
         disabled={!canReply}
-        className="w-full px-3 py-1.5 text-left text-sm text-zinc-200 hover:bg-zinc-800/70 rounded-md disabled:opacity-40"
+        className="w-full px-3 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70 rounded-md disabled:opacity-40"
       >
         Reply
       </button>
@@ -52,7 +52,7 @@ export function MessageActionMenu({
         type="button"
         onClick={onReact}
         disabled={!canReact}
-        className="w-full px-3 py-1.5 text-left text-sm text-zinc-200 hover:bg-zinc-800/70 rounded-md disabled:opacity-40"
+        className="w-full px-3 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70 rounded-md disabled:opacity-40"
       >
         React
       </button>
@@ -60,7 +60,7 @@ export function MessageActionMenu({
         <button
           type="button"
           onClick={onEdit}
-          className="w-full px-3 py-1.5 text-left text-sm text-zinc-200 hover:bg-zinc-800/70 rounded-md"
+          className="w-full px-3 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70 rounded-md"
         >
           Edit
         </button>
@@ -69,7 +69,7 @@ export function MessageActionMenu({
         <button
           type="button"
           onClick={onPin}
-          className="w-full px-3 py-1.5 text-left text-sm text-zinc-200 hover:bg-zinc-800/70 rounded-md"
+          className="w-full px-3 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70 rounded-md"
         >
           {pinLabel}
         </button>
@@ -77,7 +77,7 @@ export function MessageActionMenu({
       <button
         type="button"
         onClick={onStar}
-        className="w-full px-3 py-1.5 text-left text-sm text-zinc-200 hover:bg-zinc-800/70 rounded-md"
+        className="w-full px-3 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70 rounded-md"
       >
         {isStarred ? 'Unstar' : 'Star'}
       </button>
@@ -85,7 +85,7 @@ export function MessageActionMenu({
         <button
           type="button"
           onClick={onViewThread}
-          className="w-full px-3 py-1.5 text-left text-sm text-zinc-200 hover:bg-zinc-800/70 rounded-md"
+          className="w-full px-3 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70 rounded-md"
         >
           View thread
         </button>
@@ -94,7 +94,7 @@ export function MessageActionMenu({
         <button
           type="button"
           onClick={onDelete}
-          className="w-full px-3 py-1.5 text-left text-sm text-rose-400 hover:bg-zinc-800/70 rounded-md"
+          className="w-full px-3 py-1.5 text-left text-sm text-rose-400 hover:bg-zinc-100/70 dark:bg-zinc-800/70 rounded-md"
         >
           Delete
         </button>
@@ -103,7 +103,7 @@ export function MessageActionMenu({
         <button
           type="button"
           onClick={onRedact}
-          className="w-full px-3 py-1.5 text-left text-sm text-rose-400 hover:bg-zinc-800/70 rounded-md"
+          className="w-full px-3 py-1.5 text-left text-sm text-rose-400 hover:bg-zinc-100/70 dark:bg-zinc-800/70 rounded-md"
         >
           Delete for everyone
         </button>

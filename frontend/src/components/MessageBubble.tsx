@@ -71,14 +71,14 @@ function DeleteConfirmDialog({ onConfirm, onCancel }: DeleteConfirmDialogProps) 
         role="dialog"
         aria-modal="true"
         aria-label="Delete message for everyone?"
-        className="glass w-full max-w-sm rounded-2xl p-6 border border-zinc-700/50"
+        className="glass w-full max-w-sm rounded-2xl p-6 border border-zinc-300/50 dark:border-zinc-700/50"
       >
-        <p className="text-base font-semibold text-zinc-100 mb-5">Delete message for everyone?</p>
+        <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100 mb-5">Delete message for everyone?</p>
         <div className="flex justify-end gap-2">
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 text-sm text-zinc-400 hover:text-zinc-200 transition-colors"
+            className="px-4 py-2 text-sm text-zinc-600 dark:text-zinc-400 hover:text-zinc-800 dark:text-zinc-200 transition-colors"
           >
             Cancel
           </button>
@@ -291,7 +291,7 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
   if (isSystem) {
     return (
       <div ref={rootRef} id={`message-${message.id}`} className="flex justify-center py-1">
-        <span className="text-xs italic text-zinc-500">{message.body || message.plaintext}</span>
+        <span className="text-xs italic text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">{message.body || message.plaintext}</span>
       </div>
     );
   }
@@ -307,7 +307,7 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
       className={`group flex flex-col gap-0.5 ${isOwn ? 'items-end' : 'items-start'}`}
     >
       {!isOwn && (showSender === true || isGroup) && (
-        <span className="flex items-center gap-1 text-xs text-zinc-500 px-1">
+        <span className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 px-1">
           {message.fromUsername}
           {isGroup &&
             'groupId' in message &&
@@ -326,11 +326,11 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
         className={`max-w-[70%] px-4 py-2 ${
           isOwn
             ? 'bg-indigo-600 text-white rounded-2xl rounded-br-md'
-            : 'bg-zinc-800 text-zinc-100 rounded-2xl rounded-bl-md'
+            : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 rounded-2xl rounded-bl-md'
         }`}
       >
         {isDeleted ? (
-          <p className="text-sm italic text-zinc-400/80">This message was deleted</p>
+          <p className="text-sm italic text-zinc-600 dark:text-zinc-400/80">This message was deleted</p>
         ) : editing ? (
           <div className="min-w-56 flex flex-col gap-2">
             <textarea
@@ -339,14 +339,14 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={handleEditorKeyDown}
               rows={3}
-              className="w-full resize-none rounded-lg bg-zinc-900/60 border border-zinc-600/60 px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+              className="w-full resize-none rounded-lg bg-zinc-50/60 dark:bg-zinc-900/60 border border-zinc-400 dark:border-zinc-600/60 px-2 py-1.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setEditing(false)}
                 aria-label="Cancel"
-                className="rounded-md px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-700/60 transition-colors"
+                className="rounded-md px-2 py-1 text-xs text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/60 dark:bg-zinc-700/60 transition-colors"
               >
                 Cancel
               </button>
@@ -380,7 +380,7 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
         ) : (
           <div className="flex flex-col gap-1.5">
             {message.reply !== null && (
-              <div className="border-l-2 border-indigo-300/60 pl-2 text-xs text-zinc-300/80">
+              <div className="border-l-2 border-indigo-300/60 pl-2 text-xs text-zinc-700 dark:text-zinc-300/80">
                 <span className="font-medium">{displayNameOf(message.reply.u)}</span>
                 <p className="line-clamp-2 break-words">{message.reply.e}</p>
               </div>
@@ -416,7 +416,7 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
                 className={`flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-xs transition-colors ${
                   mine
                     ? 'border-sky-500/60 bg-sky-500/15 text-sky-200'
-                    : 'border-zinc-700 bg-zinc-800/80 text-zinc-300 hover:bg-zinc-700/80'
+                    : 'border-zinc-300 dark:border-zinc-700 bg-zinc-100/80 dark:bg-zinc-800/80 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/80 dark:bg-zinc-700/80'
                 }`}
               >
                 <span role="img" aria-label={emoji}>
@@ -429,7 +429,7 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
         </div>
       )}
 
-      <div className="relative flex items-center gap-1.5 px-1 text-xs text-zinc-500">
+      <div className="relative flex items-center gap-1.5 px-1 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
         {starredIds.has(message.id) && (
           <span aria-label="Starred" className="text-amber-400">
             ★
@@ -439,7 +439,7 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
           {formatTime(message.timestamp)}
           {message.edited ? ' (edited)' : ''}
         </span>
-        {readState === 'sent' && <span className="text-zinc-500">✓</span>}
+        {readState === 'sent' && <span className="text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">✓</span>}
         {readState === 'read' && <span className="text-sky-400">✓✓</span>}
         {!isDeleted && (
           <button
@@ -449,7 +449,7 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
               setPickerOpen(false);
               setMenuOpen((open) => !open);
             }}
-            className="rounded p-0.5 text-zinc-500 opacity-0 transition-opacity hover:bg-zinc-800/70 hover:text-zinc-300 focus:opacity-100 group-hover:opacity-100"
+            className="rounded p-0.5 text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 opacity-0 transition-opacity hover:bg-zinc-100/70 dark:bg-zinc-800/70 hover:text-zinc-700 dark:text-zinc-300 focus:opacity-100 group-hover:opacity-100"
           >
             <MenuIcon />
           </button>
@@ -457,7 +457,7 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
         {menuOpen && (
           <div
             role="menu"
-            className={`absolute bottom-full z-30 mb-1 w-36 rounded-lg border border-zinc-700/70 bg-zinc-900 p-1 shadow-xl ${
+            className={`absolute bottom-full z-30 mb-1 w-36 rounded-lg border border-zinc-300/70 dark:border-zinc-700/70 bg-zinc-50 dark:bg-zinc-900 p-1 shadow-xl ${
               isOwn ? 'right-0' : 'left-0'
             }`}
           >
@@ -468,7 +468,7 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
           <div
             role="menu"
             aria-label="Reactions"
-            className={`absolute bottom-full z-30 mb-1 flex flex-wrap gap-1 rounded-lg border border-zinc-700/70 bg-zinc-900 p-2 shadow-xl ${
+            className={`absolute bottom-full z-30 mb-1 flex flex-wrap gap-1 rounded-lg border border-zinc-300/70 dark:border-zinc-700/70 bg-zinc-50 dark:bg-zinc-900 p-2 shadow-xl ${
               isOwn ? 'right-0' : 'left-0'
             }`}
           >
@@ -477,7 +477,7 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
                 key={emoji}
                 type="button"
                 onClick={() => handlePickEmoji(emoji)}
-                className="rounded-md px-1.5 py-1 text-base transition-colors hover:bg-zinc-800"
+                className="rounded-md px-1.5 py-1 text-base transition-colors hover:bg-zinc-100 dark:bg-zinc-800"
               >
                 <span role="img" aria-label={emoji}>
                   {emoji}

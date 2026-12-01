@@ -744,6 +744,8 @@ export type ChatContextValue = {
   // Preferences, not chat data: persisted under `sk.audioSettings`.
   readonly audioSettings: AudioSettings;
   readonly updateAudioSettings: (patch: Partial<AudioSettings>) => void;
+  readonly theme: 'dark' | 'light';
+  readonly setTheme: (theme: 'dark' | 'light') => void;
   readonly callMuted: boolean;
   readonly toggleCallMute: () => void;
   readonly callRemoteStream: MediaStream | null;
@@ -844,6 +846,14 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   // Audio preferences are device-local (never chat data). The ref mirror lets
   // the call callbacks read the latest values without re-binding.
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => loadAudioSettings());
+  const [theme, setThemeState] = useState<'dark' | 'light'>(() => {
+    try {
+      const stored = localStorage.getItem('sk.theme');
+      return stored === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
   const [notifMuted, setNotifMutedState] = useState<boolean>(false);
   const [starredIds, setStarredIds] = useState<ReadonlySet<string>>(() => new Set());
   const audioSettingsRef = useRef(audioSettings);
@@ -882,6 +892,12 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
 
   stateRef.current = state;
   audioSettingsRef.current = audioSettings;
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') root.classList.add('dark');
+    else root.classList.remove('dark');
+  }, [theme]);
 
   // Protocol v1 (Tier-6 PQ): which side encapsulates the ML-KEM key is
   // decided by comparing usernames, so the E2EE session must know ours as
@@ -1390,6 +1406,15 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   }, [applyMuteToLocalStream]);
 
   // Persist, then push the change into a call that is already running.
+  const setTheme = useCallback((next: 'dark' | 'light') => {
+    setThemeState(next);
+    try {
+      localStorage.setItem('sk.theme', next);
+    } catch {
+      // Ignore.
+    }
+  }, []);
+
   const updateAudioSettings = useCallback((patch: Partial<AudioSettings>) => {
     const next = sanitizeAudioSettings({ ...audioSettingsRef.current, ...patch });
     audioSettingsRef.current = next;
@@ -2562,6 +2587,8 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     endCall,
     audioSettings,
     updateAudioSettings,
+    theme,
+    setTheme,
     callMuted,
     toggleCallMute,
     callRemoteStream,

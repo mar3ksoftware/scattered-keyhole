@@ -56,7 +56,7 @@ export function GroupCallControls({
   const noun = participantCount === 1 ? 'participant' : 'participants';
   return (
     <div className="flex shrink-0 items-center gap-2">
-      <span className="text-xs text-zinc-400" aria-live="polite">
+      <span className="text-xs text-zinc-600 dark:text-zinc-400" aria-live="polite">
         {state === 'joining' ? 'Joining call…' : `In call · ${participantCount} ${noun}`}
       </span>
       <button
