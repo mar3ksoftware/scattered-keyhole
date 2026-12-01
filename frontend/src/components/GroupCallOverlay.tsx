@@ -42,7 +42,7 @@ function StreamVideo({ stream, muted }: StreamVideoProps) {
 
 function PeerTile({ peer }: { readonly peer: GroupCallPeer }) {
   return (
-    <div className="relative aspect-video overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900">
+    <div className="relative aspect-video overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900">
       {peer.stream !== undefined ? (
         <StreamVideo stream={peer.stream} muted={false} />
       ) : (
@@ -52,7 +52,7 @@ function PeerTile({ peer }: { readonly peer: GroupCallPeer }) {
           </span>
         </div>
       )}
-      <span className="absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-xs text-zinc-100">
+      <span className="absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-xs text-zinc-900 dark:text-zinc-100">
         {peer.username}
       </span>
     </div>
@@ -75,11 +75,11 @@ export function GroupCallOverlay({
   const noun = participantCount === 1 ? 'participant' : 'participants';
 
   return (
-    <div className="absolute inset-0 z-30 flex flex-col bg-zinc-950/95 backdrop-blur-sm">
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-800/60 px-4 py-3">
+    <div className="absolute inset-0 z-30 flex flex-col bg-white dark:bg-zinc-950/95 backdrop-blur-sm">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-200/60 dark:border-zinc-800/60 px-4 py-3">
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-zinc-100">{groupName}</p>
-          <p className="text-xs text-zinc-500" aria-live="polite">
+          <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{groupName}</p>
+          <p className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500" aria-live="polite">
             {state === 'joining'
               ? 'Joining call…'
               : `In call · ${participantCount} ${noun} · ${topology === 'sfu' ? 'SFU' : 'Mesh'}`}
@@ -90,7 +90,7 @@ export function GroupCallOverlay({
             type="button"
             data-key="invite-group-call"
             onClick={onInvite}
-            className="shrink-0 rounded-lg bg-zinc-700/80 px-3 py-1.5 text-sm font-medium text-zinc-100 transition-colors hover:bg-zinc-600/80"
+            className="shrink-0 rounded-lg bg-zinc-200/80 dark:bg-zinc-700/80 px-3 py-1.5 text-sm font-medium text-zinc-900 dark:text-zinc-100 transition-colors hover:bg-zinc-600/80"
           >
             Invite
           </button>
@@ -117,7 +117,7 @@ export function GroupCallOverlay({
       <div className="relative min-h-0 flex-1 overflow-y-auto p-4">
         {peers.length === 0 ? (
           <div className="flex h-full items-center justify-center">
-            <p className="text-sm text-zinc-500">
+            <p className="text-sm text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
               {state === 'joining' ? 'Joining…' : 'Waiting for participants…'}
             </p>
           </div>
@@ -129,15 +129,15 @@ export function GroupCallOverlay({
           </div>
         )}
 
-        <div className="pointer-events-none absolute bottom-4 right-4 h-24 w-36 overflow-hidden rounded-lg border border-zinc-700/70 bg-zinc-900 shadow-lg sm:h-28 sm:w-44">
+        <div className="pointer-events-none absolute bottom-4 right-4 h-24 w-36 overflow-hidden rounded-lg border border-zinc-300/70 dark:border-zinc-700/70 bg-zinc-50 dark:bg-zinc-900 shadow-lg sm:h-28 sm:w-44">
           {localStream !== null ? (
             <StreamVideo stream={localStream} muted />
           ) : (
-            <div className="flex h-full w-full items-center justify-center text-xs text-zinc-500">
+            <div className="flex h-full w-full items-center justify-center text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
               Your camera
             </div>
           )}
-          <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-zinc-200">
+          <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-zinc-800 dark:text-zinc-200">
             You
           </span>
         </div>

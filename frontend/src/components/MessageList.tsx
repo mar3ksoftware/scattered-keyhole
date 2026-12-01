@@ -47,7 +47,7 @@ export function MessageList({ messages, onReply, hasThread, onViewThread }: Mess
   if (messages.length === 0) {
     return (
       <div className="flex-1 flex items-center justify-center">
-        <p className="text-zinc-500 text-sm">Start of conversation</p>
+        <p className="text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 text-sm">Start of conversation</p>
       </div>
     );
   }
@@ -72,7 +72,7 @@ export function MessageList({ messages, onReply, hasThread, onViewThread }: Mess
           type="button"
           onClick={scrollToBottom}
           aria-label="Scroll to bottom"
-          className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-zinc-800/90 px-4 py-2 text-xs font-medium text-zinc-200 shadow-lg backdrop-blur transition-colors hover:bg-zinc-700/90"
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-zinc-100/90 dark:bg-zinc-800/90 px-4 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 shadow-lg backdrop-blur transition-colors hover:bg-zinc-200/90 dark:bg-zinc-700/90"
         >
           ↓ New messages
         </button>

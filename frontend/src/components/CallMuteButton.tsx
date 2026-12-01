@@ -14,7 +14,7 @@ export function CallMuteButton({ muted, onToggle }: CallMuteButtonProps) {
       aria-label={muted ? 'Microphone muted' : 'Microphone live'}
       onClick={onToggle}
       className={`text-xs transition-colors ${
-        muted ? 'text-rose-400 hover:text-rose-300' : 'text-zinc-400 hover:text-zinc-200'
+        muted ? 'text-rose-400 hover:text-rose-300' : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-800 dark:text-zinc-200'
       }`}
     >
       {muted ? 'Unmute mic' : 'Mute mic'}

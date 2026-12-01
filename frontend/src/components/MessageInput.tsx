@@ -403,18 +403,18 @@ export function MessageInput({
   const isDisabled = disabled || isSending || text.trim().length === 0;
 
   return (
-    <div className="flex flex-col gap-1 p-4 border-t border-zinc-800/50">
+    <div className="flex flex-col gap-1 p-4 border-t border-zinc-200/50 dark:border-zinc-800/50">
       {reply !== null && (
-        <div className="flex items-start gap-2 rounded-lg border-l-2 border-indigo-400 bg-zinc-800/40 px-3 py-2">
+        <div className="flex items-start gap-2 rounded-lg border-l-2 border-indigo-400 bg-zinc-100/40 dark:bg-zinc-800/40 px-3 py-2">
           <div className="min-w-0 flex-1">
             <p className="text-xs font-medium text-indigo-300">{displayNameOf(reply.u)}</p>
-            <p className="truncate text-xs text-zinc-400">{reply.e}</p>
+            <p className="truncate text-xs text-zinc-600 dark:text-zinc-400">{reply.e}</p>
           </div>
           <button
             type="button"
             onClick={onClearReply}
             aria-label="Cancel reply"
-            className="shrink-0 rounded p-1 text-zinc-500 transition-colors hover:bg-zinc-700/60 hover:text-zinc-200"
+            className="shrink-0 rounded p-1 text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 transition-colors hover:bg-zinc-200/60 dark:bg-zinc-700/60 hover:text-zinc-800 dark:text-zinc-200"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -435,8 +435,8 @@ export function MessageInput({
         </div>
       )}
       {pollOpen && (
-        <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/70 p-3">
-          <p className="mb-2 text-sm font-semibold text-zinc-200">Create poll</p>
+        <div className="rounded-xl border border-zinc-300/60 dark:border-zinc-700/60 bg-zinc-50/70 dark:bg-zinc-900/70 p-3">
+          <p className="mb-2 text-sm font-semibold text-zinc-800 dark:text-zinc-200">Create poll</p>
           <div className="flex flex-col gap-2">
             <input
               type="text"
@@ -445,7 +445,7 @@ export function MessageInput({
               placeholder="Question"
               maxLength={MAX_POLL_QUESTION}
               disabled={pollSending}
-              className="w-full rounded-lg border border-zinc-700/50 bg-zinc-800/60 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+              className="w-full rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/60 dark:bg-zinc-800/60 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
             />
             {pollOptions.map((row, index) => (
               <div key={row.id} className="flex items-center gap-2">
@@ -461,7 +461,7 @@ export function MessageInput({
                   placeholder={`Option ${index + 1}`}
                   maxLength={MAX_POLL_OPTION}
                   disabled={pollSending}
-                  className="w-full rounded-lg border border-zinc-700/50 bg-zinc-800/60 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                  className="w-full rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/60 dark:bg-zinc-800/60 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
                 />
                 {pollOptions.length > MIN_POLL_OPTIONS && (
                   <button
@@ -471,7 +471,7 @@ export function MessageInput({
                       setPollOptions((previous) => previous.filter((entry) => entry.id !== row.id))
                     }
                     disabled={pollSending}
-                    className="shrink-0 rounded p-1.5 text-zinc-500 transition-colors hover:bg-zinc-700/60 hover:text-zinc-200 disabled:opacity-50"
+                    className="shrink-0 rounded p-1.5 text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 transition-colors hover:bg-zinc-200/60 dark:bg-zinc-700/60 hover:text-zinc-800 dark:text-zinc-200 disabled:opacity-50"
                   >
                     <svg
                       xmlns="http://www.w3.org/2000/svg"
@@ -502,7 +502,7 @@ export function MessageInput({
                   ])
                 }
                 disabled={pollOptions.length >= MAX_POLL_OPTIONS || pollSending}
-                className="rounded-lg border border-zinc-600/70 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800/70 disabled:opacity-40"
+                className="rounded-lg border border-zinc-400 dark:border-zinc-600/70 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 transition-colors hover:bg-zinc-100/70 dark:bg-zinc-800/70 disabled:opacity-40"
               >
                 Add option
               </button>
@@ -511,7 +511,7 @@ export function MessageInput({
                   type="button"
                   onClick={closePollPanel}
                   disabled={pollSending}
-                  className="rounded-lg px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-200 disabled:opacity-50"
+                  className="rounded-lg px-3 py-1.5 text-xs text-zinc-600 dark:text-zinc-400 transition-colors hover:text-zinc-800 dark:text-zinc-200 disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -529,7 +529,7 @@ export function MessageInput({
         </div>
       )}
       {isAttaching ? (
-        <p className="text-xs text-zinc-400 px-1">Uploading…</p>
+        <p className="text-xs text-zinc-600 dark:text-zinc-400 px-1">Uploading…</p>
       ) : (
         sendError !== null && <p className="text-xs text-rose-400 px-1">{sendError}</p>
       )}
@@ -539,10 +539,10 @@ export function MessageInput({
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-60" />
             <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-500" />
           </span>
-          <span className="text-sm tabular-nums text-zinc-100">
+          <span className="text-sm tabular-nums text-zinc-900 dark:text-zinc-100">
             {formatVoiceTime(recordElapsed)}
           </span>
-          <span className="text-xs text-zinc-400">Recording…</span>
+          <span className="text-xs text-zinc-600 dark:text-zinc-400">Recording…</span>
           <div className="ml-auto flex items-center gap-2">
             <button
               type="button"
@@ -568,7 +568,7 @@ export function MessageInput({
             onClick={() => fileRef.current?.click()}
             disabled={disabled || isSending}
             aria-label="Attach file"
-            className="text-zinc-400 hover:text-zinc-200 transition-colors p-2 disabled:opacity-50"
+            className="text-zinc-600 dark:text-zinc-400 hover:text-zinc-800 dark:text-zinc-200 transition-colors p-2 disabled:opacity-50"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -599,7 +599,7 @@ export function MessageInput({
             disabled={disabled || isSending}
             aria-label="Create poll"
             aria-expanded={pollOpen}
-            className="text-zinc-400 hover:text-zinc-200 transition-colors p-2 disabled:opacity-50"
+            className="text-zinc-600 dark:text-zinc-400 hover:text-zinc-800 dark:text-zinc-200 transition-colors p-2 disabled:opacity-50"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -624,7 +624,7 @@ export function MessageInput({
             onClick={() => void startRecording()}
             disabled={disabled || isSending}
             aria-label="Record voice message"
-            className="text-zinc-400 hover:text-zinc-200 transition-colors p-2 disabled:opacity-50"
+            className="text-zinc-600 dark:text-zinc-400 hover:text-zinc-800 dark:text-zinc-200 transition-colors p-2 disabled:opacity-50"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -655,10 +655,10 @@ export function MessageInput({
               disabled={disabled || isSending}
               maxLength={CONSTANTS.MAX_MESSAGE_LENGTH}
               placeholder={disabled ? 'Disconnected...' : 'Type a message...'}
-              className="w-full bg-zinc-800/50 border border-zinc-700/50 rounded-xl px-4 py-3 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+              className="w-full bg-zinc-100/50 dark:bg-zinc-800/50 border border-zinc-300/50 dark:border-zinc-700/50 rounded-xl px-4 py-3 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
             />
             {suggestions.length > 0 && (
-              <ul className="absolute bottom-full left-0 z-40 mb-2 w-56 max-h-48 overflow-y-auto rounded-lg border border-zinc-700/70 bg-zinc-900 p-1 shadow-xl">
+              <ul className="absolute bottom-full left-0 z-40 mb-2 w-56 max-h-48 overflow-y-auto rounded-lg border border-zinc-300/70 dark:border-zinc-700/70 bg-zinc-50 dark:bg-zinc-900 p-1 shadow-xl">
                 {suggestions.map((name, index) => (
                   <li key={name}>
                     <button
@@ -670,7 +670,7 @@ export function MessageInput({
                       className={`w-full rounded-md px-3 py-1.5 text-left text-sm transition-colors ${
                         index === activeSuggestion
                           ? 'bg-indigo-600/40 text-white'
-                          : 'text-zinc-300 hover:bg-zinc-800/70'
+                          : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/70 dark:bg-zinc-800/70'
                       }`}
                     >
                       {name}

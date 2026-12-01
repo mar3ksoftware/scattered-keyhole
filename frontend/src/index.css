@@ -1,8 +1,18 @@
 @import 'tailwindcss';
 
-/* ── Dark theme tokens ──────────────────────────────────────────────── */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ── Theme tokens ───────────────────────────────────────────────────── */
 
 :root {
+  --color-accent: #6366f1;
+  --color-accent-hover: #818cf8;
+  --color-surface: rgba(255, 255, 255, 0.85);
+  --color-surface-solid: #ffffff;
+  --color-border: rgba(200, 200, 210, 0.6);
+}
+
+.dark {
   --color-accent: #6366f1;
   --color-accent-hover: #818cf8;
   --color-surface: rgba(24, 24, 27, 0.8);
@@ -13,6 +23,10 @@
 /* ── Base ───────────────────────────────────────────────────────────── */
 
 html {
+  color-scheme: light;
+}
+
+html.dark {
   color-scheme: dark;
 }
 
@@ -27,10 +41,15 @@ body {
   overflow: hidden;
   overscroll-behavior: none;
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  background-color: #09090b;
-  color: #fafafa;
+  background-color: #f4f4f5;
+  color: #18181b;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+}
+
+.dark body {
+  background-color: #09090b;
+  color: #fafafa;
 }
 
 /* ── Viewport shells ────────────────────────────────────────────────── */

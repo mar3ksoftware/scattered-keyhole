@@ -26,7 +26,7 @@ function PresenceBadge({ online }: { readonly online: boolean }) {
       />
     );
   }
-  return <span className="ml-auto text-xs text-zinc-500">offline</span>;
+  return <span className="ml-auto text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">offline</span>;
 }
 
 export function GroupMembersPanel({ group, onClose }: GroupMembersPanelProps) {
@@ -59,14 +59,14 @@ export function GroupMembersPanel({ group, onClose }: GroupMembersPanelProps) {
   );
 
   return (
-    <aside className="absolute inset-y-0 right-0 z-30 w-full max-w-xs overflow-y-auto border-l border-zinc-800/50 bg-zinc-950/95 p-4 backdrop-blur">
+    <aside className="absolute inset-y-0 right-0 z-30 w-full max-w-xs overflow-y-auto border-l border-zinc-200/50 dark:border-zinc-800/50 bg-white dark:bg-zinc-950/95 p-4 backdrop-blur">
       <div className="mb-4 flex items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-zinc-100">Members ({group.members.length})</h2>
+        <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Members ({group.members.length})</h2>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close members"
-          className="-mr-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800/60 hover:text-zinc-200"
+          className="-mr-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-600 dark:text-zinc-400 transition-colors hover:bg-zinc-100/60 dark:bg-zinc-800/60 hover:text-zinc-800 dark:text-zinc-200"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -87,11 +87,11 @@ export function GroupMembersPanel({ group, onClose }: GroupMembersPanelProps) {
       </div>
 
       {tally !== undefined && (
-        <div className="mb-4 rounded-lg border border-zinc-800/60 bg-zinc-900/40 p-3">
+        <div className="mb-4 rounded-lg border border-zinc-200/60 dark:border-zinc-800/60 bg-zinc-50/40 dark:bg-zinc-900/40 p-3">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="truncate text-sm text-zinc-100">{tally.username}</p>
-              <p className="text-xs text-zinc-500">
+              <p className="truncate text-sm text-zinc-900 dark:text-zinc-100">{tally.username}</p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
                 {tally.votes.length}/{tally.required}
               </p>
             </div>
@@ -117,10 +117,10 @@ export function GroupMembersPanel({ group, onClose }: GroupMembersPanelProps) {
           <p
             className={`mt-2 text-xs ${
               tally.status === 'active'
-                ? 'text-zinc-400'
+                ? 'text-zinc-600 dark:text-zinc-400'
                 : tally.status === 'passed'
                   ? 'text-emerald-400'
-                  : 'text-zinc-500'
+                  : 'text-zinc-500 dark:text-zinc-500 dark:text-zinc-500'
             }`}
           >
             {tally.status === 'active'
@@ -136,13 +136,13 @@ export function GroupMembersPanel({ group, onClose }: GroupMembersPanelProps) {
         {group.members.map((member) => (
           <li
             key={member.userId}
-            className="flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-zinc-800/40"
+            className="flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-zinc-100/40 dark:bg-zinc-800/40"
           >
             <PresenceDot online={isOnline(member.username)} />
-            <span className="min-w-0 flex-1 truncate text-sm text-zinc-200">
+            <span className="min-w-0 flex-1 truncate text-sm text-zinc-800 dark:text-zinc-200">
               {displayNameOf(member.username)}
               {displayNameOf(member.username) !== member.username && (
-                <span className="ml-1.5 text-xs text-zinc-500">{member.username}</span>
+                <span className="ml-1.5 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">{member.username}</span>
               )}
             </span>
             {member.userId === group.createdBy && (
@@ -166,7 +166,7 @@ export function GroupMembersPanel({ group, onClose }: GroupMembersPanelProps) {
                       ? demoteMember(group.groupId, member.username)
                       : promoteMember(group.groupId, member.username)
                   }
-                  className="shrink-0 text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+                  className="shrink-0 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 transition-colors hover:text-zinc-700 dark:text-zinc-300"
                 >
                   {member.isAdmin ? 'Demote' : 'Promote'}
                 </button>
@@ -175,7 +175,7 @@ export function GroupMembersPanel({ group, onClose }: GroupMembersPanelProps) {
               <button
                 type="button"
                 onClick={() => removeMember(group.groupId, member.username)}
-                className="shrink-0 text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+                className="shrink-0 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 transition-colors hover:text-zinc-700 dark:text-zinc-300"
               >
                 Remove
               </button>
@@ -197,7 +197,7 @@ export function GroupMembersPanel({ group, onClose }: GroupMembersPanelProps) {
 
       {iAmAdmin && (
         <div>
-          <span className="mb-2 block text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+          <span className="mb-2 block text-xs font-semibold text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 uppercase tracking-wider">
             Add member
           </span>
           <input
@@ -205,18 +205,18 @@ export function GroupMembersPanel({ group, onClose }: GroupMembersPanelProps) {
             value={addQuery}
             onChange={(e) => setAddQuery(e.target.value)}
             placeholder="Add member…"
-            className="mb-2 w-full bg-zinc-800/50 border border-zinc-700/50 rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+            className="mb-2 w-full bg-zinc-100/50 dark:bg-zinc-800/50 border border-zinc-300/50 dark:border-zinc-700/50 rounded-lg px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
           />
           {candidates.length === 0 ? (
-            <p className="text-sm text-zinc-500">No users to add</p>
+            <p className="text-sm text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">No users to add</p>
           ) : (
             <ul className="flex flex-col gap-1">
               {candidates.map((name) => (
                 <li
                   key={name}
-                  className="flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-zinc-800/40"
+                  className="flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-zinc-100/40 dark:bg-zinc-800/40"
                 >
-                  <span className="min-w-0 flex-1 truncate text-sm text-zinc-200">{name}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm text-zinc-800 dark:text-zinc-200">{name}</span>
                   <PresenceBadge online={isOnline(name)} />
                   <button
                     type="button"

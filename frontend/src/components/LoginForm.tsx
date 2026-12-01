@@ -37,7 +37,7 @@ export function LoginForm() {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       <div>
-        <label htmlFor="login-username" className="text-sm font-medium text-zinc-300 mb-1.5 block">
+        <label htmlFor="login-username" className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5 block">
           Username
         </label>
         <input
@@ -50,12 +50,12 @@ export function LoginForm() {
           autoCapitalize="none"
           spellCheck={false}
           maxLength={30}
-          className="w-full rounded-lg border border-zinc-700/50 bg-zinc-800/50 px-4 py-3 text-base text-zinc-100 placeholder-zinc-500 focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/50 focus:outline-none"
+          className="w-full rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/50 dark:bg-zinc-800/50 px-4 py-3 text-base text-zinc-900 dark:text-zinc-100 placeholder-zinc-500 focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/50 focus:outline-none"
         />
       </div>
 
       <div>
-        <label htmlFor="login-password" className="text-sm font-medium text-zinc-300 mb-1.5 block">
+        <label htmlFor="login-password" className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5 block">
           Password
         </label>
         <input
@@ -66,13 +66,13 @@ export function LoginForm() {
           placeholder="Enter password"
           autoComplete="current-password"
           maxLength={128}
-          className="w-full rounded-lg border border-zinc-700/50 bg-zinc-800/50 px-4 py-3 text-base text-zinc-100 placeholder-zinc-500 focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/50 focus:outline-none"
+          className="w-full rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/50 dark:bg-zinc-800/50 px-4 py-3 text-base text-zinc-900 dark:text-zinc-100 placeholder-zinc-500 focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/50 focus:outline-none"
         />
       </div>
 
       <div>
-        <label htmlFor="login-pin" className="text-sm font-medium text-zinc-300 mb-1.5 block">
-          PIN <span className="text-zinc-500">(optional, 4-6 digits)</span>
+        <label htmlFor="login-pin" className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5 block">
+          PIN <span className="text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">(optional, 4-6 digits)</span>
         </label>
         <input
           id="login-pin"
@@ -83,7 +83,7 @@ export function LoginForm() {
           autoComplete="one-time-code"
           inputMode="numeric"
           maxLength={6}
-          className="w-full rounded-lg border border-zinc-700/50 bg-zinc-800/50 px-4 py-3 text-base text-zinc-100 placeholder-zinc-500 focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/50 focus:outline-none"
+          className="w-full rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/50 dark:bg-zinc-800/50 px-4 py-3 text-base text-zinc-900 dark:text-zinc-100 placeholder-zinc-500 focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/50 focus:outline-none"
         />
       </div>
 

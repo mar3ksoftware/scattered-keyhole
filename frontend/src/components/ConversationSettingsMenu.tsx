@@ -41,9 +41,9 @@ export function ConversationSettingsMenu({
     <div
       role="menu"
       aria-label="Disappearing messages"
-      className="absolute right-0 top-full z-40 mt-1 w-44 rounded-lg border border-zinc-700/70 bg-zinc-900 p-1 shadow-xl"
+      className="absolute right-0 top-full z-40 mt-1 w-44 rounded-lg border border-zinc-300/70 dark:border-zinc-700/70 bg-zinc-50 dark:bg-zinc-900 p-1 shadow-xl"
     >
-      <p className="px-2 py-1 text-xs font-medium text-zinc-500">Disappearing messages</p>
+      <p className="px-2 py-1 text-xs font-medium text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">Disappearing messages</p>
       {TIMER_OPTIONS.map((option) => (
         <button
           key={option.seconds}
@@ -52,7 +52,7 @@ export function ConversationSettingsMenu({
           aria-checked={timerSeconds === option.seconds}
           disabled={disabled === true}
           onClick={() => onSelect(option.seconds)}
-          className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm text-zinc-200 hover:bg-zinc-800/70 disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {option.label}
           {timerSeconds === option.seconds && (
@@ -64,7 +64,7 @@ export function ConversationSettingsMenu({
       ))}
       {onSelectTopology !== undefined && (
         <>
-          <p className="mt-1 border-t border-zinc-800 px-2 pt-2 pb-1 text-xs font-medium text-zinc-500">
+          <p className="mt-1 border-t border-zinc-200 dark:border-zinc-800 px-2 pt-2 pb-1 text-xs font-medium text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
             Call topology
           </p>
           {TOPOLOGY_CHOICES.map((choice) => (
@@ -74,7 +74,7 @@ export function ConversationSettingsMenu({
               role="menuitemradio"
               aria-checked={topology === choice.value}
               onClick={() => onSelectTopology(choice.value)}
-              className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm text-zinc-200 hover:bg-zinc-800/70"
+              className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70"
             >
               {choice.label}
               {topology === choice.value && (
@@ -92,7 +92,7 @@ export function ConversationSettingsMenu({
           role="menuitemcheckbox"
           aria-checked={persistent === true}
           onClick={() => onSelectPersistent(!(persistent === true))}
-          className="mt-1 flex w-full items-center justify-between rounded-md border-t border-zinc-800 px-2 py-1.5 text-left text-sm text-zinc-200 hover:bg-zinc-800/70"
+          className="mt-1 flex w-full items-center justify-between rounded-md border-t border-zinc-200 dark:border-zinc-800 px-2 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70"
         >
           Persistent history
           {persistent === true && (
@@ -106,7 +106,7 @@ export function ConversationSettingsMenu({
         <button
           type="button"
           onClick={onEditGroup}
-          className="mt-1 w-full rounded-md border-t border-zinc-800 px-2 py-1.5 text-left text-sm text-zinc-200 hover:bg-zinc-800/70"
+          className="mt-1 w-full rounded-md border-t border-zinc-200 dark:border-zinc-800 px-2 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70"
         >
           Edit group
         </button>

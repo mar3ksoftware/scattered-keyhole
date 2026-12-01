@@ -11,7 +11,7 @@ export function GroupList({ groups, selectedGroup, onSelectGroup }: GroupListPro
   if (groups.length === 0) {
     return (
       <div className="px-4 py-3">
-        <p className="text-xs text-zinc-500">No groups yet</p>
+        <p className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">No groups yet</p>
       </div>
     );
   }

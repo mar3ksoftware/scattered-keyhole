@@ -287,7 +287,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
     selectedGroupInfo !== undefined ? selectedGroupInfo.members.map((m) => m.username) : undefined;
 
   return (
-    <div className="relative flex flex-col h-full bg-zinc-950">
+    <div className="relative flex flex-col h-full bg-white dark:bg-zinc-950">
       <RemoteCallAudio stream={callRemoteStream} sinkId={audioSettings.outputDeviceId} />
       <ChatHeader
         username={displayName}
@@ -341,7 +341,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
               const sn = await getSafetyNumber(selectedUser);
               setSafetyNumber(sn);
             }}
-            className="text-xs text-zinc-500 hover:text-zinc-300"
+            className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 hover:text-zinc-700 dark:text-zinc-300"
           >
             Verify safety number
           </button>
@@ -354,13 +354,13 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
               Call
             </button>
           )}
-          {callState === 'calling' && <span className="text-xs text-zinc-400">Calling…</span>}
+          {callState === 'calling' && <span className="text-xs text-zinc-600 dark:text-zinc-400">Calling…</span>}
           {callState === 'connected' && (
             <>
               <button
                 type="button"
                 onClick={() => setShowCallDetails(true)}
-                className="text-xs text-zinc-400 hover:text-zinc-200"
+                className="text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-800 dark:text-zinc-200"
               >
                 Details
               </button>
@@ -375,13 +375,13 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
             </>
           )}
           {safetyNumber !== null && (
-            <p className="mt-1 text-[10px] font-mono text-zinc-400 break-all">{safetyNumber}</p>
+            <p className="mt-1 text-[10px] font-mono text-zinc-600 dark:text-zinc-400 break-all">{safetyNumber}</p>
           )}
         </div>
       )}
       {callState === 'incoming' && callPeer !== null && (
-        <div className="px-4 py-2 bg-zinc-900 border-b border-zinc-800 flex items-center gap-2">
-          <span className="text-sm text-zinc-200">Incoming call from {callPeer}</span>
+        <div className="px-4 py-2 bg-zinc-50 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-2">
+          <span className="text-sm text-zinc-800 dark:text-zinc-200">Incoming call from {callPeer}</span>
           <button type="button" onClick={acceptCall} className="text-xs text-emerald-500">
             Accept
           </button>
@@ -393,7 +393,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
       <div className="relative flex min-h-0 flex-1 flex-col">
         {displayName == null ? (
           <div className="flex-1 flex items-center justify-center">
-            <p className="text-zinc-500 text-sm">Select a conversation</p>
+            <p className="text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 text-sm">Select a conversation</p>
           </div>
         ) : (
           <>
@@ -420,21 +420,21 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
                   setShowSearch((v) => !v);
                   if (showSearch) setSearchQuery('');
                 }}
-                className="text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+                className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 transition-colors hover:text-zinc-700 dark:text-zinc-300"
                 aria-label="Toggle message search"
               >
                 {showSearch ? 'Close search' : 'Search'}
               </button>
             </div>
             {showSearch && (
-              <div className="px-4 py-2 border-b border-zinc-800/50">
+              <div className="px-4 py-2 border-b border-zinc-200/50 dark:border-zinc-800/50">
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search messages…"
                   autoFocus
-                  className="w-full rounded-lg border border-zinc-700/50 bg-zinc-800/50 px-3 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                  className="w-full rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/50 dark:bg-zinc-800/50 px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
                 />
               </div>
             )}
@@ -444,7 +444,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
               hasThread={(id) => messageIdsWithReplies.has(id)}
               onViewThread={(m) => setThreadParent(m)}
             />
-            <div className="min-h-6 px-5 pt-1 text-xs text-zinc-500" aria-live="polite">
+            <div className="min-h-6 px-5 pt-1 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500" aria-live="polite">
               {typingNames.length > 0 && `${typingNames.join(', ')} is typing…`}
             </div>
             <MessageInput

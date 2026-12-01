@@ -49,33 +49,33 @@ export function ProfileEditor({ isOpen, onClose }: ProfileEditorProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="profile-editor-title"
-        className="glass w-full max-w-md rounded-2xl p-6 border border-zinc-700/50"
+        className="glass w-full max-w-md rounded-2xl p-6 border border-zinc-300/50 dark:border-zinc-700/50"
       >
-        <h2 id="profile-editor-title" className="text-lg font-semibold text-zinc-100 mb-4">
+        <h2 id="profile-editor-title" className="text-lg font-semibold text-zinc-900 dark:text-zinc-100 mb-4">
           {user.username}
         </h2>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+            <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 uppercase tracking-wider">
               Display name
             </span>
             <input
               type="text"
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
-              className="w-full bg-zinc-800/50 border border-zinc-700/50 rounded-lg px-4 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+              className="w-full bg-zinc-100/50 dark:bg-zinc-800/50 border border-zinc-300/50 dark:border-zinc-700/50 rounded-lg px-4 py-2.5 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
             />
             {nameError !== null && <p className="text-xs text-rose-400">{nameError}</p>}
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+            <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 uppercase tracking-wider">
               Status
             </span>
             <input
               type="text"
               value={status}
               onChange={(event) => setStatus(event.target.value)}
-              className="w-full bg-zinc-800/50 border border-zinc-700/50 rounded-lg px-4 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+              className="w-full bg-zinc-100/50 dark:bg-zinc-800/50 border border-zinc-300/50 dark:border-zinc-700/50 rounded-lg px-4 py-2.5 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
             />
             {statusError !== null && <p className="text-xs text-rose-400">{statusError}</p>}
           </label>
@@ -83,7 +83,7 @@ export function ProfileEditor({ isOpen, onClose }: ProfileEditorProps) {
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm text-zinc-400 hover:text-zinc-200 transition-colors"
+              className="px-4 py-2 text-sm text-zinc-600 dark:text-zinc-400 hover:text-zinc-800 dark:text-zinc-200 transition-colors"
             >
               Cancel
             </button>

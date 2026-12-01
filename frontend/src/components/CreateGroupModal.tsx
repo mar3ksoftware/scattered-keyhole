@@ -83,9 +83,9 @@ export function CreateGroupForm({ onClose }: CreateGroupFormProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-group-title"
-        className="glass w-full max-w-md rounded-2xl p-6 border border-zinc-700/50 max-h-[calc(100dvh-2rem)] overflow-y-auto"
+        className="glass w-full max-w-md rounded-2xl p-6 border border-zinc-300/50 dark:border-zinc-700/50 max-h-[calc(100dvh-2rem)] overflow-y-auto"
       >
-        <h2 id="create-group-title" className="text-lg font-semibold text-zinc-100 mb-4">
+        <h2 id="create-group-title" className="text-lg font-semibold text-zinc-900 dark:text-zinc-100 mb-4">
           Create Group
         </h2>
         <input
@@ -94,9 +94,9 @@ export function CreateGroupForm({ onClose }: CreateGroupFormProps) {
           onChange={(e) => setName(e.target.value)}
           placeholder="Group name"
           maxLength={MAX_GROUP_NAME_LENGTH}
-          className="w-full bg-zinc-800/50 border border-zinc-700/50 rounded-lg px-4 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 mb-4"
+          className="w-full bg-zinc-100/50 dark:bg-zinc-800/50 border border-zinc-300/50 dark:border-zinc-700/50 rounded-lg px-4 py-2.5 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 mb-4"
         />
-        <label className="block text-sm text-zinc-400 mb-1" htmlFor="create-group-description">
+        <label className="block text-sm text-zinc-600 dark:text-zinc-400 mb-1" htmlFor="create-group-description">
           Description
         </label>
         <textarea
@@ -105,19 +105,19 @@ export function CreateGroupForm({ onClose }: CreateGroupFormProps) {
           onChange={(e) => setDescription(e.target.value)}
           maxLength={MAX_GROUP_DESCRIPTION_LENGTH}
           rows={2}
-          className="w-full resize-none bg-zinc-800/50 border border-zinc-700/50 rounded-lg px-4 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 mb-4"
+          className="w-full resize-none bg-zinc-100/50 dark:bg-zinc-800/50 border border-zinc-300/50 dark:border-zinc-700/50 rounded-lg px-4 py-2.5 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 mb-4"
         />
-        <label className="flex items-center gap-2 mb-4 text-sm text-zinc-300">
+        <label className="flex items-center gap-2 mb-4 text-sm text-zinc-700 dark:text-zinc-300">
           <input
             type="checkbox"
             checked={persistent}
             onChange={(e) => setPersistent(e.target.checked)}
-            className="rounded border-zinc-600 bg-zinc-800 text-indigo-500 focus:ring-indigo-500/50"
+            className="rounded border-zinc-400 dark:border-zinc-600 bg-zinc-100 dark:bg-zinc-800 text-indigo-500 focus:ring-indigo-500/50"
           />
           Persistent room (messages survive server restart)
         </label>
         <fieldset className="mb-4">
-          <legend className="block text-sm text-zinc-400 mb-1">Call topology</legend>
+          <legend className="block text-sm text-zinc-600 dark:text-zinc-400 mb-1">Call topology</legend>
           <div className="grid grid-cols-1 gap-2">
             {TOPOLOGY_OPTIONS.map((option) => {
               const checked = topology === option.value;
@@ -128,7 +128,7 @@ export function CreateGroupForm({ onClose }: CreateGroupFormProps) {
                   className={`cursor-pointer rounded-lg border px-3 py-2 text-left transition-colors ${
                     checked
                       ? 'border-indigo-500/70 bg-indigo-500/10'
-                      : 'border-zinc-700/50 bg-zinc-800/30 hover:bg-zinc-800/60'
+                      : 'border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/30 dark:bg-zinc-800/30 hover:bg-zinc-100/60 dark:bg-zinc-800/60'
                   }`}
                 >
                   <input
@@ -139,8 +139,8 @@ export function CreateGroupForm({ onClose }: CreateGroupFormProps) {
                     onChange={() => setTopology(option.value)}
                     className="sr-only"
                   />
-                  <span className="block text-sm font-medium text-zinc-100">{option.label}</span>
-                  <span className="mt-0.5 block text-xs text-zinc-400">{option.helper}</span>
+                  <span className="block text-sm font-medium text-zinc-900 dark:text-zinc-100">{option.label}</span>
+                  <span className="mt-0.5 block text-xs text-zinc-600 dark:text-zinc-400">{option.helper}</span>
                 </label>
               );
             })}
@@ -148,20 +148,20 @@ export function CreateGroupForm({ onClose }: CreateGroupFormProps) {
         </fieldset>
         <div className="max-h-48 overflow-y-auto mb-4">
           {otherUsers.length === 0 ? (
-            <p className="text-sm text-zinc-500">No other users</p>
+            <p className="text-sm text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">No other users</p>
           ) : (
             otherUsers.map((u) => (
               <label
                 key={u}
-                className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-zinc-800/50 cursor-pointer"
+                className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-zinc-100/50 dark:bg-zinc-800/50 cursor-pointer"
               >
                 <input
                   type="checkbox"
                   checked={selected.has(u)}
                   onChange={() => toggleMember(u)}
-                  className="rounded border-zinc-600 bg-zinc-800 text-indigo-500 focus:ring-indigo-500/50"
+                  className="rounded border-zinc-400 dark:border-zinc-600 bg-zinc-100 dark:bg-zinc-800 text-indigo-500 focus:ring-indigo-500/50"
                 />
-                <span className="text-sm text-zinc-300">{u}</span>
+                <span className="text-sm text-zinc-700 dark:text-zinc-300">{u}</span>
                 {users.some((c) => c.username === u) ? (
                   <span
                     role="img"
@@ -169,7 +169,7 @@ export function CreateGroupForm({ onClose }: CreateGroupFormProps) {
                     className="ml-auto h-2 w-2 shrink-0 rounded-full bg-emerald-500"
                   />
                 ) : (
-                  <span className="ml-auto text-xs text-zinc-500">offline</span>
+                  <span className="ml-auto text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">offline</span>
                 )}
               </label>
             ))
@@ -179,7 +179,7 @@ export function CreateGroupForm({ onClose }: CreateGroupFormProps) {
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm text-zinc-400 hover:text-zinc-200 transition-colors"
+            className="px-4 py-2 text-sm text-zinc-600 dark:text-zinc-400 hover:text-zinc-800 dark:text-zinc-200 transition-colors"
           >
             Cancel
           </button>

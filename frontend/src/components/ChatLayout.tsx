@@ -40,11 +40,11 @@ export function ChatLayout() {
   }, [mobileView, selectedUser, selectedGroup, setOpenConversation]);
 
   return (
-    <div className="app-shell flex bg-zinc-950">
+    <div className="app-shell flex bg-white dark:bg-zinc-950">
       <div
         className={`${
           mobileView === 'sidebar' ? 'flex' : 'hidden'
-        } min-h-0 w-full shrink-0 flex-col border-r border-zinc-800/50 md:flex md:w-72`}
+        } min-h-0 w-full shrink-0 flex-col border-r border-zinc-200/50 dark:border-zinc-800/50 md:flex md:w-72`}
       >
         <Sidebar
           selectedUser={selectedUser}

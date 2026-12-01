@@ -3,11 +3,12 @@ import { createPortal } from 'react-dom';
 import { useChat } from '../context/ChatContext';
 import { AudioSettingsForm } from './AudioSettingsPanel';
 
-type Tab = 'account' | 'audio' | 'privacy';
+type Tab = 'account' | 'audio' | 'appearance' | 'privacy';
 
 const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
   { id: 'account', label: 'Account' },
   { id: 'audio', label: 'Audio' },
+  { id: 'appearance', label: 'Appearance' },
   { id: 'privacy', label: 'Privacy' },
 ];
 
@@ -17,7 +18,7 @@ export type SettingsModalProps = {
 };
 
 export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
-  const { user, profiles, updateProfile, audioSettings, updateAudioSettings, notifMuted, setNotifMuted } = useChat();
+  const { user, profiles, updateProfile, audioSettings, updateAudioSettings, notifMuted, setNotifMuted, theme, setTheme } = useChat();
   const [tab, setTab] = useState<Tab>('account');
   const [search, setSearch] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -50,33 +51,33 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"
-        className="glass flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl border border-zinc-700/50"
+        className="glass flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl border border-zinc-300/50 dark:border-zinc-700/50"
       >
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-800/60 px-6 py-4">
-          <h2 id="settings-title" className="text-lg font-semibold text-zinc-100">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-200/60 dark:border-zinc-800/60 px-6 py-4">
+          <h2 id="settings-title" className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
             Settings
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="text-sm text-zinc-400 transition-colors hover:text-zinc-200"
+            className="text-sm text-zinc-600 dark:text-zinc-400 transition-colors hover:text-zinc-800 dark:text-zinc-200"
           >
             Close
           </button>
         </div>
 
-        <div className="shrink-0 px-6 py-3 border-b border-zinc-800/60">
+        <div className="shrink-0 px-6 py-3 border-b border-zinc-200/60 dark:border-zinc-800/60">
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search settings…"
-            className="w-full rounded-lg border border-zinc-700/50 bg-zinc-800/50 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+            className="w-full rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/50 dark:bg-zinc-800/50 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
           />
         </div>
 
         <div className="flex min-h-0 flex-1">
-          <nav className="w-36 shrink-0 border-r border-zinc-800/60 p-2">
+          <nav className="w-36 shrink-0 border-r border-zinc-200/60 dark:border-zinc-800/60 p-2">
             {TABS.map((t) => (
               <button
                 key={t.id}
@@ -84,8 +85,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                 onClick={() => setTab(t.id)}
                 className={`w-full rounded-lg px-3 py-2 text-left text-sm transition-colors ${
                   tab === t.id
-                    ? 'bg-zinc-800/70 text-zinc-100'
-                    : 'text-zinc-400 hover:bg-zinc-800/40 hover:text-zinc-200'
+                    ? 'bg-zinc-100/70 dark:bg-zinc-800/70 text-zinc-900 dark:text-zinc-100'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100/40 dark:bg-zinc-800/40 hover:text-zinc-800 dark:text-zinc-200'
                 }`}
               >
                 {t.label}
@@ -96,31 +97,31 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
             {tab === 'account' && matches('account') && (
               <div className="flex flex-col gap-4">
-                <h3 className="text-sm font-semibold text-zinc-200">Account</h3>
+                <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Account</h3>
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+                  <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 uppercase tracking-wider">
                     Display name
                   </span>
                   <input
                     type="text"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    className="bg-zinc-800/50 border border-zinc-700/50 rounded-lg px-3 py-2 text-sm text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                    className="bg-zinc-100/50 dark:bg-zinc-800/50 border border-zinc-300/50 dark:border-zinc-700/50 rounded-lg px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
                   />
                 </label>
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+                  <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 uppercase tracking-wider">
                     Status
                   </span>
                   <input
                     type="text"
                     value={status}
                     onChange={(e) => setStatus(e.target.value)}
-                    className="bg-zinc-800/50 border border-zinc-700/50 rounded-lg px-3 py-2 text-sm text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                    className="bg-zinc-100/50 dark:bg-zinc-800/50 border border-zinc-300/50 dark:border-zinc-700/50 rounded-lg px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
                   />
                 </label>
                 {user !== null && (
-                  <p className="text-xs text-zinc-500">Signed in as {user.username}</p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">Signed in as {user.username}</p>
                 )}
                 <button
                   type="button"
@@ -144,20 +145,41 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               />
             )}
 
+            {tab === 'appearance' && matches('appearance') && (
+              <div className="flex flex-col gap-3 text-sm text-zinc-700 dark:text-zinc-300">
+                <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Appearance</h3>
+                <div className="flex items-center justify-between rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/30 dark:bg-zinc-800/30 px-3 py-2">
+                  <span className="text-sm text-zinc-800 dark:text-zinc-200">Theme</span>
+                  <select
+                    value={theme}
+                    onChange={(e) => setTheme(e.target.value as 'dark' | 'light')}
+                    className="rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/50 dark:bg-zinc-800/50 px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100"
+                  >
+                    <option value="dark">Dark</option>
+                    <option value="light">Light</option>
+                  </select>
+                </div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-500">
+                  Light mode inverts the color scheme. Some components may still
+                  appear dark until fully converted.
+                </p>
+              </div>
+            )}
+
             {tab === 'privacy' && matches('privacy') && (
-              <div className="flex flex-col gap-3 text-sm text-zinc-300">
-                <h3 className="text-sm font-semibold text-zinc-200">Privacy & data</h3>
-                <p className="text-xs text-zinc-500">
+              <div className="flex flex-col gap-3 text-sm text-zinc-700 dark:text-zinc-300">
+                <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Privacy & data</h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
                   Messages are end-to-end encrypted. The server never sees plaintext. Ephemeral
                   rooms leave no trace; persistent rooms store ciphertext only (opt-in,
                   host-controlled).
                 </p>
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
                   Disappearing messages, pinned messages, and group metadata are managed
                   per-conversation from the conversation settings menu.
                 </p>
-                <div className="mt-2 flex items-center justify-between rounded-lg border border-zinc-700/50 bg-zinc-800/30 px-3 py-2">
-                  <span className="text-sm text-zinc-200">Mute all notifications</span>
+                <div className="mt-2 flex items-center justify-between rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/30 dark:bg-zinc-800/30 px-3 py-2">
+                  <span className="text-sm text-zinc-800 dark:text-zinc-200">Mute all notifications</span>
                   <input
                     type="checkbox"
                     checked={notifMuted}

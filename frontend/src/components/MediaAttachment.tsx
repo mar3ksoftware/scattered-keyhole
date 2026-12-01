@@ -60,10 +60,10 @@ export function MediaAttachment({ descriptor }: MediaAttachmentProps) {
     return <video src={blobUrl} controls preload="metadata" className="max-h-80 rounded-lg" />;
   }
   if (status === 'expired') {
-    return <p className="text-sm text-zinc-400">Attachment expired</p>;
+    return <p className="text-sm text-zinc-600 dark:text-zinc-400">Attachment expired</p>;
   }
   if (status === 'error') {
     return <p className="text-sm text-rose-400">Attachment unavailable</p>;
   }
-  return <p className="text-sm text-zinc-400">Loading…</p>;
+  return <p className="text-sm text-zinc-600 dark:text-zinc-400">Loading…</p>;
 }

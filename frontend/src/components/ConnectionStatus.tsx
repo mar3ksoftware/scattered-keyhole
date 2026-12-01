@@ -16,7 +16,7 @@ export function ConnectionStatus() {
   const { dotColor, label } = getStatusDisplay(connectionStatus);
 
   return (
-    <div className="flex items-center gap-2 text-xs text-zinc-400">
+    <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
       <span className={`w-2 h-2 rounded-full ${dotColor}`} />
       <span>{label}</span>
     </div>
