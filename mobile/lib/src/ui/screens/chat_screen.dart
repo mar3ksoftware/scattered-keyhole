@@ -12,6 +12,7 @@ import '../../state/voice_recorder.dart';
 import '../../utils/conversation_keys.dart';
 import '../../utils/envelope.dart';
 import '../theme/app_theme.dart';
+import '../widgets/call_details_sheet.dart';
 import '../widgets/call_overlay.dart';
 import '../widgets/connection_status.dart';
 import '../widgets/conversation_settings_sheet.dart';
@@ -644,6 +645,11 @@ class _ChatScreenState extends State<ChatScreen> {
                             onPttUp: () => _controller.setPttHeld(false),
                             speakerOn: _controller.speakerOn,
                             onToggleSpeaker: () => _controller.toggleSpeaker(),
+                            onDetails: () => showCallDetailsSheet(
+                              context,
+                              controller: _controller,
+                              peerName: callPeer == null ? '' : _controller.displayNameOf(callPeer),
+                            ),
                           ),
                         ),
                       if (groupCallHere)
