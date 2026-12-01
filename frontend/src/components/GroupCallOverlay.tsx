@@ -9,6 +9,7 @@ type GroupCallOverlayProps = {
   readonly peers: readonly GroupCallPeer[];
   readonly localStream: MediaStream | null;
   readonly onLeave: () => void;
+  readonly onInvite?: (() => void) | undefined;
 };
 
 type StreamVideoProps = {
@@ -68,6 +69,7 @@ export function GroupCallOverlay({
   peers,
   localStream,
   onLeave,
+  onInvite,
 }: GroupCallOverlayProps) {
   const participantCount = peers.length + 1;
   const noun = participantCount === 1 ? 'participant' : 'participants';
@@ -83,6 +85,16 @@ export function GroupCallOverlay({
               : `In call · ${participantCount} ${noun} · ${topology === 'sfu' ? 'SFU' : 'Mesh'}`}
           </p>
         </div>
+        {onInvite !== undefined && (
+          <button
+            type="button"
+            data-key="invite-group-call"
+            onClick={onInvite}
+            className="shrink-0 rounded-lg bg-zinc-700/80 px-3 py-1.5 text-sm font-medium text-zinc-100 transition-colors hover:bg-zinc-600/80"
+          >
+            Invite
+          </button>
+        )}
         <button
           type="button"
           data-key="leave-group-call"
