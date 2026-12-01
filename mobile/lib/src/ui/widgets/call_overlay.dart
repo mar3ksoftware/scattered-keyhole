@@ -84,6 +84,7 @@ class CallOverlay extends StatelessWidget {
     this.onPttUp,
     this.speakerOn = false,
     this.onToggleSpeaker,
+    this.onDetails,
   });
 
   final CallState state;
@@ -98,6 +99,7 @@ class CallOverlay extends StatelessWidget {
   final VoidCallback? onPttUp;
   final bool speakerOn;
   final VoidCallback? onToggleSpeaker;
+  final VoidCallback? onDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -175,6 +177,17 @@ class CallOverlay extends StatelessWidget {
                 onPressed: onToggleSpeaker,
                 style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
                 child: Text(speakerOn ? 'Speaker on' : 'Speaker off'),
+              ),
+            ),
+          if (onDetails != null)
+            Positioned(
+              left: 16,
+              bottom: 144,
+              child: TextButton(
+                key: const Key('call-details'),
+                onPressed: onDetails,
+                style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
+                child: const Text('Details'),
               ),
             ),
           if (onToggleMute != null)
