@@ -304,7 +304,11 @@ export function MessageBubble({ message, showSender, onReply }: MessageBubblePro
           {message.fromUsername}
           {isGroup &&
             'groupId' in message &&
-            isGroupAdmin(groups, (message as { groupId: string }).groupId, message.fromUsername) && (
+            isGroupAdmin(
+              groups,
+              (message as { groupId: string }).groupId,
+              message.fromUsername,
+            ) && (
               <span className="rounded-full bg-indigo-500/15 px-1.5 py-0.5 text-[9px] font-medium text-indigo-400">
                 admin
               </span>
@@ -419,7 +423,11 @@ export function MessageBubble({ message, showSender, onReply }: MessageBubblePro
       )}
 
       <div className="relative flex items-center gap-1.5 px-1 text-xs text-zinc-500">
-        {starredIds.has(message.id) && <span aria-label="Starred" className="text-amber-400">★</span>}
+        {starredIds.has(message.id) && (
+          <span aria-label="Starred" className="text-amber-400">
+            ★
+          </span>
+        )}
         <span>
           {formatTime(message.timestamp)}
           {message.edited ? ' (edited)' : ''}

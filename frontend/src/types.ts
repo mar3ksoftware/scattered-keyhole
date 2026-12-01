@@ -624,7 +624,11 @@ export type ClientToServerEvents = {
   'message:edit': (payload: MessageEditPayload) => void;
   'message:delete': (payload: MessageDeletePayload) => void;
   'message:pin': (payload: MessagePinPayload) => void;
-  'message:star': (payload: { readonly messageId: string; readonly conversationKey: string; readonly starred: boolean }) => void;
+  'message:star': (payload: {
+    readonly messageId: string;
+    readonly conversationKey: string;
+    readonly starred: boolean;
+  }) => void;
   'starred:list': (payload: Record<string, never>) => void;
   'disappearing:set': (payload: DisappearingSetPayload) => void;
   'call:offer': (payload: { readonly to: string; readonly sdp: string }) => void;

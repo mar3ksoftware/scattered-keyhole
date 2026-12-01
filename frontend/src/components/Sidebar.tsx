@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useChat } from '../context/ChatContext';
-import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
-import { SettingsModal } from './SettingsModal';
 import { CreateGroupModal } from './CreateGroupModal';
 import { GroupList } from './GroupList';
+import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { ProfileEditor } from './ProfileEditor';
+import { ProfileQuickView } from './ProfileQuickView';
+import { SettingsModal } from './SettingsModal';
 import { UserList } from './UserList';
 
 type SidebarProps = {
@@ -35,18 +36,12 @@ export function Sidebar({
   selectedGroup,
   onSelectGroup,
 }: SidebarProps) {
-  const {
-    user,
-    users,
-    groups,
-    error,
-    connectionStatus,
-    displayNameOf,
-  } = useChat();
+  const { user, users, groups, error, connectionStatus, displayNameOf } = useChat();
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [showProfileEditor, setShowProfileEditor] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [profileViewUser, setProfileViewUser] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'users' | 'groups'>('users');
 
   useEffect(() => {
@@ -119,7 +114,12 @@ export function Sidebar({
       </div>
 
       {activeTab === 'users' ? (
-        <UserList users={otherUsers} selectedUser={selectedUser} onSelectUser={onSelectUser} />
+        <UserList
+          users={otherUsers}
+          selectedUser={selectedUser}
+          onSelectUser={onSelectUser}
+          onViewProfile={(username) => setProfileViewUser(username)}
+        />
       ) : (
         <>
           <div className="shrink-0 px-3 pt-3 pb-2">
@@ -176,14 +176,9 @@ export function Sidebar({
 
       <CreateGroupModal isOpen={showCreateGroup} onClose={() => setShowCreateGroup(false)} />
       <ProfileEditor isOpen={showProfileEditor} onClose={() => setShowProfileEditor(false)} />
-      <SettingsModal
-        isOpen={showSettings}
-        onClose={() => setShowSettings(false)}
-      />
-      <KeyboardShortcutsModal
-        isOpen={showShortcuts}
-        onClose={() => setShowShortcuts(false)}
-      />
+      <ProfileQuickView username={profileViewUser} onClose={() => setProfileViewUser(null)} />
+      <SettingsModal isOpen={showSettings} onClose={() => setShowSettings(false)} />
+      <KeyboardShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
     </div>
   );
 }

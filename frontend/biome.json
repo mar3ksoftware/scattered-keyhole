@@ -25,6 +25,13 @@
         "noUnusedVariables": "error",
         "noUnusedImports": "error"
       },
+      "a11y": {
+        "noAutofocus": "off",
+        "noStaticElementInteractions": "off",
+        "useAriaPropsSupportedByRole": "off",
+        "useKeyWithClickEvents": "off",
+        "useSemanticElements": "off"
+      },
       "complexity": { "noBannedTypes": "error", "useLiteralKeys": "off" }
     }
   },

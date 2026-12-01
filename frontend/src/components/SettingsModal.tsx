@@ -148,13 +148,13 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               <div className="flex flex-col gap-3 text-sm text-zinc-300">
                 <h3 className="text-sm font-semibold text-zinc-200">Privacy & data</h3>
                 <p className="text-xs text-zinc-500">
-                  Messages are end-to-end encrypted. The server never sees plaintext.
-                  Ephemeral rooms leave no trace; persistent rooms store ciphertext
-                  only (opt-in, host-controlled).
+                  Messages are end-to-end encrypted. The server never sees plaintext. Ephemeral
+                  rooms leave no trace; persistent rooms store ciphertext only (opt-in,
+                  host-controlled).
                 </p>
                 <p className="text-xs text-zinc-500">
-                  Disappearing messages, pinned messages, and group metadata are
-                  managed per-conversation from the conversation settings menu.
+                  Disappearing messages, pinned messages, and group metadata are managed
+                  per-conversation from the conversation settings menu.
                 </p>
               </div>
             )}

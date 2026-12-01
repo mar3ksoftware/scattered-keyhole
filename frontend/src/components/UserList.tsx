@@ -6,9 +6,10 @@ type UserListProps = {
   readonly users: readonly UserInfo[];
   readonly selectedUser: string | null;
   readonly onSelectUser: (username: string) => void;
+  readonly onViewProfile?: ((username: string) => void) | undefined;
 };
 
-export function UserList({ users, selectedUser, onSelectUser }: UserListProps) {
+export function UserList({ users, selectedUser, onSelectUser, onViewProfile }: UserListProps) {
   const { user } = useChat();
   const otherUsers =
     user === null ? users : users.filter((candidate) => candidate.username !== user.username);
@@ -31,6 +32,7 @@ export function UserList({ users, selectedUser, onSelectUser }: UserListProps) {
               user={otherUser}
               isSelected={selectedUser === otherUser.username}
               onSelect={onSelectUser}
+              onViewProfile={onViewProfile}
             />
           ))}
         </div>

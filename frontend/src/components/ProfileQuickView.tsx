@@ -1,0 +1,75 @@
+import { createPortal } from 'react-dom';
+import { useChat } from '../context/ChatContext';
+
+type ProfileQuickViewProps = {
+  readonly username: string | null;
+  readonly onClose: () => void;
+};
+
+export function ProfileQuickView({ username, onClose }: ProfileQuickViewProps) {
+  const { users, profiles, getSafetyNumber } = useChat();
+  if (username === null) return null;
+
+  const profile = profiles[username];
+  const online = users.some((u) => u.username === username);
+  const safetyNumber = getSafetyNumber(username);
+
+  return createPortal(
+    <div
+      role="button"
+      tabIndex={0}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      onClick={onClose}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' || e.key === 'Enter') onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Profile of ${username}`}
+        onClick={(e) => e.stopPropagation()}
+        className="glass w-full max-w-sm rounded-2xl p-6 border border-zinc-700/50"
+      >
+        <div className="mb-4 flex items-center gap-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-500/20 text-lg font-semibold text-indigo-300">
+            {username.slice(0, 1).toUpperCase()}
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-base font-semibold text-zinc-100">
+              {profile?.displayName ?? username}
+            </p>
+            <p className="truncate text-xs text-zinc-500">{username}</p>
+          </div>
+          <span
+            className={`ml-auto h-2.5 w-2.5 shrink-0 rounded-full ${
+              online ? 'bg-emerald-500' : 'bg-zinc-500'
+            }`}
+            aria-label={online ? 'Online' : 'Offline'}
+          />
+        </div>
+        {profile?.status !== undefined && profile.status.length > 0 && (
+          <p className="mb-3 text-sm text-zinc-300">{profile.status}</p>
+        )}
+        {safetyNumber !== null && (
+          <div className="rounded-lg border border-zinc-800/60 bg-zinc-900/40 p-3">
+            <p className="mb-1 text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+              Safety number
+            </p>
+            <p className="break-all font-mono text-xs text-zinc-300">{safetyNumber}</p>
+          </div>
+        )}
+        <div className="mt-4 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-zinc-700/50 bg-zinc-800/50 px-4 py-2 text-sm text-zinc-200 transition-colors hover:bg-zinc-700/50"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
