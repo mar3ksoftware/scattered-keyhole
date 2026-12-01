@@ -513,3 +513,51 @@ class StarredResultPayload {
 
   final List<String> ids;
 }
+
+/// Outbound `notif:prefs:set`.
+class NotifPrefsSetPayload {
+  const NotifPrefsSetPayload({
+    required this.conversationKey,
+    required this.muted,
+    required this.mentionOnly,
+  });
+
+  factory NotifPrefsSetPayload.fromJson(Map<String, dynamic> json) {
+    return NotifPrefsSetPayload(
+      conversationKey: readString(json['conversationKey']),
+      muted: readBool(json['muted']),
+      mentionOnly: readBool(json['mentionOnly']),
+    );
+  }
+
+  final String conversationKey;
+  final bool muted;
+  final bool mentionOnly;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'conversationKey': conversationKey,
+        'muted': muted,
+        'mentionOnly': mentionOnly,
+      };
+}
+
+/// Inbound `notif:prefs:result`.
+class NotifPrefsResultPayload {
+  const NotifPrefsResultPayload({
+    required this.conversationKey,
+    required this.muted,
+    required this.mentionOnly,
+  });
+
+  factory NotifPrefsResultPayload.fromJson(Map<String, dynamic> json) {
+    return NotifPrefsResultPayload(
+      conversationKey: readString(json['conversationKey']),
+      muted: readBool(json['muted']),
+      mentionOnly: readBool(json['mentionOnly']),
+    );
+  }
+
+  final String conversationKey;
+  final bool muted;
+  final bool mentionOnly;
+}

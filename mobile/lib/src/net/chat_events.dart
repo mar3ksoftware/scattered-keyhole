@@ -32,6 +32,9 @@ abstract final class ChatEvents {
   static const starredList = 'starred:list';
   static const starredResult = 'starred:result';
   static const disappearingSet = 'disappearing:set';
+  static const notifPrefsSet = 'notif:prefs:set';
+  static const notifPrefsGet = 'notif:prefs:get';
+  static const notifPrefsResult = 'notif:prefs:result';
 
   // Group calls (mesh signaling + SFU token request).
   static const groupCallJoin = 'group_call:join';
