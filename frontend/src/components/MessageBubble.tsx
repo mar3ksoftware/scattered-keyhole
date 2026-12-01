@@ -2,7 +2,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useChat } from '../context/ChatContext';
-import { conversationKeyFor } from '../lib/conversation';
+import { conversationKeyFor, conversationKeyOfMessage } from '../lib/conversation';
 import { replyExcerptFor } from '../lib/envelope';
 import { splitMentions } from '../lib/mentions';
 import { isAdminOf, isGroupAdmin } from '../lib/permissions';
@@ -109,6 +109,8 @@ export function MessageBubble({ message, showSender, onReply }: MessageBubblePro
     pins,
     sendPin,
     redactMessage,
+    starredIds,
+    starMessage,
   } = useChat();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -255,6 +257,7 @@ export function MessageBubble({ message, showSender, onReply }: MessageBubblePro
       canDelete={canDelete}
       canRedact={canRedact}
       pinLabel={pinLabel}
+      isStarred={starredIds.has(message.id)}
       onReply={handleReply}
       onReact={() => {
         setMenuOpen(false);
@@ -270,6 +273,11 @@ export function MessageBubble({ message, showSender, onReply }: MessageBubblePro
         redactMessage(target, message.id);
       }}
       onPin={handlePinToggle}
+      onStar={() => {
+        setMenuOpen(false);
+        const key = conversationKeyOfMessage(message);
+        starMessage(message.id, key, !starredIds.has(message.id));
+      }}
     />
   );
 
@@ -411,6 +419,7 @@ export function MessageBubble({ message, showSender, onReply }: MessageBubblePro
       )}
 
       <div className="relative flex items-center gap-1.5 px-1 text-xs text-zinc-500">
+        {starredIds.has(message.id) && <span aria-label="Starred" className="text-amber-400">★</span>}
         <span>
           {formatTime(message.timestamp)}
           {message.edited ? ' (edited)' : ''}
