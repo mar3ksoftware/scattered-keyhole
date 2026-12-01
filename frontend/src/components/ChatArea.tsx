@@ -3,7 +3,7 @@ import { useChat } from '../context/ChatContext';
 import { conversationKeyFor } from '../lib/conversation';
 import { replyExcerptFor } from '../lib/envelope';
 import { isAdminOf } from '../lib/permissions';
-import type { ConversationTarget, ReplyRef } from '../types';
+import type { ConversationTarget, DecryptedGroupMessage, DecryptedMessage, ReplyRef } from '../types';
 import { CallDetailsModal } from './CallDetailsModal';
 import { CallMuteButton } from './CallMuteButton';
 import { ChatHeader } from './ChatHeader';
@@ -13,6 +13,7 @@ import { GroupCallOverlay } from './GroupCallOverlay';
 import { GroupMembersPanel } from './GroupMembersPanel';
 import { MessageInput } from './MessageInput';
 import { MessageList } from './MessageList';
+import { ThreadPanel } from './ThreadPanel';
 import { PinBanner } from './PinBanner';
 
 type ChatAreaProps = {
@@ -111,6 +112,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
   const [showMembers, setShowMembers] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showCallDetails, setShowCallDetails] = useState(false);
+  const [threadParent, setThreadParent] = useState<DecryptedMessage | DecryptedGroupMessage | null>(null);
   const [showSearch, setShowSearch] = useState(false);
   const [editingGroup, setEditingGroup] = useState(false);
   const [reply, setReply] = useState<ReplyRef | null>(null);
@@ -159,6 +161,10 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
           const text = (m.body ?? m.plaintext ?? '').toLowerCase();
           return text.includes(searchQuery.trim().toLowerCase());
         });
+
+  const messageIdsWithReplies = new Set(
+    filteredMessages.filter((m) => m.reply !== null).map((m) => m.reply!.id),
+  );
 
   const conversationTarget: ConversationTarget | null =
     selectedUser !== null
@@ -432,7 +438,12 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
                 />
               </div>
             )}
-            <MessageList messages={filteredMessages} onReply={setReply} />
+            <MessageList
+              messages={filteredMessages}
+              onReply={setReply}
+              hasThread={(id) => messageIdsWithReplies.has(id)}
+              onViewThread={(m) => setThreadParent(m)}
+            />
             <div className="min-h-6 px-5 pt-1 text-xs text-zinc-500" aria-live="polite">
               {typingNames.length > 0 && `${typingNames.join(', ')} is typing…`}
             </div>
@@ -479,6 +490,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
         />
       )}
       <CallDetailsModal isOpen={showCallDetails} onClose={() => setShowCallDetails(false)} />
+      <ThreadPanel parent={threadParent} onClose={() => setThreadParent(null)} onReply={setReply} />
     </div>
   );
 }

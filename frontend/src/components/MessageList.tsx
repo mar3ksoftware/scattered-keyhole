@@ -5,11 +5,13 @@ import { MessageBubble } from './MessageBubble';
 type MessageListProps = {
   readonly messages: readonly (DecryptedMessage | DecryptedGroupMessage)[];
   readonly onReply: (reply: ReplyRef) => void;
+  readonly hasThread?: ((id: string) => boolean) | undefined;
+  readonly onViewThread?: ((message: DecryptedMessage | DecryptedGroupMessage) => void) | undefined;
 };
 
 const NEAR_BOTTOM_PX = 120;
 
-export function MessageList({ messages, onReply }: MessageListProps) {
+export function MessageList({ messages, onReply, hasThread, onViewThread }: MessageListProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -59,6 +61,8 @@ export function MessageList({ messages, onReply }: MessageListProps) {
             message={message}
             showSender={'groupId' in message}
             onReply={onReply}
+            hasThread={hasThread !== undefined && hasThread(message.id)}
+            onViewThread={onViewThread !== undefined ? () => onViewThread(message) : undefined}
           />
         ))}
         <div ref={endRef} />

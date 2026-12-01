@@ -23,6 +23,8 @@ type MessageBubbleProps = {
   readonly message: DecryptedMessage | DecryptedGroupMessage;
   readonly showSender?: boolean | undefined;
   readonly onReply: (reply: ReplyRef) => void;
+  readonly hasThread?: boolean | undefined;
+  readonly onViewThread?: (() => void) | undefined;
 };
 
 function formatTime(timestamp: number): string {
@@ -94,7 +96,7 @@ function DeleteConfirmDialog({ onConfirm, onCancel }: DeleteConfirmDialogProps) 
   );
 }
 
-export function MessageBubble({ message, showSender, onReply }: MessageBubbleProps) {
+export function MessageBubble({ message, showSender, onReply, hasThread, onViewThread }: MessageBubbleProps) {
   const {
     user,
     users,
@@ -258,6 +260,7 @@ export function MessageBubble({ message, showSender, onReply }: MessageBubblePro
       canRedact={canRedact}
       pinLabel={pinLabel}
       isStarred={starredIds.has(message.id)}
+      hasThread={hasThread === true}
       onReply={handleReply}
       onReact={() => {
         setMenuOpen(false);
@@ -277,6 +280,10 @@ export function MessageBubble({ message, showSender, onReply }: MessageBubblePro
         setMenuOpen(false);
         const key = conversationKeyOfMessage(message);
         starMessage(message.id, key, !starredIds.has(message.id));
+      }}
+      onViewThread={() => {
+        setMenuOpen(false);
+        onViewThread?.();
       }}
     />
   );
