@@ -8,6 +8,7 @@ import '../widgets/create_group_sheet.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mobile_settings_sheet.dart';
 import '../widgets/profile_editor_sheet.dart';
+import '../widgets/starred_messages_sheet.dart';
 
 /// The master list: connection header, Users/Groups tabs, the roster and
 /// the identity footer. Used full-screen on phones and as the left pane in
@@ -109,6 +110,18 @@ class _ConversationListState extends State<ConversationList> {
               color: AppColors.textSecondary,
             ),
             onPressed: () => showMobileSettingsSheet(
+              context,
+              controller: widget.controller,
+            ),
+          ),
+          IconButton(
+            key: const Key('open-starred'),
+            icon: const Icon(
+              Icons.star_outline,
+              size: 22,
+              color: AppColors.textSecondary,
+            ),
+            onPressed: () => showStarredMessagesSheet(
               context,
               controller: widget.controller,
             ),
