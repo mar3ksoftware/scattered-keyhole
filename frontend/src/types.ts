@@ -631,6 +631,8 @@ export type ClientToServerEvents = {
   }) => void;
   'starred:list': (payload: Record<string, never>) => void;
   'disappearing:set': (payload: DisappearingSetPayload) => void;
+  'notif:prefs:set': (payload: { readonly conversationKey: string; readonly muted: boolean; readonly mentionOnly: boolean }) => void;
+  'notif:prefs:get': (payload: { readonly conversationKey: string }) => void;
   'call:offer': (payload: { readonly to: string; readonly sdp: string }) => void;
   'call:answer': (payload: { readonly to: string; readonly sdp: string }) => void;
   'call:ice': (payload: { readonly to: string; readonly candidate: string }) => void;
@@ -703,6 +705,7 @@ export type ServerToClientEvents = {
   'message:pinned': (payload: MessagePinnedPayload) => void;
   'starred:result': (payload: { readonly ids: readonly string[] }) => void;
   'disappearing:changed': (payload: DisappearingChangedPayload) => void;
+  'notif:prefs:result': (payload: { readonly conversationKey: string; readonly muted: boolean; readonly mentionOnly: boolean }) => void;
   notice: (payload: NoticePayload) => void;
   'call:offer': (payload: {
     readonly from: string;
@@ -761,6 +764,8 @@ export const EVENTS = {
     MESSAGE_STAR: 'message:star',
     STARRED_LIST: 'starred:list',
     DISAPPEARING_SET: 'disappearing:set',
+    NOTIF_PREFS_SET: 'notif:prefs:set',
+    NOTIF_PREFS_GET: 'notif:prefs:get',
     CALL_OFFER: 'call:offer',
     CALL_ANSWER: 'call:answer',
     CALL_ICE: 'call:ice',
@@ -813,6 +818,7 @@ export const EVENTS = {
     MESSAGE_PINNED: 'message:pinned',
     STARRED_RESULT: 'starred:result',
     DISAPPEARING_CHANGED: 'disappearing:changed',
+    NOTIF_PREFS_RESULT: 'notif:prefs:result',
     NOTICE: 'notice',
     CALL_OFFER: 'call:offer',
     CALL_ANSWER: 'call:answer',

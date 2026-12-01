@@ -17,7 +17,7 @@ export type SettingsModalProps = {
 };
 
 export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
-  const { user, profiles, updateProfile, audioSettings, updateAudioSettings } = useChat();
+  const { user, profiles, updateProfile, audioSettings, updateAudioSettings, notifMuted, setNotifMuted } = useChat();
   const [tab, setTab] = useState<Tab>('account');
   const [search, setSearch] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -156,6 +156,15 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   Disappearing messages, pinned messages, and group metadata are managed
                   per-conversation from the conversation settings menu.
                 </p>
+                <div className="mt-2 flex items-center justify-between rounded-lg border border-zinc-700/50 bg-zinc-800/30 px-3 py-2">
+                  <span className="text-sm text-zinc-200">Mute all notifications</span>
+                  <input
+                    type="checkbox"
+                    checked={notifMuted}
+                    onChange={(e) => setNotifMuted(e.target.checked)}
+                    className="accent-indigo-500"
+                  />
+                </div>
               </div>
             )}
           </div>

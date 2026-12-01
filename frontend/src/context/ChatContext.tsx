@@ -761,6 +761,8 @@ export type ChatContextValue = {
   readonly starredIds: ReadonlySet<string>;
   readonly starMessage: (messageId: string, conversationKey: string, starred: boolean) => void;
   readonly loadStarred: () => void;
+  readonly notifMuted: boolean;
+  readonly setNotifMuted: (muted: boolean) => void;
   readonly promoteMember: (groupId: string, username: string) => void;
   readonly demoteMember: (groupId: string, username: string) => void;
   readonly redactMessage: (target: ConversationTarget, targetId: string) => void;
@@ -842,6 +844,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   // Audio preferences are device-local (never chat data). The ref mirror lets
   // the call callbacks read the latest values without re-binding.
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => loadAudioSettings());
+  const [notifMuted, setNotifMutedState] = useState<boolean>(false);
   const [starredIds, setStarredIds] = useState<ReadonlySet<string>>(() => new Set());
   const audioSettingsRef = useRef(audioSettings);
   const [callMuted, setCallMutedState] = useState(false);
@@ -1592,6 +1595,15 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     socketRef.current.emit(EVENTS.CLIENT.GROUP_PERSISTENT_SET, { groupId, persistent });
   }, []);
 
+  const setNotifMuted = useCallback((muted: boolean) => {
+    setNotifMutedState(muted);
+    socketRef.current.emit(EVENTS.CLIENT.NOTIF_PREFS_SET, {
+      conversationKey: 'global',
+      muted,
+      mentionOnly: false,
+    });
+  }, []);
+
   const loadGroupHistory = useCallback((groupId: string) => {
     socketRef.current.emit(EVENTS.CLIENT.GROUP_HISTORY, { groupId });
   }, []);
@@ -2199,6 +2211,12 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       setStarredIds(new Set(result.ids ?? []));
     });
 
+    socket.on(EVENTS.SERVER.NOTIF_PREFS_RESULT, (result) => {
+      if (result.conversationKey === 'global') {
+        setNotifMutedState(result.muted);
+      }
+    });
+
     socket.on(EVENTS.SERVER.GROUP_MESSAGE_DELIVERY_FAILED, (data) => {
       showError(data.message);
     });
@@ -2560,6 +2578,8 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     starredIds,
     starMessage,
     loadStarred,
+    notifMuted,
+    setNotifMuted,
     connectionStatus: state.connectionStatus,
     error: state.error,
     unread: state.unread,
