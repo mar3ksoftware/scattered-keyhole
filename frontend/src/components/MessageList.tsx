@@ -27,7 +27,7 @@ export function MessageList({ messages, onReply }: MessageListProps) {
     if (nearBottom) {
       endRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages.length]);
+  }, []);
 
   // Track scroll position to toggle the "scroll to bottom" button.
   useEffect(() => {

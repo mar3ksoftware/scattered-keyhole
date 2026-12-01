@@ -1596,15 +1596,18 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     socketRef.current.emit(EVENTS.CLIENT.GROUP_HISTORY, { groupId });
   }, []);
 
-  const starMessage = useCallback((messageId: string, conversationKey: string, starred: boolean) => {
-    socketRef.current.emit(EVENTS.CLIENT.MESSAGE_STAR, { messageId, conversationKey, starred });
-    setStarredIds((prev) => {
-      const next = new Set(prev);
-      if (starred) next.add(messageId);
-      else next.delete(messageId);
-      return next;
-    });
-  }, []);
+  const starMessage = useCallback(
+    (messageId: string, conversationKey: string, starred: boolean) => {
+      socketRef.current.emit(EVENTS.CLIENT.MESSAGE_STAR, { messageId, conversationKey, starred });
+      setStarredIds((prev) => {
+        const next = new Set(prev);
+        if (starred) next.add(messageId);
+        else next.delete(messageId);
+        return next;
+      });
+    },
+    [],
+  );
 
   const loadStarred = useCallback(() => {
     socketRef.current.emit(EVENTS.CLIENT.STARRED_LIST, {});
