@@ -6,6 +6,7 @@ import '../../utils/mentions.dart';
 import '../theme/app_theme.dart';
 import 'media_attachment.dart';
 import 'poll_bubble.dart';
+import 'thread_view_sheet.dart';
 
 /// One render-ready message, normalized from either wire model so the
 /// bubble and list only deal with a single shape.
@@ -652,6 +653,11 @@ class MessageBubble extends StatelessWidget {
                   ),
                   onTap: () => Navigator.pop(sheetContext, 'star'),
                 ),
+              if (id != null)
+                ListTile(
+                  title: const Text('View thread'),
+                  onTap: () => Navigator.pop(sheetContext, 'thread'),
+                ),
             ],
           ),
         );
@@ -680,6 +686,15 @@ class MessageBubble extends StatelessWidget {
         if (convo != null && messageId != null) {
           final key = convo.isGroup ? 'group:${convo.groupId}' : 'dm:${_view().author ?? ""}';
           controller?.starMessage(messageId, key, !(controller?.starredIds.contains(messageId) ?? false));
+        }
+      case 'thread':
+        if (context.mounted) {
+          showThreadViewSheet(
+            context,
+            controller: controller!,
+            target: _target,
+            parent: _view(),
+          );
         }
       default:
         break;
