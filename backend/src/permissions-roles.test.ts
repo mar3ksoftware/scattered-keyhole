@@ -125,6 +125,7 @@ beforeAll(async () => {
     messageStore,
     null,
     null,
+    null,
     pino({ level: 'silent' }),
   );
   const handler = engine.handler();

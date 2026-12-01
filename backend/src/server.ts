@@ -56,6 +56,7 @@ import {
   validateMessagePayload,
   validateMessagePinPayload,
   validateMessageStarPayload,
+  validateNotifPrefsSetPayload,
   validateMessageReactPayload,
   validateMessageRedactPayload,
   validateMlkemCiphertextPayload,
@@ -107,6 +108,7 @@ export function createServer(
   messageStore: MessageStore,
   persistentMessageStore: import('./persistent-message-store.js').PersistentMessageStore | null,
   starredStore: import('./starred-store.js').StarredStore | null,
+  notificationPrefsStore: import('./notification-prefs-store.js').NotificationPrefsStore | null,
   logger: Logger,
   livekit: LivekitConfig = { livekitUrl: null, livekitApiKey: null, livekitApiSecret: null },
 ): void {
@@ -1879,6 +1881,53 @@ export function createServer(
       const entries = starredStore.list(sender.userId);
       socket.emit(EVENTS.SERVER.STARRED_RESULT, {
         ids: entries.map((e) => e.messageId),
+      });
+    });
+
+    socket.on(EVENTS.CLIENT.NOTIF_PREFS_SET, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateNotifPrefsSetPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+      if (notificationPrefsStore === null) return;
+      notificationPrefsStore.set(
+        sender.userId,
+        valResult.data.conversationKey,
+        valResult.data.muted,
+        valResult.data.mentionOnly,
+      );
+    });
+
+    socket.on(EVENTS.CLIENT.NOTIF_PREFS_GET, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+      const conversationKey = (payload as { conversationKey?: string })?.conversationKey ?? '';
+      if (notificationPrefsStore === null) {
+        socket.emit(EVENTS.SERVER.NOTIF_PREFS_RESULT, {
+          conversationKey,
+          muted: false,
+          mentionOnly: false,
+        });
+        return;
+      }
+      const pref = notificationPrefsStore.get(sender.userId, conversationKey);
+      socket.emit(EVENTS.SERVER.NOTIF_PREFS_RESULT, {
+        conversationKey: pref.conversationKey,
+        muted: pref.muted,
+        mentionOnly: pref.mentionOnly,
       });
     });
 

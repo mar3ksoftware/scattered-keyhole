@@ -180,6 +180,7 @@ describe('Socket.io Server', () => {
       messageStore,
     null,
     null,
+    null,
       pino({ level: 'silent' }),
     );
 

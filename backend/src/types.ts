@@ -493,6 +493,18 @@ export type MessagePinnedPayload = {
   readonly groupId?: string;
 };
 
+export type NotifPrefsSetPayload = {
+  readonly conversationKey: string;
+  readonly muted: boolean;
+  readonly mentionOnly: boolean;
+};
+
+export type NotifPrefsResultPayload = {
+  readonly conversationKey: string;
+  readonly muted: boolean;
+  readonly mentionOnly: boolean;
+};
+
 export type DisappearingSetPayload = {
   readonly to?: string;
   readonly groupId?: string;
@@ -636,6 +648,8 @@ export const EVENTS = {
     MESSAGE_STAR: 'message:star',
     STARRED_LIST: 'starred:list',
     DISAPPEARING_SET: 'disappearing:set',
+    NOTIF_PREFS_SET: 'notif:prefs:set',
+    NOTIF_PREFS_GET: 'notif:prefs:get',
     GROUP_MEMBER_PROMOTE: 'group:member:promote',
     GROUP_MEMBER_DEMOTE: 'group:member:demote',
     MESSAGE_REDACT: 'message:redact',
@@ -691,6 +705,7 @@ export const EVENTS = {
     MESSAGE_PINNED: 'message:pinned',
     STARRED_RESULT: 'starred:result',
     DISAPPEARING_CHANGED: 'disappearing:changed',
+    NOTIF_PREFS_RESULT: 'notif:prefs:result',
     NOTICE: 'notice',
     GROUP_CALL_ROSTER: 'group_call:roster',
     GROUP_CALL_JOINED: 'group_call:joined',
@@ -753,6 +768,7 @@ export type ServerToClientEvents = {
   readonly [EVENTS.SERVER.MESSAGE_PINNED]: (payload: MessagePinnedPayload) => void;
   readonly [EVENTS.SERVER.STARRED_RESULT]: (payload: StarredResultPayload) => void;
   readonly [EVENTS.SERVER.DISAPPEARING_CHANGED]: (payload: DisappearingChangedPayload) => void;
+  readonly [EVENTS.SERVER.NOTIF_PREFS_RESULT]: (payload: NotifPrefsResultPayload) => void;
   readonly [EVENTS.SERVER.NOTICE]: (payload: NoticePayload) => void;
   readonly [EVENTS.SERVER.GROUP_CALL_ROSTER]: (payload: GroupCallRosterPayload) => void;
   readonly [EVENTS.SERVER.GROUP_CALL_JOINED]: (payload: GroupCallJoinedPayload) => void;
@@ -797,6 +813,8 @@ export type ClientToServerEvents = {
   readonly [EVENTS.CLIENT.MESSAGE_STAR]: (payload: MessageStarPayload) => void;
   readonly [EVENTS.CLIENT.STARRED_LIST]: (payload: StarredListPayload) => void;
   readonly [EVENTS.CLIENT.DISAPPEARING_SET]: (payload: DisappearingSetPayload) => void;
+  readonly [EVENTS.CLIENT.NOTIF_PREFS_SET]: (payload: NotifPrefsSetPayload) => void;
+  readonly [EVENTS.CLIENT.NOTIF_PREFS_GET]: (payload: { readonly conversationKey: string }) => void;
   readonly [EVENTS.CLIENT.GROUP_MEMBER_PROMOTE]: (payload: GroupTargetPayload) => void;
   readonly [EVENTS.CLIENT.GROUP_MEMBER_DEMOTE]: (payload: GroupTargetPayload) => void;
   readonly [EVENTS.CLIENT.MESSAGE_REDACT]: (payload: MessageDeletePayload) => void;
