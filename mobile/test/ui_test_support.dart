@@ -510,6 +510,13 @@ class FakeSocketService implements SocketService {
   }
 
   @override
+  Unsubscribe onPresenceUpdate(void Function(PresenceUpdatePayload payload) handler) {
+    return _register(ChatEvents.presenceUpdate, (data) {
+      handler(data! as PresenceUpdatePayload);
+    });
+  }
+
+  @override
   Unsubscribe onDisappearingChanged(void Function(DisappearingChangedPayload payload) handler) {
     return _register(ChatEvents.disappearingChanged, (data) {
       handler(data! as DisappearingChangedPayload);

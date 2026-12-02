@@ -43,7 +43,9 @@ export function ConversationSettingsMenu({
       aria-label="Disappearing messages"
       className="absolute right-0 top-full z-40 mt-1 w-44 rounded-lg border border-zinc-300/70 dark:border-zinc-700/70 bg-zinc-50 dark:bg-zinc-900 p-1 shadow-xl"
     >
-      <p className="px-2 py-1 text-xs font-medium text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">Disappearing messages</p>
+      <p className="px-2 py-1 text-xs font-medium text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
+        Disappearing messages
+      </p>
       {TIMER_OPTIONS.map((option) => (
         <button
           key={option.seconds}

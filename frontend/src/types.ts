@@ -5,6 +5,9 @@ export type UserInfo = {
   readonly username: string;
   readonly socketId: string;
   readonly joinedAt: number;
+  // Last time the server saw activity from this user's socket; stamped on by
+  // the server, falls back to joinedAt.
+  readonly lastActiveAt?: number;
   // Profile fields are stamped on by the server from its in-memory store.
   readonly displayName?: string;
   readonly status?: string;
@@ -631,7 +634,11 @@ export type ClientToServerEvents = {
   }) => void;
   'starred:list': (payload: Record<string, never>) => void;
   'disappearing:set': (payload: DisappearingSetPayload) => void;
-  'notif:prefs:set': (payload: { readonly conversationKey: string; readonly muted: boolean; readonly mentionOnly: boolean }) => void;
+  'notif:prefs:set': (payload: {
+    readonly conversationKey: string;
+    readonly muted: boolean;
+    readonly mentionOnly: boolean;
+  }) => void;
   'notif:prefs:get': (payload: { readonly conversationKey: string }) => void;
   'call:offer': (payload: { readonly to: string; readonly sdp: string }) => void;
   'call:answer': (payload: { readonly to: string; readonly sdp: string }) => void;
@@ -660,6 +667,7 @@ export type ServerToClientEvents = {
   delivery_failed: (payload: DeliveryResult) => void;
   message_rejected: (payload: { readonly reason: string }) => void;
   active_users: (payload: readonly UserInfo[]) => void;
+  'presence:update': (payload: { readonly userId: string; readonly lastActiveAt: number }) => void;
   active_groups: (payload: readonly GroupInfo[]) => void;
   error: (payload: { readonly message: string }) => void;
   register_success: (payload: RegisterResult) => void;
@@ -705,7 +713,11 @@ export type ServerToClientEvents = {
   'message:pinned': (payload: MessagePinnedPayload) => void;
   'starred:result': (payload: { readonly ids: readonly string[] }) => void;
   'disappearing:changed': (payload: DisappearingChangedPayload) => void;
-  'notif:prefs:result': (payload: { readonly conversationKey: string; readonly muted: boolean; readonly mentionOnly: boolean }) => void;
+  'notif:prefs:result': (payload: {
+    readonly conversationKey: string;
+    readonly muted: boolean;
+    readonly mentionOnly: boolean;
+  }) => void;
   notice: (payload: NoticePayload) => void;
   'call:offer': (payload: {
     readonly from: string;
@@ -792,6 +804,7 @@ export const EVENTS = {
     DELIVERY_FAILED: 'delivery_failed',
     MESSAGE_REJECTED: 'message_rejected',
     ACTIVE_USERS: 'active_users',
+    PRESENCE_UPDATE: 'presence:update',
     ACTIVE_GROUPS: 'active_groups',
     ERROR: 'error',
     REGISTER_SUCCESS: 'register_success',

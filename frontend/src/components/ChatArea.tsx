@@ -3,7 +3,12 @@ import { useChat } from '../context/ChatContext';
 import { conversationKeyFor } from '../lib/conversation';
 import { replyExcerptFor } from '../lib/envelope';
 import { isAdminOf } from '../lib/permissions';
-import type { ConversationTarget, DecryptedGroupMessage, DecryptedMessage, ReplyRef } from '../types';
+import type {
+  ConversationTarget,
+  DecryptedGroupMessage,
+  DecryptedMessage,
+  ReplyRef,
+} from '../types';
 import { CallDetailsModal } from './CallDetailsModal';
 import { CallMuteButton } from './CallMuteButton';
 import { ChatHeader } from './ChatHeader';
@@ -13,8 +18,8 @@ import { GroupCallOverlay } from './GroupCallOverlay';
 import { GroupMembersPanel } from './GroupMembersPanel';
 import { MessageInput } from './MessageInput';
 import { MessageList } from './MessageList';
-import { ThreadPanel } from './ThreadPanel';
 import { PinBanner } from './PinBanner';
+import { ThreadPanel } from './ThreadPanel';
 
 type ChatAreaProps = {
   readonly selectedUser: string | null;
@@ -112,7 +117,9 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
   const [showMembers, setShowMembers] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showCallDetails, setShowCallDetails] = useState(false);
-  const [threadParent, setThreadParent] = useState<DecryptedMessage | DecryptedGroupMessage | null>(null);
+  const [threadParent, setThreadParent] = useState<DecryptedMessage | DecryptedGroupMessage | null>(
+    null,
+  );
   const [showSearch, setShowSearch] = useState(false);
   const [editingGroup, setEditingGroup] = useState(false);
   const [reply, setReply] = useState<ReplyRef | null>(null);
@@ -163,7 +170,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
         });
 
   const messageIdsWithReplies = new Set(
-    filteredMessages.filter((m) => m.reply !== null).map((m) => m.reply!.id),
+    filteredMessages.filter((m) => m.reply !== null).map((m) => m.reply?.id),
   );
 
   const conversationTarget: ConversationTarget | null =
@@ -354,7 +361,9 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
               Call
             </button>
           )}
-          {callState === 'calling' && <span className="text-xs text-zinc-600 dark:text-zinc-400">Calling…</span>}
+          {callState === 'calling' && (
+            <span className="text-xs text-zinc-600 dark:text-zinc-400">Calling…</span>
+          )}
           {callState === 'connected' && (
             <>
               <button
@@ -375,13 +384,17 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
             </>
           )}
           {safetyNumber !== null && (
-            <p className="mt-1 text-[10px] font-mono text-zinc-600 dark:text-zinc-400 break-all">{safetyNumber}</p>
+            <p className="mt-1 text-[10px] font-mono text-zinc-600 dark:text-zinc-400 break-all">
+              {safetyNumber}
+            </p>
           )}
         </div>
       )}
       {callState === 'incoming' && callPeer !== null && (
         <div className="px-4 py-2 bg-zinc-50 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-2">
-          <span className="text-sm text-zinc-800 dark:text-zinc-200">Incoming call from {callPeer}</span>
+          <span className="text-sm text-zinc-800 dark:text-zinc-200">
+            Incoming call from {callPeer}
+          </span>
           <button type="button" onClick={acceptCall} className="text-xs text-emerald-500">
             Accept
           </button>
@@ -393,7 +406,9 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
       <div className="relative flex min-h-0 flex-1 flex-col">
         {displayName == null ? (
           <div className="flex-1 flex items-center justify-center">
-            <p className="text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 text-sm">Select a conversation</p>
+            <p className="text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 text-sm">
+              Select a conversation
+            </p>
           </div>
         ) : (
           <>
@@ -444,7 +459,10 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
               hasThread={(id) => messageIdsWithReplies.has(id)}
               onViewThread={(m) => setThreadParent(m)}
             />
-            <div className="min-h-6 px-5 pt-1 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500" aria-live="polite">
+            <div
+              className="min-h-6 px-5 pt-1 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500"
+              aria-live="polite"
+            >
               {typingNames.length > 0 && `${typingNames.join(', ')} is typing…`}
             </div>
             <MessageInput

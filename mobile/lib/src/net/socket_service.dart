@@ -274,6 +274,9 @@ abstract interface class SocketService {
   /// `message:pinned` — a pin/unpin was relayed to conversation members.
   Unsubscribe onMessagePinned(void Function(MessagePinnedPayload payload) handler);
 
+  /// `presence:update` — one user's socket became active again.
+  Unsubscribe onPresenceUpdate(void Function(PresenceUpdatePayload payload) handler);
+
   /// `disappearing:changed` — a conversation's timer changed (spec C).
   Unsubscribe onDisappearingChanged(void Function(DisappearingChangedPayload payload) handler);
 
@@ -829,6 +832,13 @@ class IoSocketService implements SocketService {
   Unsubscribe onMessagePinned(void Function(MessagePinnedPayload payload) handler) {
     return _on(ChatEvents.messagePinned, (data) {
       handler(MessagePinnedPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onPresenceUpdate(void Function(PresenceUpdatePayload payload) handler) {
+    return _on(ChatEvents.presenceUpdate, (data) {
+      handler(PresenceUpdatePayload.fromJson(asJsonMap(data)));
     });
   }
 

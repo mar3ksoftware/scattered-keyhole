@@ -39,7 +39,10 @@ export function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShortcutsMod
         className="glass w-full max-w-md rounded-2xl p-6 border border-zinc-300/50 dark:border-zinc-700/50"
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 id="shortcuts-title" className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+          <h2
+            id="shortcuts-title"
+            className="text-lg font-semibold text-zinc-900 dark:text-zinc-100"
+          >
             Keyboard shortcuts
           </h2>
           <button

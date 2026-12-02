@@ -130,7 +130,9 @@ export function AudioSettingsForm({
   return (
     <div className="space-y-5">
       <fieldset>
-        <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">Call quality</legend>
+        <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
+          Call quality
+        </legend>
         <div className="space-y-2">
           {(['voice', 'music'] as const).map((bitrate) => (
             <label
@@ -161,7 +163,9 @@ export function AudioSettingsForm({
       </fieldset>
 
       <fieldset>
-        <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">Audio processing</legend>
+        <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
+          Audio processing
+        </legend>
         <div className="space-y-2">
           {(
             [
@@ -179,7 +183,9 @@ export function AudioSettingsForm({
               />
               <span>
                 <span className="block text-sm text-zinc-800 dark:text-zinc-200">{label}</span>
-                <span className="block text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">{description}</span>
+                <span className="block text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
+                  {description}
+                </span>
               </span>
             </label>
           ))}
@@ -187,7 +193,9 @@ export function AudioSettingsForm({
       </fieldset>
 
       <fieldset>
-        <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">Devices</legend>
+        <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
+          Devices
+        </legend>
         <div className="space-y-3">
           <DeviceSelect
             id="audio-input-device"
@@ -232,7 +240,9 @@ export function AudioSettingsForm({
       </fieldset>
 
       <fieldset>
-        <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">Push to talk</legend>
+        <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
+          Push to talk
+        </legend>
         <div className="space-y-3">
           <KeyBindingRow
             label="Push to talk"
@@ -484,7 +494,10 @@ export function AudioSettingsPanel({
         className="glass flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-zinc-300/50 dark:border-zinc-700/50"
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-200/60 dark:border-zinc-800/60 px-6 py-4">
-          <h2 id="audio-settings-title" className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+          <h2
+            id="audio-settings-title"
+            className="text-lg font-semibold text-zinc-900 dark:text-zinc-100"
+          >
             Audio settings
           </h2>
           <button
@@ -508,9 +521,13 @@ export function AudioSettingsPanel({
             onRequestLabels={() => void requestLabels()}
           />
           <fieldset className="mt-5">
-            <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">Test audio</legend>
+            <legend className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
+              Test audio
+            </legend>
             <div className="mb-3">
-              <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">Microphone level</p>
+              <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
+                Microphone level
+              </p>
               <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
                 <div
                   className="h-full bg-emerald-500 transition-all"

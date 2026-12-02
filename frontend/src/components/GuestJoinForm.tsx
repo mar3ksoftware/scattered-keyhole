@@ -31,7 +31,10 @@ export function GuestJoinForm() {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       <div>
-        <label htmlFor="guest-username" className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5 block">
+        <label
+          htmlFor="guest-username"
+          className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5 block"
+        >
           Username
         </label>
         <input

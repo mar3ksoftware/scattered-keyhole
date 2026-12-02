@@ -9,6 +9,7 @@ class UserInfo {
     required this.username,
     required this.socketId,
     required this.joinedAt,
+    this.lastActiveAt,
     this.displayName,
     this.status,
   });
@@ -19,6 +20,9 @@ class UserInfo {
       username: readString(json['username']),
       socketId: readString(json['socketId']),
       joinedAt: readInt(json['joinedAt']),
+      lastActiveAt: json['lastActiveAt'] is int
+          ? json['lastActiveAt'] as int
+          : null,
       displayName: json['displayName'] is String
           ? json['displayName'] as String
           : null,
@@ -34,6 +38,10 @@ class UserInfo {
   /// Unix epoch milliseconds.
   final int joinedAt;
 
+  /// Last time the server saw activity from this user's socket (stamped on
+  /// by the server; absent falls back to [joinedAt]).
+  final int? lastActiveAt;
+
   /// Optional profile display name (`profile:updated` / relayed messages).
   final String? displayName;
 
@@ -45,6 +53,7 @@ class UserInfo {
     'username': username,
     'socketId': socketId,
     'joinedAt': joinedAt,
+    if (lastActiveAt != null) 'lastActiveAt': lastActiveAt,
     if (displayName != null) 'displayName': displayName,
     if (status != null) 'status': status,
   };
@@ -161,4 +170,21 @@ class UserLeftPayload {
     'userId': userId,
     'username': username,
   };
+}
+
+/// Server `presence:update` payload — one user's socket became active again.
+class PresenceUpdatePayload {
+  const PresenceUpdatePayload({required this.userId, required this.lastActiveAt});
+
+  factory PresenceUpdatePayload.fromJson(Map<String, dynamic> json) {
+    return PresenceUpdatePayload(
+      userId: readString(json['userId']),
+      lastActiveAt: readInt(json['lastActiveAt']),
+    );
+  }
+
+  final String userId;
+
+  /// Unix epoch milliseconds of the user's latest activity.
+  final int lastActiveAt;
 }

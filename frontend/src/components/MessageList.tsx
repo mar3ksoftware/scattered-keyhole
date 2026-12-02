@@ -47,7 +47,9 @@ export function MessageList({ messages, onReply, hasThread, onViewThread }: Mess
   if (messages.length === 0) {
     return (
       <div className="flex-1 flex items-center justify-center">
-        <p className="text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 text-sm">Start of conversation</p>
+        <p className="text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 text-sm">
+          Start of conversation
+        </p>
       </div>
     );
   }
@@ -61,7 +63,7 @@ export function MessageList({ messages, onReply, hasThread, onViewThread }: Mess
             message={message}
             showSender={'groupId' in message}
             onReply={onReply}
-            hasThread={hasThread !== undefined && hasThread(message.id)}
+            hasThread={hasThread?.(message.id)}
             onViewThread={onViewThread !== undefined ? () => onViewThread(message) : undefined}
           />
         ))}

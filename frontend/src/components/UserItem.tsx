@@ -3,12 +3,13 @@ import type { UserInfo } from '../types';
 
 type UserItemProps = {
   readonly user: UserInfo;
+  readonly isActive: boolean;
   readonly isSelected: boolean;
   readonly onSelect: (username: string) => void;
   readonly onViewProfile?: ((username: string) => void) | undefined;
 };
 
-export function UserItem({ user, isSelected, onSelect, onViewProfile }: UserItemProps) {
+export function UserItem({ user, isActive, isSelected, onSelect, onViewProfile }: UserItemProps) {
   const { unread, displayNameOf } = useChat();
   const entry = unread[`dm:${user.username}`];
   const count = entry?.count ?? 0;
@@ -27,11 +28,20 @@ export function UserItem({ user, isSelected, onSelect, onViewProfile }: UserItem
         onClick={() => onSelect(user.username)}
         className="flex min-w-0 flex-1 items-center gap-3 text-left"
       >
-        <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+        <span
+          className={`w-2 h-2 rounded-full shrink-0 ${
+            isActive ? 'bg-emerald-400' : 'bg-zinc-400 dark:bg-zinc-600'
+          }`}
+          title={isActive ? 'Active now' : 'Idle'}
+        />
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{displayName}</span>
+          <span className="block text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
+            {displayName}
+          </span>
           {displayName !== user.username && (
-            <span className="block text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 truncate">{user.username}</span>
+            <span className="block text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 truncate">
+              {user.username}
+            </span>
           )}
         </span>
       </button>

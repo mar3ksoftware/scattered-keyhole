@@ -39,7 +39,9 @@ export function ProfileQuickView({ username, onClose }: ProfileQuickViewProps) {
             <p className="truncate text-base font-semibold text-zinc-900 dark:text-zinc-100">
               {profile?.displayName ?? username}
             </p>
-            <p className="truncate text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">{username}</p>
+            <p className="truncate text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
+              {username}
+            </p>
           </div>
           <span
             className={`ml-auto h-2.5 w-2.5 shrink-0 rounded-full ${
@@ -56,7 +58,9 @@ export function ProfileQuickView({ username, onClose }: ProfileQuickViewProps) {
             <p className="mb-1 text-xs font-semibold text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 uppercase tracking-wider">
               Safety number
             </p>
-            <p className="break-all font-mono text-xs text-zinc-700 dark:text-zinc-300">{safetyNumber}</p>
+            <p className="break-all font-mono text-xs text-zinc-700 dark:text-zinc-300">
+              {safetyNumber}
+            </p>
           </div>
         )}
         <div className="mt-4 flex justify-end">

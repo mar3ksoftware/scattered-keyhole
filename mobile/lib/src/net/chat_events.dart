@@ -88,6 +88,7 @@ abstract final class ChatEvents {
   static const groupCallLeft = 'group_call:left';
   static const groupCallSfuCredentials = 'group_call:sfu_credentials';
   static const messagePinned = 'message:pinned';
+  static const presenceUpdate = 'presence:update';
   static const disappearingChanged = 'disappearing:changed';
   static const notice = 'notice';
   static const groupMemberPromote = 'group:member:promote';

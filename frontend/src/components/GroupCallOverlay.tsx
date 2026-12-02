@@ -78,8 +78,13 @@ export function GroupCallOverlay({
     <div className="absolute inset-0 z-30 flex flex-col bg-white dark:bg-zinc-950/95 backdrop-blur-sm">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-200/60 dark:border-zinc-800/60 px-4 py-3">
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{groupName}</p>
-          <p className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500" aria-live="polite">
+          <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            {groupName}
+          </p>
+          <p
+            className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500"
+            aria-live="polite"
+          >
             {state === 'joining'
               ? 'Joining call…'
               : `In call · ${participantCount} ${noun} · ${topology === 'sfu' ? 'SFU' : 'Mesh'}`}

@@ -18,7 +18,17 @@ export type SettingsModalProps = {
 };
 
 export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
-  const { user, profiles, updateProfile, audioSettings, updateAudioSettings, notifMuted, setNotifMuted, theme, setTheme } = useChat();
+  const {
+    user,
+    profiles,
+    updateProfile,
+    audioSettings,
+    updateAudioSettings,
+    notifMuted,
+    setNotifMuted,
+    theme,
+    setTheme,
+  } = useChat();
   const [tab, setTab] = useState<Tab>('account');
   const [search, setSearch] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -54,7 +64,10 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         className="glass flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl border border-zinc-300/50 dark:border-zinc-700/50"
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-200/60 dark:border-zinc-800/60 px-6 py-4">
-          <h2 id="settings-title" className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+          <h2
+            id="settings-title"
+            className="text-lg font-semibold text-zinc-900 dark:text-zinc-100"
+          >
             Settings
           </h2>
           <button
@@ -121,7 +134,9 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   />
                 </label>
                 {user !== null && (
-                  <p className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">Signed in as {user.username}</p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
+                    Signed in as {user.username}
+                  </p>
                 )}
                 <button
                   type="button"
@@ -147,7 +162,9 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
 
             {tab === 'appearance' && matches('appearance') && (
               <div className="flex flex-col gap-3 text-sm text-zinc-700 dark:text-zinc-300">
-                <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Appearance</h3>
+                <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+                  Appearance
+                </h3>
                 <div className="flex items-center justify-between rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/30 dark:bg-zinc-800/30 px-3 py-2">
                   <span className="text-sm text-zinc-800 dark:text-zinc-200">Theme</span>
                   <select
@@ -160,15 +177,17 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   </select>
                 </div>
                 <p className="text-xs text-zinc-500 dark:text-zinc-500">
-                  Light mode inverts the color scheme. Some components may still
-                  appear dark until fully converted.
+                  Light mode inverts the color scheme. Some components may still appear dark until
+                  fully converted.
                 </p>
               </div>
             )}
 
             {tab === 'privacy' && matches('privacy') && (
               <div className="flex flex-col gap-3 text-sm text-zinc-700 dark:text-zinc-300">
-                <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Privacy & data</h3>
+                <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+                  Privacy & data
+                </h3>
                 <p className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
                   Messages are end-to-end encrypted. The server never sees plaintext. Ephemeral
                   rooms leave no trace; persistent rooms store ciphertext only (opt-in,
@@ -179,7 +198,9 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   per-conversation from the conversation settings menu.
                 </p>
                 <div className="mt-2 flex items-center justify-between rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/30 dark:bg-zinc-800/30 px-3 py-2">
-                  <span className="text-sm text-zinc-800 dark:text-zinc-200">Mute all notifications</span>
+                  <span className="text-sm text-zinc-800 dark:text-zinc-200">
+                    Mute all notifications
+                  </span>
                   <input
                     type="checkbox"
                     checked={notifMuted}

@@ -25,7 +25,9 @@ export function GroupItem({ group, isSelected, onSelect }: GroupItemProps) {
       <span className="text-lg">#</span>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium truncate">{group.name}</p>
-        <p className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">{group.members.length} members</p>
+        <p className="text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
+          {group.members.length} members
+        </p>
       </div>
       {count > 0 && (
         <span

@@ -10,6 +10,7 @@ import { GroupCallControls } from './GroupCallControls';
 import { GroupCallOverlay } from './GroupCallOverlay';
 import { MessageActionMenu } from './MessageActionMenu';
 import { PinBanner } from './PinBanner';
+import { UserList } from './UserList';
 
 function render(element: ReactElement): string {
   return renderToStaticMarkup(element);
@@ -265,4 +266,48 @@ test('create group form carries the optional Description field', () => {
   // Description is optional: with no name typed and no members picked the
   // Create button is disabled by name/members, never by the empty field.
   assert.ok(html.includes('disabled=""'));
+});
+
+test('user list splits Active now from Idle by lastActiveAt', () => {
+  const now = Date.now();
+  const fakeChat = {
+    user: { userId: 'u-alice', username: 'alice', isGuest: false },
+    unread: {},
+    displayNameOf: (username: string) => username,
+  } as unknown as ChatContextValue;
+
+  const html = render(
+    <ChatContext.Provider value={fakeChat}>
+      <UserList
+        users={[
+          {
+            userId: 'u-bob',
+            username: 'bob',
+            socketId: 's1',
+            joinedAt: now - 600_000,
+            lastActiveAt: now - 5_000,
+          },
+          {
+            userId: 'u-carol',
+            username: 'carol',
+            socketId: 's2',
+            joinedAt: now - 600_000,
+            lastActiveAt: now - 120_000,
+          },
+        ]}
+        selectedUser={null}
+        onSelectUser={() => {}}
+      />
+    </ChatContext.Provider>,
+  );
+  assert.ok(html.includes('Active now'), 'recently active users are grouped');
+  assert.ok(html.includes('Idle'), 'stale users fall into Idle');
+  const activeIdx = html.indexOf('Active now');
+  const bobIdx = html.indexOf('bob');
+  const carolIdx = html.indexOf('carol');
+  assert.ok(bobIdx > activeIdx, 'bob renders under the Active now header');
+  assert.ok(carolIdx > html.indexOf('>Idle<'), 'carol renders under the Idle header');
+  // Active dot is emerald; idle dots are zinc.
+  assert.ok(html.includes('bg-emerald-400'), 'active dot');
+  assert.ok(html.includes('bg-zinc-400'), 'idle dot');
 });
