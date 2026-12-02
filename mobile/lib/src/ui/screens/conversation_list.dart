@@ -7,6 +7,7 @@ import '../widgets/connection_status.dart';
 import '../widgets/create_group_sheet.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mobile_settings_sheet.dart';
+import '../widgets/pinned_messages_sheet.dart';
 import '../widgets/profile_editor_sheet.dart';
 import '../widgets/profile_quick_view_sheet.dart';
 import '../widgets/starred_messages_sheet.dart';
@@ -108,6 +109,11 @@ class _ConversationListState extends State<ConversationList> {
           ConnectionBadge(status: status),
           IconButton(
             key: const Key('open-settings'),
+            style: IconButton.styleFrom(
+              minimumSize: const Size(36, 36),
+              padding: EdgeInsets.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
             icon: const Icon(
               Icons.settings_outlined,
               size: 22,
@@ -120,6 +126,11 @@ class _ConversationListState extends State<ConversationList> {
           ),
           IconButton(
             key: const Key('open-starred'),
+            style: IconButton.styleFrom(
+              minimumSize: const Size(36, 36),
+              padding: EdgeInsets.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
             icon: const Icon(
               Icons.star_outline,
               size: 22,
@@ -131,7 +142,31 @@ class _ConversationListState extends State<ConversationList> {
             ),
           ),
           IconButton(
+            key: const Key('open-pinned'),
+            style: IconButton.styleFrom(
+              minimumSize: const Size(36, 36),
+              padding: EdgeInsets.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            icon: const Icon(
+              Icons.push_pin_outlined,
+              size: 22,
+              color: AppColors.textSecondary,
+            ),
+            onPressed: () => showPinnedMessagesSheet(
+              context,
+              controller: widget.controller,
+              onSelectPeer: widget.onSelectPeer,
+              onSelectGroup: widget.onSelectGroup,
+            ),
+          ),
+          IconButton(
             // Profile editor entry point (C9): app bar settings affordance.
+            style: IconButton.styleFrom(
+              minimumSize: const Size(36, 36),
+              padding: EdgeInsets.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
             icon: const Icon(
               Icons.manage_accounts_outlined,
               size: 22,

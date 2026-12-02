@@ -10,6 +10,7 @@ import { GroupCallControls } from './GroupCallControls';
 import { GroupCallOverlay } from './GroupCallOverlay';
 import { MessageActionMenu } from './MessageActionMenu';
 import { PinBanner } from './PinBanner';
+import { PinnedMessagesDialog } from './PinnedMessagesModal';
 import { UserList } from './UserList';
 
 function render(element: ReactElement): string {
@@ -310,4 +311,90 @@ test('user list splits Active now from Idle by lastActiveAt', () => {
   // Active dot is emerald; idle dots are zinc.
   assert.ok(html.includes('bg-emerald-400'), 'active dot');
   assert.ok(html.includes('bg-zinc-400'), 'idle dot');
+});
+
+test('pinned messages modal lists each slot with excerpt and Unpin', () => {
+  const now = Date.now();
+  const fakeChat = {
+    user: { userId: 'u-alice', username: 'alice', isGuest: false },
+    pins: { 'dm:bob': 'm1', 'group:g1': 'm2' },
+    messages: [
+      {
+        id: 'm1',
+        from: 'u-bob',
+        fromUsername: 'bob',
+        to: 'u-alice',
+        toUsername: 'alice',
+        plaintext: '{"t":"hello pinned world"}',
+        body: 'hello pinned world',
+        reply: null,
+        edited: false,
+        deleted: false,
+        timestamp: now,
+        isOwn: false,
+        decryptionFailed: false,
+        media: null,
+        poll: null,
+      },
+    ],
+    groupMessages: [
+      {
+        id: 'm2',
+        groupId: 'g1',
+        from: 'u-alice',
+        fromUsername: 'alice',
+        plaintext: '{"t":"group pin"}',
+        body: 'group pin',
+        reply: null,
+        edited: false,
+        deleted: false,
+        timestamp: now,
+        isOwn: true,
+        decryptionFailed: false,
+        media: null,
+        poll: null,
+      },
+    ],
+    groups: [
+      {
+        groupId: 'g1',
+        name: 'Team',
+        createdBy: 'u-alice',
+        createdAt: now,
+        members: [{ userId: 'u-alice', username: 'alice', isAdmin: true }],
+      },
+    ],
+    displayNameOf: (username: string) => username,
+    sendPin: () => {},
+  } as unknown as ChatContextValue;
+
+  const html = render(
+    <ChatContext.Provider value={fakeChat}>
+      <PinnedMessagesDialog onClose={() => {}} onSelect={() => {}} />
+    </ChatContext.Provider>,
+  );
+  assert.ok(html.includes('Pinned messages (2)'));
+  assert.ok(html.includes('hello pinned world'), 'DM pin excerpt');
+  assert.ok(html.includes('group pin'), 'group pin excerpt');
+  assert.ok(html.includes('Team'), 'group label');
+  assert.equal(count(html, '>Unpin<'), 2, 'both slots are unpinnable by the admin');
+});
+
+test('pinned messages modal shows the empty state when nothing is pinned', () => {
+  const fakeChat = {
+    user: { userId: 'u-alice', username: 'alice', isGuest: false },
+    pins: {},
+    messages: [],
+    groupMessages: [],
+    groups: [],
+    displayNameOf: (username: string) => username,
+    sendPin: () => {},
+  } as unknown as ChatContextValue;
+
+  const html = render(
+    <ChatContext.Provider value={fakeChat}>
+      <PinnedMessagesDialog onClose={() => {}} onSelect={() => {}} />
+    </ChatContext.Provider>,
+  );
+  assert.ok(html.includes('No pinned messages yet.'));
 });

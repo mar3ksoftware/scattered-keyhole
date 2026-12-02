@@ -3,6 +3,7 @@ import { useChat } from '../context/ChatContext';
 import { CreateGroupModal } from './CreateGroupModal';
 import { GroupList } from './GroupList';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
+import { PinnedMessagesModal } from './PinnedMessagesModal';
 import { ProfileEditor } from './ProfileEditor';
 import { ProfileQuickView } from './ProfileQuickView';
 import { SettingsModal } from './SettingsModal';
@@ -43,6 +44,7 @@ export function Sidebar({
   const [showSettings, setShowSettings] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showStarred, setShowStarred] = useState(false);
+  const [showPinned, setShowPinned] = useState(false);
   const [profileViewUser, setProfileViewUser] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'users' | 'groups'>('users');
 
@@ -154,6 +156,13 @@ export function Sidebar({
       </button>
       <button
         type="button"
+        onClick={() => setShowPinned(true)}
+        className="shrink-0 border-t border-zinc-200/50 dark:border-zinc-800/50 px-4 py-2.5 text-left text-xs font-medium text-zinc-600 dark:text-zinc-400 transition-colors hover:bg-zinc-100/40 dark:bg-zinc-800/40 hover:text-zinc-800 dark:text-zinc-200"
+      >
+        Pinned messages
+      </button>
+      <button
+        type="button"
         onClick={() => {
           loadStarred();
           setShowStarred(true);
@@ -194,6 +203,14 @@ export function Sidebar({
       <SettingsModal isOpen={showSettings} onClose={() => setShowSettings(false)} />
       <KeyboardShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
       <StarredMessagesModal isOpen={showStarred} onClose={() => setShowStarred(false)} />
+      <PinnedMessagesModal
+        isOpen={showPinned}
+        onClose={() => setShowPinned(false)}
+        onSelect={(target) => {
+          if (target.kind === 'dm') onSelectUser(target.username);
+          else onSelectGroup(target.groupId);
+        }}
+      />
     </div>
   );
 }
