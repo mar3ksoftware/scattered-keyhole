@@ -51,7 +51,10 @@ export function ProfileEditor({ isOpen, onClose }: ProfileEditorProps) {
         aria-labelledby="profile-editor-title"
         className="glass w-full max-w-md rounded-2xl p-6 border border-zinc-300/50 dark:border-zinc-700/50"
       >
-        <h2 id="profile-editor-title" className="text-lg font-semibold text-zinc-900 dark:text-zinc-100 mb-4">
+        <h2
+          id="profile-editor-title"
+          className="text-lg font-semibold text-zinc-900 dark:text-zinc-100 mb-4"
+        >
           {user.username}
         </h2>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">

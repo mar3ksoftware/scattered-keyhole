@@ -42,20 +42,21 @@ export function ThreadPanel({ parent, onClose, onReply }: ThreadPanelProps) {
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
           <div className="mb-4 rounded-lg border border-zinc-200/60 dark:border-zinc-800/60 bg-zinc-50/40 dark:bg-zinc-900/40 p-3">
-            <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">Original message</p>
-            <p className="text-sm text-zinc-800 dark:text-zinc-200">{parent.body ?? parent.plaintext}</p>
+            <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
+              Original message
+            </p>
+            <p className="text-sm text-zinc-800 dark:text-zinc-200">
+              {parent.body ?? parent.plaintext}
+            </p>
           </div>
           {replies.length === 0 ? (
-            <p className="text-sm text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">No replies yet.</p>
+            <p className="text-sm text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
+              No replies yet.
+            </p>
           ) : (
             <div className="flex flex-col gap-3">
               {replies.map((m) => (
-                <MessageBubble
-                  key={m.id}
-                  message={m}
-                  showSender={true}
-                  onReply={onReply}
-                />
+                <MessageBubble key={m.id} message={m} showSender={true} onReply={onReply} />
               ))}
             </div>
           )}

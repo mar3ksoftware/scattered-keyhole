@@ -103,7 +103,11 @@ export function ChatHeader({
         <h1 className="truncate text-base font-semibold text-zinc-900 dark:text-zinc-100 sm:text-lg">
           {username ?? 'Scattered Keyhole'}
         </h1>
-        {subtitle !== undefined && <p className="truncate text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">{subtitle}</p>}
+        {subtitle !== undefined && (
+          <p className="truncate text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
+            {subtitle}
+          </p>
+        )}
       </div>
       {callControls}
       {onMembersClick !== undefined && (

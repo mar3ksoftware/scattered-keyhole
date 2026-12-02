@@ -73,7 +73,9 @@ function DeleteConfirmDialog({ onConfirm, onCancel }: DeleteConfirmDialogProps) 
         aria-label="Delete message for everyone?"
         className="glass w-full max-w-sm rounded-2xl p-6 border border-zinc-300/50 dark:border-zinc-700/50"
       >
-        <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100 mb-5">Delete message for everyone?</p>
+        <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100 mb-5">
+          Delete message for everyone?
+        </p>
         <div className="flex justify-end gap-2">
           <button
             type="button"
@@ -96,7 +98,13 @@ function DeleteConfirmDialog({ onConfirm, onCancel }: DeleteConfirmDialogProps) 
   );
 }
 
-export function MessageBubble({ message, showSender, onReply, hasThread, onViewThread }: MessageBubbleProps) {
+export function MessageBubble({
+  message,
+  showSender,
+  onReply,
+  hasThread,
+  onViewThread,
+}: MessageBubbleProps) {
   const {
     user,
     users,
@@ -291,7 +299,9 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
   if (isSystem) {
     return (
       <div ref={rootRef} id={`message-${message.id}`} className="flex justify-center py-1">
-        <span className="text-xs italic text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">{message.body || message.plaintext}</span>
+        <span className="text-xs italic text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
+          {message.body || message.plaintext}
+        </span>
       </div>
     );
   }
@@ -330,7 +340,9 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
         }`}
       >
         {isDeleted ? (
-          <p className="text-sm italic text-zinc-600 dark:text-zinc-400/80">This message was deleted</p>
+          <p className="text-sm italic text-zinc-600 dark:text-zinc-400/80">
+            This message was deleted
+          </p>
         ) : editing ? (
           <div className="min-w-56 flex flex-col gap-2">
             <textarea
@@ -439,7 +451,9 @@ export function MessageBubble({ message, showSender, onReply, hasThread, onViewT
           {formatTime(message.timestamp)}
           {message.edited ? ' (edited)' : ''}
         </span>
-        {readState === 'sent' && <span className="text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">✓</span>}
+        {readState === 'sent' && (
+          <span className="text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">✓</span>
+        )}
         {readState === 'read' && <span className="text-sky-400">✓✓</span>}
         {!isDeleted && (
           <button

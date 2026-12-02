@@ -40,15 +40,22 @@ export function StarredMessagesModal({ isOpen, onClose }: StarredMessagesModalPr
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
           {starred.length === 0 ? (
-            <p className="text-sm text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">No starred messages yet.</p>
+            <p className="text-sm text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
+              No starred messages yet.
+            </p>
           ) : (
             <div className="flex flex-col gap-3">
               {starred.map((m) => (
-                <div key={m.id} className="rounded-lg border border-zinc-200/60 dark:border-zinc-800/60 bg-zinc-50/40 dark:bg-zinc-900/40 p-3">
+                <div
+                  key={m.id}
+                  className="rounded-lg border border-zinc-200/60 dark:border-zinc-800/60 bg-zinc-50/40 dark:bg-zinc-900/40 p-3"
+                >
                   <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
                     {m.fromUsername} · {new Date(m.timestamp).toLocaleString()}
                   </p>
-                  <p className="text-sm text-zinc-800 dark:text-zinc-200">{m.body ?? m.plaintext}</p>
+                  <p className="text-sm text-zinc-800 dark:text-zinc-200">
+                    {m.body ?? m.plaintext}
+                  </p>
                 </div>
               ))}
             </div>

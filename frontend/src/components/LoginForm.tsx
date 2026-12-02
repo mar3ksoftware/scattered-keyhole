@@ -37,7 +37,10 @@ export function LoginForm() {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       <div>
-        <label htmlFor="login-username" className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5 block">
+        <label
+          htmlFor="login-username"
+          className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5 block"
+        >
           Username
         </label>
         <input
@@ -55,7 +58,10 @@ export function LoginForm() {
       </div>
 
       <div>
-        <label htmlFor="login-password" className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5 block">
+        <label
+          htmlFor="login-password"
+          className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5 block"
+        >
           Password
         </label>
         <input
@@ -71,8 +77,14 @@ export function LoginForm() {
       </div>
 
       <div>
-        <label htmlFor="login-pin" className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5 block">
-          PIN <span className="text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">(optional, 4-6 digits)</span>
+        <label
+          htmlFor="login-pin"
+          className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5 block"
+        >
+          PIN{' '}
+          <span className="text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
+            (optional, 4-6 digits)
+          </span>
         </label>
         <input
           id="login-pin"

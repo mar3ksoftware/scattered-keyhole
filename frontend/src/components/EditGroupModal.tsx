@@ -35,10 +35,16 @@ export function EditGroupModal({ group, onSave, onClose }: EditGroupModalProps) 
         aria-labelledby="edit-group-title"
         className="glass w-full max-w-md rounded-2xl p-6 border border-zinc-300/50 dark:border-zinc-700/50"
       >
-        <h2 id="edit-group-title" className="text-lg font-semibold text-zinc-900 dark:text-zinc-100 mb-4">
+        <h2
+          id="edit-group-title"
+          className="text-lg font-semibold text-zinc-900 dark:text-zinc-100 mb-4"
+        >
           Edit group
         </h2>
-        <label className="block text-sm text-zinc-600 dark:text-zinc-400 mb-1" htmlFor="edit-group-name">
+        <label
+          className="block text-sm text-zinc-600 dark:text-zinc-400 mb-1"
+          htmlFor="edit-group-name"
+        >
           Group name
         </label>
         <input
@@ -49,7 +55,10 @@ export function EditGroupModal({ group, onSave, onClose }: EditGroupModalProps) 
           maxLength={CONSTANTS.MAX_GROUP_NAME_LENGTH}
           className="w-full bg-zinc-100/50 dark:bg-zinc-800/50 border border-zinc-300/50 dark:border-zinc-700/50 rounded-lg px-4 py-2.5 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 mb-4"
         />
-        <label className="block text-sm text-zinc-600 dark:text-zinc-400 mb-1" htmlFor="edit-group-description">
+        <label
+          className="block text-sm text-zinc-600 dark:text-zinc-400 mb-1"
+          htmlFor="edit-group-description"
+        >
           Description
         </label>
         <textarea

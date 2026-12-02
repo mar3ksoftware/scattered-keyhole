@@ -18,7 +18,10 @@ export function CallDetailsModal({ isOpen, onClose }: CallDetailsModalProps) {
         aria-labelledby="call-details-title"
         className="glass w-full max-w-sm rounded-2xl p-6 border border-zinc-300/50 dark:border-zinc-700/50"
       >
-        <h2 id="call-details-title" className="text-lg font-semibold text-zinc-900 dark:text-zinc-100 mb-4">
+        <h2
+          id="call-details-title"
+          className="text-lg font-semibold text-zinc-900 dark:text-zinc-100 mb-4"
+        >
           Call details
         </h2>
         <div className="flex flex-col gap-3 text-sm text-zinc-700 dark:text-zinc-300">
