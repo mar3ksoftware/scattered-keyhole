@@ -33,6 +33,9 @@ class ConversationList extends StatefulWidget {
 class _ConversationListState extends State<ConversationList> {
   bool _showGroups = false;
 
+  /// Users seen within this window render under "ACTIVE NOW".
+  static const int _activeWindowMs = 60 * 1000;
+
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
@@ -169,6 +172,15 @@ class _ConversationListState extends State<ConversationList> {
     required List<UserInfo> users,
     required String? selectedPeer,
   }) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final active = <UserInfo>[
+      for (final user in users)
+        if (now - (user.lastActiveAt ?? user.joinedAt) < _activeWindowMs) user,
+    ];
+    final idle = <UserInfo>[
+      for (final user in users)
+        if (now - (user.lastActiveAt ?? user.joinedAt) >= _activeWindowMs) user,
+    ];
     return Column(
       children: [
         Padding(
@@ -199,8 +211,24 @@ class _ConversationListState extends State<ConversationList> {
               : ListView(
                   padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
                   children: [
-                    for (final user in users)
-                      _buildUserRow(user, selectedPeer: selectedPeer),
+                    if (active.isNotEmpty) ...[
+                      const _SectionHeader(label: 'ACTIVE NOW'),
+                      for (final user in active)
+                        _buildUserRow(
+                          user,
+                          selectedPeer: selectedPeer,
+                          isActive: true,
+                        ),
+                    ],
+                    if (idle.isNotEmpty) ...[
+                      const _SectionHeader(label: 'IDLE'),
+                      for (final user in idle)
+                        _buildUserRow(
+                          user,
+                          selectedPeer: selectedPeer,
+                          isActive: false,
+                        ),
+                    ],
                   ],
                 ),
         ),
@@ -213,6 +241,7 @@ class _ConversationListState extends State<ConversationList> {
   Widget _buildUserRow(
     UserInfo user, {
     required String? selectedPeer,
+    required bool isActive,
   }) {
     final controller = widget.controller;
     final target = ConversationTarget.dm(user.username);
@@ -226,7 +255,7 @@ class _ConversationListState extends State<ConversationList> {
         controller: controller,
         username: user.username,
       ),
-      leading: const _PresenceDot(),
+      leading: _PresenceDot(active: isActive),
       title: displayName,
       subtitle: displayName == user.username ? null : user.username,
       badge: controller.unreadBadgeFor(target),
@@ -427,19 +456,43 @@ class _CountPill extends StatelessWidget {
 }
 
 class _PresenceDot extends StatelessWidget {
-  const _PresenceDot();
+  const _PresenceDot({required this.active});
+
+  final bool active;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: 8,
       height: 8,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: AppColors.online,
-        boxShadow: [
-          BoxShadow(color: Color(0x5522C55E), blurRadius: 5),
-        ],
+        color: active ? AppColors.online : AppColors.textMuted,
+        boxShadow: active
+            ? const [BoxShadow(color: Color(0x5522C55E), blurRadius: 5)]
+            : null,
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.8,
+          color: AppColors.textMuted,
+        ),
       ),
     );
   }

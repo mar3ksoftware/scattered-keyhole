@@ -122,10 +122,27 @@ export function createServer(
   // inside the debounce window collapse; keys are pruned once the map grows.
   const lastTypingSent = new Map<string, number>();
 
+  // Presence: when each user's socket last sent any event, and when that was
+  // last broadcast. Clients age users into "Active now" / idle locally, so the
+  // server only pushes a light `presence:update` per user at most once per
+  // PRESENCE_BROADCAST_INTERVAL_MS.
+  const activityAt = new Map<string, number>();
+  const presenceBroadcastAt = new Map<string, number>();
+
+  const touchPresence = (userId: UserId): void => {
+    const now = Date.now();
+    activityAt.set(userId, now);
+    const lastBroadcast = presenceBroadcastAt.get(userId) ?? 0;
+    if (now - lastBroadcast < CONSTANTS.PRESENCE_BROADCAST_INTERVAL_MS) return;
+    presenceBroadcastAt.set(userId, now);
+    io.emit(EVENTS.SERVER.PRESENCE_UPDATE, { userId, lastActiveAt: now });
+  };
+
   // Profiles exist only at emit time — the registry and group store stay free
   // of presentation fields.
   const withProfile = (user: UserInfo): UserInfo => ({
     ...user,
+    lastActiveAt: activityAt.get(user.userId) ?? user.joinedAt,
     ...profileStore.resolve(user.username),
   });
 
@@ -291,6 +308,14 @@ export function createServer(
   }
 
   io.on('connection', (socket: TypedSocket) => {
+    // Any packet from an authenticated socket counts as activity; the emit is
+    // throttled inside touchPresence.
+    socket.use((_event, next) => {
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender !== undefined) touchPresence(sender.userId);
+      next();
+    });
+
     socket.on(EVENTS.CLIENT.USER_JOIN, (payload) => {
       const rlResult = rateLimiters.check(socket.id);
       if (!rlResult.allowed) {
@@ -2234,6 +2259,8 @@ export function createServer(
       }
 
       const payload = { userId: user.userId, username: user.username };
+      activityAt.delete(user.userId);
+      presenceBroadcastAt.delete(user.userId);
 
       // A dropped socket ends every mesh call the user was in, whether the
       // disconnect was announced or not; peers must stop waiting for media.

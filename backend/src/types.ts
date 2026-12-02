@@ -29,9 +29,16 @@ export type UserInfo = {
   readonly username: string;
   readonly socketId: SocketId;
   readonly joinedAt: number;
+  // Last time the user's socket sent any event; stamped on at emit time.
+  readonly lastActiveAt?: number;
   // Profile fields are stamped on at emit time from the in-memory store.
   readonly displayName?: string;
   readonly status?: string;
+};
+
+export type PresenceUpdatePayload = {
+  readonly userId: UserId;
+  readonly lastActiveAt: number;
 };
 
 export type Account = {
@@ -582,6 +589,7 @@ export const CONSTANTS = {
   MAX_PUBLIC_KEY_LENGTH: 4096,
   MAX_GROUP_CIPHERTEXTS: 100,
   USER_STALE_TIMEOUT_MS: 30_000,
+  PRESENCE_BROADCAST_INTERVAL_MS: 10_000,
   RATE_LIMIT_MAX: 10,
   RATE_LIMIT_WINDOW_MS: 1_000,
   MAX_USERNAME_LENGTH: 30,
@@ -703,6 +711,7 @@ export const EVENTS = {
     GROUP_KICK_TALLY: 'group:kick:tally',
     MEDIA_TOKEN: 'media:token',
     MESSAGE_PINNED: 'message:pinned',
+    PRESENCE_UPDATE: 'presence:update',
     STARRED_RESULT: 'starred:result',
     DISAPPEARING_CHANGED: 'disappearing:changed',
     NOTIF_PREFS_RESULT: 'notif:prefs:result',
@@ -766,6 +775,7 @@ export type ServerToClientEvents = {
   readonly [EVENTS.SERVER.POLL_CLOSED]: (payload: PollClosedPayload) => void;
   readonly [EVENTS.SERVER.PROFILE_UPDATED]: (payload: ProfileUpdatedPayload) => void;
   readonly [EVENTS.SERVER.MESSAGE_PINNED]: (payload: MessagePinnedPayload) => void;
+  readonly [EVENTS.SERVER.PRESENCE_UPDATE]: (payload: PresenceUpdatePayload) => void;
   readonly [EVENTS.SERVER.STARRED_RESULT]: (payload: StarredResultPayload) => void;
   readonly [EVENTS.SERVER.DISAPPEARING_CHANGED]: (payload: DisappearingChangedPayload) => void;
   readonly [EVENTS.SERVER.NOTIF_PREFS_RESULT]: (payload: NotifPrefsResultPayload) => void;

@@ -536,7 +536,11 @@ class ChatController extends ChangeNotifier {
     _purgeTimer ??= Timer.periodic(
       const Duration(milliseconds: purge.purgeIntervalMs),
       (_) {
-        if (!_disposed) purgeExpired(DateTime.now().millisecondsSinceEpoch);
+        if (_disposed) return;
+        purgeExpired(DateTime.now().millisecondsSinceEpoch);
+        // Presence ages users between "Active now" and idle locally; this
+        // tick re-renders the roster so the groups stay truthful.
+        _notify();
       },
     );
   }
@@ -2866,6 +2870,7 @@ class ChatController extends ChangeNotifier {
       _socket.onUserJoined(_handleUserJoined),
       _socket.onUserLeft(_handleUserLeft),
       _socket.onActiveUsers(_handleActiveUsers),
+      _socket.onPresenceUpdate(_handlePresenceUpdate),
       _socket.onActiveGroups(_handleActiveGroups),
       _socket.onE2eePublicKey(_handleE2eePublicKey),
       _socket.onE2eeMlkemCt(_handleE2eeMlkemCt),
@@ -3035,6 +3040,22 @@ class ChatController extends ChangeNotifier {
     for (final user in users) {
       _sendPublicKeyTo(user.username);
     }
+  }
+
+  void _handlePresenceUpdate(PresenceUpdatePayload payload) {
+    final index = _users.indexWhere((user) => user.userId == payload.userId);
+    if (index == -1) return;
+    final existing = _users[index];
+    _users[index] = UserInfo(
+      userId: existing.userId,
+      username: existing.username,
+      socketId: existing.socketId,
+      joinedAt: existing.joinedAt,
+      lastActiveAt: payload.lastActiveAt,
+      displayName: existing.displayName,
+      status: existing.status,
+    );
+    _notify();
   }
 
   void _handleActiveGroups(List<GroupInfo> groups) {

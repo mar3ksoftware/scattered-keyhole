@@ -511,6 +511,13 @@ class FakeSocketService implements SocketService {
   }
 
   @override
+  Unsubscribe onPresenceUpdate(void Function(PresenceUpdatePayload payload) handler) {
+    return _register(ChatEvents.presenceUpdate, (data) {
+      handler(data! as PresenceUpdatePayload);
+    });
+  }
+
+  @override
   Unsubscribe onDisappearingChanged(void Function(DisappearingChangedPayload payload) handler) {
     return _register(ChatEvents.disappearingChanged, (data) {
       handler(data! as DisappearingChangedPayload);
@@ -920,6 +927,26 @@ void main() {
         const UserLeftPayload(userId: 'u-bob', username: 'bob'),
       );
       expect(controller.users, <UserInfo>[aliceInfo]);
+    });
+
+    test('presence:update stamps lastActiveAt on the matching user', () {
+      signInAs('u-alice', 'alice');
+      fake.fire(ChatEvents.activeUsers, <UserInfo>[aliceInfo, bobInfo]);
+
+      fake.fire(
+        ChatEvents.presenceUpdate,
+        const PresenceUpdatePayload(userId: 'u-bob', lastActiveAt: 999),
+      );
+      expect(controller.users[1].lastActiveAt, 999);
+      // Untouched users keep their original value.
+      expect(controller.users[0].lastActiveAt, isNull);
+
+      // Unknown users are ignored, not added.
+      fake.fire(
+        ChatEvents.presenceUpdate,
+        const PresenceUpdatePayload(userId: 'u-carol', lastActiveAt: 1000),
+      );
+      expect(controller.users, hasLength(2));
     });
 
     test('our own user:joined does not trigger a key exchange', () async {

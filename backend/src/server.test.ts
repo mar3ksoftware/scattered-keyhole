@@ -27,6 +27,7 @@ import type {
   LoginResult,
   MediaTokenPayload,
   MessageRejectedPayload,
+  PresenceUpdatePayload,
   PrivateMessage,
   RegisterResult,
   ServerToClientEvents,
@@ -1219,5 +1220,27 @@ describe('Socket.io Server', () => {
     const secondToken = (await secondTokenPromise).token;
     expect(secondToken).toMatch(/^[0-9a-f]{64}$/);
     expect(secondToken).not.toBe(firstToken);
+  });
+
+  test('35: activity from a joined socket broadcasts presence:update', async () => {
+    const alice = createClient(port);
+    clients.push(alice);
+    await connect(alice);
+    const { users } = await join(alice, 'presencealice');
+    expect(users.find((u) => u.username === 'presencealice')?.lastActiveAt).toBeGreaterThan(0);
+
+    const bob = createClient(port);
+    clients.push(bob);
+    await connect(bob);
+    await join(bob, 'presencebob');
+
+    const presencePromise = waitEvent<PresenceUpdatePayload>(
+      bob,
+      EVENTS.SERVER.PRESENCE_UPDATE,
+    );
+    alice.emit(EVENTS.CLIENT.TYPING_SEND, { to: 'presencebob', active: true });
+    const presence = await presencePromise;
+    expect(presence.userId).toBe(UserId('presencealice'));
+    expect(presence.lastActiveAt).toBeGreaterThan(0);
   });
 });

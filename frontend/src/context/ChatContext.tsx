@@ -135,6 +135,7 @@ type ChatAction =
   | { type: 'LOGOUT' }
   | { type: 'SET_USERS'; payload: readonly UserInfo[] }
   | { type: 'ADD_USER'; payload: UserInfo }
+  | { type: 'UPDATE_PRESENCE'; payload: { readonly userId: string; readonly lastActiveAt: number } }
   | { type: 'REMOVE_USER'; payload: string }
   | { type: 'ADD_MESSAGE'; payload: DecryptedMessage }
   | { type: 'SET_GROUPS'; payload: readonly GroupInfo[] }
@@ -269,6 +270,16 @@ function reducer(state: ChatState, action: ChatAction): ChatState {
     }
     case 'REMOVE_USER':
       return { ...state, users: state.users.filter((u) => u.userId !== action.payload) };
+    case 'UPDATE_PRESENCE': {
+      const existing = state.users.find((u) => u.userId === action.payload.userId);
+      if (existing === undefined) return state;
+      const users = state.users.map((u) =>
+        u.userId === action.payload.userId
+          ? { ...u, lastActiveAt: action.payload.lastActiveAt }
+          : u,
+      );
+      return { ...state, users };
+    }
     case 'ADD_MESSAGE':
       return { ...state, messages: [...state.messages, action.payload] };
     case 'SET_GROUPS':
@@ -2063,6 +2074,10 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
         },
         () => {},
       );
+    });
+
+    socket.on(EVENTS.SERVER.PRESENCE_UPDATE, (payload) => {
+      dispatch({ type: 'UPDATE_PRESENCE', payload });
     });
 
     socket.on(EVENTS.SERVER.ACTIVE_GROUPS, (groups) => {
