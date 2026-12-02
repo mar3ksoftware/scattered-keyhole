@@ -1,13 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scattered_keyhole/src/crypto/e2ee_session.dart';
 import 'package:scattered_keyhole/src/models/models.dart';
+import 'package:scattered_keyhole/src/net/chat_events.dart';
 import 'package:scattered_keyhole/src/state/chat_controller.dart';
 import 'package:scattered_keyhole/src/ui/widgets/conversation_settings_menu.dart';
 import 'package:scattered_keyhole/src/ui/widgets/edit_group_modal.dart';
 import 'package:scattered_keyhole/src/ui/widgets/message_bubble.dart';
 import 'package:scattered_keyhole/src/ui/widgets/pin_banner.dart';
+import 'package:scattered_keyhole/src/ui/widgets/pinned_messages_sheet.dart';
+import 'package:scattered_keyhole/src/utils/envelope.dart';
 
 import 'ui_test_support.dart';
+
+Future<void> waitFor(
+  bool Function() condition, {
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!condition()) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('Timed out waiting for condition');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
 
 void main() {
   late FakeSocketService fake;
@@ -213,6 +230,91 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Unpin message'), findsOneWidget);
       expect(find.text('Pin message'), findsNothing);
+    });
+  });
+
+  group('PinnedMessagesSheet', () {
+    /// Establishes the alice session and delivers one decrypted DM.
+    Future<String> receiveAliceMessage(String body, {String id = 'pin-1'}) async {
+      final aliceSession = E2eeSession();
+      final peerPublicKey = await aliceSession.getPublicKey();
+      fake.fire(
+        ChatEvents.e2eePublicKey,
+        E2eePublicKeyRelay(
+          from: 'u-alice',
+          fromUsername: 'alice',
+          publicKey: peerPublicKey,
+        ),
+      );
+      await waitFor(() => controller.e2ee.hasSharedKey('alice'));
+      final myPublicKey = await controller.e2ee.getPublicKey();
+      await aliceSession.deriveSharedSecret('me', myPublicKey);
+      final payload = await aliceSession.encrypt('me', wrapTextEnvelope(body));
+      fake.fire(
+        ChatEvents.privateMessage,
+        PrivateMessage(
+          id: id,
+          from: 'u-alice',
+          fromUsername: 'alice',
+          to: 'u-me',
+          toUsername: 'me',
+          ciphertext: payload.ciphertext,
+          iv: payload.iv,
+          timestamp: 700,
+        ),
+      );
+      await waitFor(
+        () => controller.messagesForPeer('alice').any((m) => m.id == id && m.body == body),
+      );
+      return id;
+    }
+
+    testWidgets('lists the pinned DM with excerpt and opens the conversation', (tester) async {
+      // Real crypto + polling timers need a real async zone inside the
+      // fake-async widget test.
+      await tester.runAsync(() async {
+        signIn(fake);
+        setUsers(fake, const <UserInfo>[meInfo, aliceInfo]);
+        final id = await receiveAliceMessage('pinned hello world');
+        controller.sendPin('dm:alice', id, true);
+      });
+
+      var openedPeer = '';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PinnedMessagesSheet(
+              controller: controller,
+              onSelectPeer: (peer) => openedPeer = peer,
+              onSelectGroup: (_) {},
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Pinned messages (1)'), findsOneWidget);
+      expect(find.text('pinned hello world'), findsOneWidget);
+      expect(find.text('Unpin'), findsOneWidget);
+
+      await tester.tap(find.text('pinned hello world'));
+      await tester.pump();
+      expect(openedPeer, 'alice');
+    });
+
+    testWidgets('empty state when nothing is pinned', (tester) async {
+      signIn(fake);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PinnedMessagesSheet(
+              controller: controller,
+              onSelectPeer: (_) {},
+              onSelectGroup: (_) {},
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Pinned messages (0)'), findsOneWidget);
+      expect(find.textContaining('No pinned messages yet'), findsOneWidget);
     });
   });
 }
