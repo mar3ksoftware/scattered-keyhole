@@ -127,7 +127,11 @@ test('purge is a no-op (same references) when nothing expired', () => {
 test('interval wiring calls the sweep with the current clock and stops', async () => {
   const seen: number[] = [];
   const stop = startPurgeInterval((nowMs) => seen.push(nowMs), 5);
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  // Poll instead of a fixed sleep: under load a 40ms window can miss a tick.
+  const deadline = Date.now() + 2_000;
+  while (seen.length < 2 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
   stop();
   assert.ok(seen.length >= 2, `expected repeated sweeps, got ${seen.length}`);
   for (const at of seen) assert.ok(Math.abs(at - Date.now()) < 5_000);
