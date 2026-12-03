@@ -20,6 +20,13 @@ on:
 permissions:
   contents: write
 
+# One build per event+ref at a time: a newer push to main cancels an
+# in-flight push build (stale artifacts are worthless), while release and
+# dispatch builds are never cancelled mid-flight.
+concurrency:
+  group: release-assets-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 jobs:
   build-unix:
     runs-on: ubuntu-latest
@@ -111,3 +118,19 @@ jobs:
             mobile/Scattered-Keyhole-${{ github.event.release.tag_name || inputs.tag }}-android.apk
             mobile/Scattered-Keyhole-${{ github.event.release.tag_name || inputs.tag }}-linux-x64.tar.xz
             mobile/Scattered-Keyhole-${{ github.event.release.tag_name || inputs.tag }}-x86_64.AppImage
+
+      - name: Publish rolling release
+        # Pushes to main always ship: replace the rolling "latest" release so
+        # downloads never point at stale artifacts.
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create latest \
+            --target "$GITHUB_SHA" \
+            --title "Latest build" \
+            --notes "Automatically built from main." \
+            mobile/Scattered-Keyhole-latest-android.apk \
+            mobile/Scattered-Keyhole-latest-linux-x64.tar.xz \
+            mobile/Scattered-Keyhole-latest-x86_64.AppImage
