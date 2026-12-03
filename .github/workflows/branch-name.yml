@@ -11,7 +11,8 @@ jobs:
       - name: Check branch name
         run: |
           branch="${GITHUB_HEAD_REF}"
-          pattern="^(feature|bugfix|hotfix|refactor|docs|test|chore|release)/[a-z0-9-]+$"
+          # `develop` is the standing integration branch for the PR-into-main flow.
+          pattern="^(feature|bugfix|hotfix|refactor|docs|test|chore|release)/[a-z0-9-]+$|^develop$"
           if ! echo "$branch" | grep -Eq "$pattern"; then
             echo "Branch name '$branch' does not match convention"
             echo "Expected: <type>/<description> (types: feature, bugfix, hotfix, refactor, docs, test, chore, release)"
