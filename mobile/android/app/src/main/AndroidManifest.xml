@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Required to reach the server; release builds get it only from here. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Voice lane (spec H): capture voice notes and keep audio focus. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
