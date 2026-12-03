@@ -223,3 +223,16 @@ String formatKeyCode(String code) {
   if (code.startsWith('F') && RegExp(r'^F\d{1,2}$').hasMatch(code)) return code;
   return code;
 }
+
+/// Exponential moving average for the mic level meter.
+///
+/// The raw amplitude sample jumps around between polls; a symmetric average
+/// makes the bar feel laggy on peaks, so attack (rising) is weighted heavier
+/// than decay (falling): the bar jumps to speech quickly and settles down
+/// smoothly instead of flickering. Pure so tests can pin the curve.
+double smoothMicLevel(double previous, double sample) {
+  const attack = 0.55;
+  const decay = 0.18;
+  final alpha = sample > previous ? attack : decay;
+  return (previous + alpha * (sample - previous)).clamp(0.0, 1.0);
+}

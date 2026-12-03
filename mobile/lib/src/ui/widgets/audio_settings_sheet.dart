@@ -57,7 +57,10 @@ class _AudioSettingsSheetState extends State<AudioSettingsSheet> {
       while (_pollingLevel && mounted) {
         try {
           final amp = await _recorder.getAmplitude();
-          if (mounted) setState(() => _micLevel = (amp.current / -10).clamp(0.0, 1.0));
+          final sample = (amp.current / -10).clamp(0.0, 1.0);
+          if (mounted) {
+            setState(() => _micLevel = smoothMicLevel(_micLevel, sample));
+          }
         } catch (_) {}
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
