@@ -77,6 +77,25 @@ void main() {
     expect(dup.ptmKey, '');
   });
 
+  test('smoothMicLevel attacks fast and decays slowly', () {
+    // Rising sample: jumps more than half the gap in one poll.
+    final up = smoothMicLevel(0.0, 1.0);
+    expect(up, allOf(greaterThan(0.5), lessThan(1.0)));
+    // Converges toward the sample without overshooting.
+    var level = 0.0;
+    for (var i = 0; i < 30; i++) {
+      level = smoothMicLevel(level, 1.0);
+    }
+    expect(level, moreOrLessEquals(1.0, epsilon: 1e-6));
+    // Falling sample: decays slower than it attacked.
+    final down = smoothMicLevel(1.0, 0.0);
+    expect(down, greaterThan(0.7), reason: 'decay must be gentler than attack');
+    expect(down, lessThan(1.0));
+    // Always stays in range.
+    expect(smoothMicLevel(0.9, 1.0), lessThanOrEqualTo(1.0));
+    expect(smoothMicLevel(0.1, 0.0), greaterThanOrEqualTo(0.0));
+  });
+
   test('formatKeyCode renders common keys', () {
     expect(formatKeyCode(''), 'Unbound');
     expect(formatKeyCode('Space'), 'Space');
