@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -6,6 +7,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as webrtc;
 import 'package:record/record.dart';
 
+import '../../state/audio_devices.dart';
 import '../../state/audio_settings.dart';
 import '../../state/chat_controller.dart';
 import '../theme/app_theme.dart';
@@ -94,7 +96,11 @@ class _AudioSettingsSheetState extends State<AudioSettingsSheet> {
     setState(() => _testingMic = true);
     try {
       final path = '/tmp/mic_test.m4a';
-      await _recorder.start(const RecordConfig(), path: path);
+      final device = await resolveRecordInputDevice(
+        _recorder,
+        widget.controller.audioSettings.inputDeviceId,
+      );
+      await _recorder.start(RecordConfig(device: device), path: path);
       await Future<void>.delayed(const Duration(seconds: 2));
       await _recorder.stop();
       await _player.play(DeviceFileSource(path));
@@ -223,10 +229,26 @@ class _AudioSettingsSheetState extends State<AudioSettingsSheet> {
               label: 'Speaker',
               value: settings.outputDeviceId,
               devices: _outputs,
-              onChanged: null, // not supported on mobile
+              onChanged: supportsWebRtcDeviceRouting
+                  ? (id) {
+                      unawaited(selectCallOutputDevice(id));
+                      widget.controller.updateAudioSettings(
+                        settings.copyWith(
+                          outputDeviceId: id,
+                          clearOutput: id == null,
+                        ),
+                      );
+                      setState(() {});
+                    }
+                  : null,
             ),
-            const SizedBox(height: 4),
-            const Text('Output device selection is not supported on this platform', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+            if (!supportsWebRtcDeviceRouting) ...[
+              const SizedBox(height: 4),
+              const Text(
+                'Output device selection is not supported on this platform',
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+              ),
+            ],
             const SizedBox(height: 12),
             const Text('Test audio', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
             const SizedBox(height: 6),
@@ -246,17 +268,6 @@ class _AudioSettingsSheetState extends State<AudioSettingsSheet> {
                   child: Text(_testingSpeaker ? 'Playing...' : 'Test speaker'),
                 ),
               ],
-            ),
-            const SizedBox(height: 12),
-            const Text('Test audio', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
-            const SizedBox(height: 6),
-            const Text('Microphone level', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-            const SizedBox(height: 4),
-            LinearProgressIndicator(value: _micLevel),
-            const SizedBox(height: 8),
-            ElevatedButton(
-              onPressed: _testingMic ? null : _testMicrophone,
-              child: Text(_testingMic ? 'Recording...' : 'Test microphone (2s)'),
             ),
           ],
         ),

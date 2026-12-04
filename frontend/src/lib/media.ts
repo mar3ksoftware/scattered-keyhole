@@ -12,6 +12,7 @@ export const MEDIA_MIME_ALLOWLIST: readonly string[] = [
   'image/jpeg',
   'image/png',
   'image/webp',
+  'image/gif',
   'video/mp4',
   'video/webm',
   'video/quicktime',
@@ -25,6 +26,7 @@ const EXTENSION_MIME: Readonly<Record<string, string>> = {
   jpeg: 'image/jpeg',
   png: 'image/png',
   webp: 'image/webp',
+  gif: 'image/gif',
   mp4: 'video/mp4',
   webm: 'video/webm',
   mov: 'video/quicktime',
@@ -159,6 +161,8 @@ export function stripImageMetadata(
     if (mime === 'image/jpeg') return stripJpeg(bytes);
     if (mime === 'image/png') return stripPng(bytes);
     if (mime === 'image/webp') return stripWebp(bytes);
+    // GIFs carry no EXIF/metadata chunks worth stripping; pass through.
+    if (mime === 'image/gif') return bytes;
     throw new Error('unsupported image type');
   } catch {
     throw new MediaError('Could not process that file.');

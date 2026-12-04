@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scattered_keyhole/src/crypto/e2ee_session.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:scattered_keyhole/src/models/models.dart';
 import 'package:scattered_keyhole/src/net/chat_events.dart';
 import 'package:scattered_keyhole/src/state/chat_controller.dart';
@@ -31,6 +32,9 @@ void main() {
   late ChatController controller;
 
   setUp(() {
+    // The auth-success hook persists quick-login state; without a mock the
+    // real prefs channel stalls the runAsync test below.
+    SharedPreferences.setMockInitialValues(<String, Object>{});
     fake = FakeSocketService();
     controller = makeController(fake);
   });

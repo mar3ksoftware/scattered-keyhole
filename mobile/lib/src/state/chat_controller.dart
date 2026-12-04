@@ -29,6 +29,8 @@ import '../crypto/media_crypto.dart';
 import '../models/models.dart';
 import '../net/media_client.dart';
 import './audio_settings.dart';
+import './audio_devices.dart';
+import './quick_login.dart';
 import '../net/socket_service.dart';
 import '../utils/conversation_keys.dart';
 import '../utils/envelope.dart';
@@ -210,10 +212,14 @@ class ChatController extends ChangeNotifier {
   final Set<String> _starredIds = <String>{};
 
   bool _callMuted = false;
+  bool _callVideoOff = false;
   bool _pttHeld = false;
   bool _speakerOn = false;
 
   bool get callMuted => _callMuted;
+
+  /// True while the local camera is toggled off on the active call.
+  bool get callVideoOff => _callVideoOff;
   bool get speakerOn => _speakerOn;
 
   /// Default typing hide window, in milliseconds (spec C1: 6 s).
@@ -938,6 +944,7 @@ class ChatController extends ChangeNotifier {
     'image/jpeg',
     'image/png',
     'image/webp',
+    'image/gif',
     'video/mp4',
     'video/webm',
     'video/quicktime',
@@ -1451,6 +1458,14 @@ class ChatController extends ChangeNotifier {
     _notify();
   }
 
+  /// Toggles the local camera on the active call — 1:1 (the call's own
+  /// capture stream) or group (the shared mesh capture / the SFU room).
+  void toggleCallVideo() {
+    _callVideoOff = !_callVideoOff;
+    _applyVideoEnabled();
+    _notify();
+  }
+
   Future<void> toggleSpeaker() async {
     _speakerOn = !_speakerOn;
     try {
@@ -1472,18 +1487,34 @@ class ChatController extends ChangeNotifier {
     _call?.setMicEnabled(enabled);
   }
 
+  /// Pushes the camera toggle onto whichever media path is live. Mesh group
+  /// calls share one capture stream, so flipping it there reaches every peer
+  /// connection at once.
+  void _applyVideoEnabled() {
+    final enabled = !_callVideoOff;
+    _call?.setVideoEnabled(enabled);
+    _groupCallCapture?.setVideoEnabled(enabled);
+    final sfu = _sfu;
+    if (sfu != null) unawaited(sfu.setVideoEnabled(enabled));
+  }
+
   Future<void> updateAudioSettings(AudioSettings next) async {
     final sanitized = sanitizeAudioSettings(next);
     _audioSettings = sanitized;
     await AudioSettingsStore.save(sanitized);
     _notify();
 
+    // Desktop routes per-device globally; apply immediately so a live call
+    // follows the change (no-op on web/mobile).
+    unawaited(selectCallInputDevice(sanitized.inputDeviceId));
+    unawaited(selectCallOutputDevice(sanitized.outputDeviceId));
+
     final transport = _call;
     if (transport == null) return;
     final track = transport.localStream?.getAudioTracks().firstOrNull;
     if (track != null) {
       try {
-        await track.applyConstraints(buildAudioConstraints(sanitized));
+        await track.applyConstraints(constraintsFor(sanitized));
       } catch (_) {
         // Constraints can be rejected by the platform; keep the call alive.
       }
@@ -1493,6 +1524,14 @@ class ChatController extends ChangeNotifier {
     } catch (_) {
       // Best-effort; the next call picks up the new value.
     }
+  }
+
+  /// Applies saved device routing (desktop) and returns the audio
+  /// constraints for the capture that follows.
+  Future<Map<String, dynamic>> _prepareAudioCapture() async {
+    await selectCallInputDevice(_audioSettings.inputDeviceId);
+    await selectCallOutputDevice(_audioSettings.outputDeviceId);
+    return constraintsFor(_audioSettings);
   }
 
   /// Dials [peer]: captures local media, builds the offer and sends it.
@@ -1514,6 +1553,7 @@ class ChatController extends ChangeNotifier {
     _pendingOfferSdp = null;
     _pendingIce.clear();
     _callMuted = false;
+    _callVideoOff = false;
     _pttHeld = false;
     _speakerOn = false;
     _notify();
@@ -1522,7 +1562,7 @@ class ChatController extends ChangeNotifier {
       await transport.getUserMedia(
         audio: true,
         video: true,
-        audioConstraints: buildAudioConstraints(_audioSettings),
+        audioConstraints: await _prepareAudioCapture(),
       );
       await transport.createPeerConnection(
         onIceCandidate: (candidateJson) {
@@ -1569,7 +1609,7 @@ class ChatController extends ChangeNotifier {
       await transport.getUserMedia(
         audio: true,
         video: true,
-        audioConstraints: buildAudioConstraints(_audioSettings),
+        audioConstraints: await _prepareAudioCapture(),
       );
       await transport.createPeerConnection(
         onIceCandidate: (candidateJson) {
@@ -1699,6 +1739,7 @@ class ChatController extends ChangeNotifier {
     _pendingOfferSdp = null;
     _pendingIce.clear();
     _callMuted = false;
+    _callVideoOff = false;
     _pttHeld = false;
     _speakerOn = false;
     _notify();
@@ -1773,6 +1814,7 @@ class ChatController extends ChangeNotifier {
     _groupCallState = GroupCallState.joining;
     _groupCallId = groupId;
     _groupCallTopology = topology;
+    _callVideoOff = false;
     _groupCallParticipants.clear();
     _groupCallUsernames.clear();
     _groupCallTransports.clear();
@@ -2081,7 +2123,11 @@ class ChatController extends ChangeNotifier {
     final capture = _callTransportFactory();
     _groupCallCapture = capture;
     try {
-      await capture.getUserMedia(audio: true, video: true);
+      await capture.getUserMedia(
+        audio: true,
+        video: true,
+        audioConstraints: await _prepareAudioCapture(),
+      );
     } catch (_) {
       if (identical(_groupCallCapture, capture)) _groupCallCapture = null;
       try {
@@ -2128,6 +2174,7 @@ class ChatController extends ChangeNotifier {
     _groupCallState = GroupCallState.idle;
     _groupCallId = null;
     _groupCallTopology = CallTopology.mesh;
+    _callVideoOff = false;
     _notify();
 
     for (final transport in transports) {
@@ -2963,6 +3010,7 @@ class ChatController extends ChangeNotifier {
   void _handleAuthSuccess(AuthResult result) {
     if (result is! AuthSuccess) return;
     _pendingGuest = null;
+    unawaited(QuickLoginStore.onAuthSuccess(result.username));
     _me = ActiveUser(
       userId: result.userId,
       username: result.username,
@@ -2975,6 +3023,7 @@ class ChatController extends ChangeNotifier {
 
   void _handleAuthFailure(AuthResult result) {
     if (result is! AuthFailure) return;
+    QuickLoginStore.onAuthFailure();
     _isLoading = false;
     _showError(friendlyReason(result.reason.isEmpty ? 'internal_error' : result.reason));
   }

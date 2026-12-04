@@ -55,6 +55,11 @@ abstract interface class CallTransport {
   /// Enables or disables the local microphone track (mute toggle / PTT).
   void setMicEnabled(bool enabled);
 
+  /// Enables or disables the local camera track (camera toggle). The track
+  /// keeps streaming black frames while disabled so the peer connection
+  /// stays intact.
+  void setVideoEnabled(bool enabled);
+
   /// Creates a local offer and returns its SDP.
   Future<String> createOffer();
 
@@ -158,6 +163,15 @@ class WebRtcCallTransport implements CallTransport {
     final stream = _localStream;
     if (stream == null) return;
     for (final track in stream.getAudioTracks()) {
+      track.enabled = enabled;
+    }
+  }
+
+  @override
+  void setVideoEnabled(bool enabled) {
+    final stream = _localStream;
+    if (stream == null) return;
+    for (final track in stream.getVideoTracks()) {
       track.enabled = enabled;
     }
   }

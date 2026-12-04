@@ -73,6 +73,14 @@ class FakeCallTransport implements CallTransport {
     log.add('setMicEnabled:$enabled');
   }
 
+  bool videoEnabled = true;
+
+  @override
+  void setVideoEnabled(bool enabled) {
+    videoEnabled = enabled;
+    log.add('setVideoEnabled:$enabled');
+  }
+
   @override
   Future<String> createOffer() async {
     log.add('createOffer');

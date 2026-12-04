@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
+import 'audio_devices.dart';
+
 /// Lifecycle of the composer's voice recorder (spec H):
 /// idle → recording → sending → sent, with cancelled / permissionDenied
 /// as the refusal branches.
@@ -37,7 +39,15 @@ abstract interface class VoiceRecorderEngine {
 
 /// Real engine backed by `record` (spec H frozen config): AAC-LC, mono,
 /// 64 kbps, 44.1 kHz into a temp `*.m4a` file.
+///
+/// [inputDeviceIdProvider] surfaces the microphone selected in audio
+/// settings; the id is resolved against `record`'s own device list because
+/// the two libraries do not share an id space.
 class RecordVoiceEngine implements VoiceRecorderEngine {
+  RecordVoiceEngine({this.inputDeviceIdProvider});
+
+  final String? Function()? inputDeviceIdProvider;
+
   final AudioRecorder _recorder = AudioRecorder();
 
   @override
@@ -55,13 +65,18 @@ class RecordVoiceEngine implements VoiceRecorderEngine {
   }
 
   @override
-  Future<void> start(String path) {
+  Future<void> start(String path) async {
+    final device = await resolveRecordInputDevice(
+      _recorder,
+      inputDeviceIdProvider?.call(),
+    );
     return _recorder.start(
-      const RecordConfig(
+      RecordConfig(
         encoder: AudioEncoder.aacLc,
         bitRate: 64000,
         sampleRate: 44100,
         numChannels: 1,
+        device: device,
       ),
       path: path,
     );

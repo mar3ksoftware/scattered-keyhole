@@ -38,6 +38,10 @@ abstract interface class SfuTransport {
   /// Our own camera track for the corner preview, when publishing succeeded.
   lk.VideoTrack? get localVideoTrack;
 
+  /// Publishes (true) or unpublishes (false) our camera so peers stop
+  /// receiving video while the camera is off.
+  Future<void> setVideoEnabled(bool enabled);
+
   /// Leaves the room and releases every SDK resource.
   Future<void> dispose();
 }
@@ -103,6 +107,17 @@ class LiveKitSfuTransport implements SfuTransport {
     final local = _room?.localParticipant;
     if (local == null) return null;
     return _firstVideoTrack(local);
+  }
+
+  @override
+  Future<void> setVideoEnabled(bool enabled) async {
+    final local = _room?.localParticipant;
+    if (local == null) return;
+    try {
+      await local.setCameraEnabled(enabled);
+    } catch (_) {
+      // Best-effort; a rejected toggle leaves the last published state.
+    }
   }
 
   static lk.VideoTrack? _firstVideoTrack(lk.Participant<dynamic> participant) {

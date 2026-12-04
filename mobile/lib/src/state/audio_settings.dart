@@ -164,9 +164,15 @@ AudioSettings sanitizeAudioSettings(AudioSettings input) {
 }
 
 // getUserMedia audio constraints: exact device when set, plus the 3 DSP
-// switches.
-Map<String, dynamic> buildAudioConstraints(AudioSettings settings) => <String, dynamic>{
-      if (settings.inputDeviceId != null)
+// switches. `includeDeviceId` is turned off on desktop native, where
+// flutter_webrtc maps `deviceId` to the playout device and routes the mic
+// through Helper.selectAudioInput instead (see audio_devices.dart).
+Map<String, dynamic> buildAudioConstraints(
+  AudioSettings settings, {
+  bool includeDeviceId = true,
+}) =>
+    <String, dynamic>{
+      if (includeDeviceId && settings.inputDeviceId != null)
         'deviceId': <String, dynamic>{'exact': settings.inputDeviceId},
       'echoCancellation': settings.echoCancellation,
       'noiseSuppression': settings.noiseSuppression,

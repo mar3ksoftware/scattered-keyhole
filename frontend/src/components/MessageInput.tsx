@@ -588,7 +588,7 @@ export function MessageInput({
           <input
             ref={fileRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+            accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
             className="hidden"
             onChange={handleFileChange}
             disabled={disabled || isSending}

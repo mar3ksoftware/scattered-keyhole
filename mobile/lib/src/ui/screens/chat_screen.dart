@@ -78,7 +78,12 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
-    _voice = VoiceRecorderController(onSend: _sendVoiceFile);
+    _voice = VoiceRecorderController(
+      onSend: _sendVoiceFile,
+      engineFactory: () => RecordVoiceEngine(
+        inputDeviceIdProvider: () => _controller.audioSettings.inputDeviceId,
+      ),
+    );
     _maybeLoadHistory();
   }
 
@@ -276,6 +281,7 @@ class _ChatScreenState extends State<ChatScreen> {
         'jpeg',
         'png',
         'webp',
+        'gif',
         'mp4',
         'webm',
         'mov',
@@ -647,6 +653,8 @@ class _ChatScreenState extends State<ChatScreen> {
                             onEnd: _controller.endCall,
                             muted: _controller.callMuted,
                             onToggleMute: _controller.toggleCallMute,
+                            cameraOff: _controller.callVideoOff,
+                            onToggleCamera: _controller.toggleCallVideo,
                             onPttDown: () => _controller.setPttHeld(true),
                             onPttUp: () => _controller.setPttHeld(false),
                             speakerOn: _controller.speakerOn,
@@ -678,6 +686,8 @@ class _ChatScreenState extends State<ChatScreen> {
                             transportFor: _controller.groupCallTransportFor,
                             localStream: _controller.groupCallLocalStream,
                             sfu: _controller.groupCallSfu,
+                            cameraOff: _controller.callVideoOff,
+                            onToggleCamera: _controller.toggleCallVideo,
                             onLeave: _controller.leaveGroupCall,
                           ),
                         ),
