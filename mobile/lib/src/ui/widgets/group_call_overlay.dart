@@ -26,6 +26,8 @@ class GroupCallOverlay extends StatelessWidget {
     required this.sfu,
     required this.onLeave,
     this.onInvite,
+    this.cameraOff = false,
+    this.onToggleCamera,
   });
 
   final GroupCallState state;
@@ -43,6 +45,10 @@ class GroupCallOverlay extends StatelessWidget {
 
   final VoidCallback onLeave;
   final VoidCallback? onInvite;
+
+  /// Local camera state for the preview placeholder and the toggle button.
+  final bool cameraOff;
+  final VoidCallback? onToggleCamera;
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +83,11 @@ class GroupCallOverlay extends StatelessWidget {
                       ),
                     ),
                   ),
-                  _LocalPreview(stream: localStream, sfu: sfu),
+                  _LocalPreview(
+                    stream: localStream,
+                    sfu: sfu,
+                    cameraOff: cameraOff,
+                  ),
                 ],
               ),
             ),
@@ -129,37 +139,56 @@ class GroupCallOverlay extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (onInvite != null)
+                  if (onToggleCamera != null)
                     Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: ElevatedButton.icon(
-                        key: const Key('invite-group-call'),
-                        onPressed: onInvite,
-                        icon: const Icon(Icons.person_add, size: 20),
-                        label: const Text('Invite'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.surfaceAlt,
-                          foregroundColor: AppColors.textPrimary,
-                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: TextButton(
+                        key: const Key('group-camera-toggle'),
+                        onPressed: onToggleCamera,
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.textSecondary,
+                        ),
+                        child: Text(
+                          cameraOff ? 'Camera on' : 'Camera off',
                         ),
                       ),
                     ),
-                  ElevatedButton.icon(
-                    key: const Key('leave-group-call-overlay'),
-                    onPressed: onLeave,
-                    icon: const Icon(Icons.call_end, size: 20),
-                    label: const Text('Leave call'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.danger,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 14,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (onInvite != null)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: ElevatedButton.icon(
+                            key: const Key('invite-group-call'),
+                            onPressed: onInvite,
+                            icon: const Icon(Icons.person_add, size: 20),
+                            label: const Text('Invite'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.surfaceAlt,
+                              foregroundColor: AppColors.textPrimary,
+                              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                            ),
+                          ),
+                        ),
+                      ElevatedButton.icon(
+                        key: const Key('leave-group-call-overlay'),
+                        onPressed: onLeave,
+                        icon: const Icon(Icons.call_end, size: 20),
+                        label: const Text('Leave call'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.danger,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 14,
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ),
@@ -252,10 +281,15 @@ class _GroupTile extends StatelessWidget {
 
 /// Corner preview of our own camera for the active call.
 class _LocalPreview extends StatelessWidget {
-  const _LocalPreview({required this.stream, required this.sfu});
+  const _LocalPreview({
+    required this.stream,
+    required this.sfu,
+    this.cameraOff = false,
+  });
 
   final MediaStream? stream;
   final SfuTransport? sfu;
+  final bool cameraOff;
 
   @override
   Widget build(BuildContext context) {
@@ -267,7 +301,15 @@ class _LocalPreview extends StatelessWidget {
         height: 96,
         child: ColoredBox(
           color: AppColors.surfaceAlt,
-          child: track != null
+          child: cameraOff
+              ? const Center(
+                  child: Icon(
+                    Icons.videocam_off_outlined,
+                    size: 18,
+                    color: AppColors.textMuted,
+                  ),
+                )
+              : track != null
               ? lk.VideoTrackRenderer(
                   track,
                   fit: lk.VideoViewFit.cover,

@@ -31,6 +31,14 @@ class FakeSfuTransport implements SfuTransport {
   @override
   lk.VideoTrack? get localVideoTrack => null;
 
+  bool videoEnabled = true;
+
+  @override
+  Future<void> setVideoEnabled(bool enabled) async {
+    videoEnabled = enabled;
+    log.add('setVideoEnabled:$enabled');
+  }
+
   @override
   Future<void> dispose() async {
     log.add('dispose');

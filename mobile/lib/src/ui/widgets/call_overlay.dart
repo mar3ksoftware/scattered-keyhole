@@ -80,6 +80,8 @@ class CallOverlay extends StatelessWidget {
     required this.onEnd,
     this.muted = false,
     this.onToggleMute,
+    this.cameraOff = false,
+    this.onToggleCamera,
     this.onPttDown,
     this.onPttUp,
     this.speakerOn = false,
@@ -96,6 +98,10 @@ class CallOverlay extends StatelessWidget {
   final VoidCallback onEnd;
   final bool muted;
   final VoidCallback? onToggleMute;
+
+  /// Local camera state for the preview placeholder and the toggle label.
+  final bool cameraOff;
+  final VoidCallback? onToggleCamera;
   final VoidCallback? onPttDown;
   final VoidCallback? onPttUp;
   final bool speakerOn;
@@ -130,7 +136,10 @@ class CallOverlay extends StatelessWidget {
           Positioned(
             top: 16,
             right: 16,
-            child: _LocalPreview(stream: transport?.localStream),
+            child: _LocalPreview(
+              stream: transport?.localStream,
+              cameraOff: cameraOff,
+            ),
           ),
           if (onMinimize != null)
             Positioned(
@@ -184,7 +193,7 @@ class CallOverlay extends StatelessWidget {
           if (onToggleSpeaker != null)
             Positioned(
               left: 16,
-              bottom: 96,
+              bottom: 144,
               child: TextButton(
                 key: const Key('speaker-toggle'),
                 onPressed: onToggleSpeaker,
@@ -195,7 +204,7 @@ class CallOverlay extends StatelessWidget {
           if (onDetails != null)
             Positioned(
               left: 16,
-              bottom: 144,
+              bottom: 192,
               child: TextButton(
                 key: const Key('call-details'),
                 onPressed: onDetails,
@@ -212,6 +221,17 @@ class CallOverlay extends StatelessWidget {
                 onPressed: onToggleMute,
                 style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
                 child: Text(muted ? 'Unmute mic' : 'Mute mic'),
+              ),
+            ),
+          if (onToggleCamera != null)
+            Positioned(
+              left: 16,
+              bottom: 96,
+              child: TextButton(
+                key: const Key('camera-toggle'),
+                onPressed: onToggleCamera,
+                style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
+                child: Text(cameraOff ? 'Camera on' : 'Camera off'),
               ),
             ),
           if (onPttDown != null)
@@ -241,10 +261,14 @@ class CallOverlay extends StatelessWidget {
 }
 
 /// Corner preview of our own camera, mirrored like a selfie view.
+///
+/// While the camera is toggled off the tile switches to a labelled
+/// placeholder instead of the (black) local track.
 class _LocalPreview extends StatelessWidget {
-  const _LocalPreview({required this.stream});
+  const _LocalPreview({required this.stream, this.cameraOff = false});
 
   final MediaStream? stream;
+  final bool cameraOff;
 
   @override
   Widget build(BuildContext context) {
@@ -255,18 +279,51 @@ class _LocalPreview extends StatelessWidget {
         height: 128,
         child: ColoredBox(
           color: AppColors.surfaceAlt,
-          child: _CallVideo(
-            stream: stream,
-            mirror: true,
-            placeholder: const Center(
-              child: Icon(
-                Icons.videocam_off_outlined,
-                size: 20,
-                color: AppColors.textMuted,
-              ),
+          child: cameraOff
+              ? const _CameraOffPlaceholder()
+              : _CallVideo(
+                  stream: stream,
+                  mirror: true,
+                  placeholder: const Center(
+                    child: Icon(
+                      Icons.videocam_off_outlined,
+                      size: 20,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Camera off" state shown in place of the local video tile.
+class _CameraOffPlaceholder extends StatelessWidget {
+  const _CameraOffPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.videocam_off_outlined,
+            size: 22,
+            color: AppColors.textMuted,
+          ),
+          SizedBox(height: 6),
+          Text(
+            'Camera off',
+            key: Key('camera-off-label'),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: AppColors.textMuted,
             ),
           ),
-        ),
+        ],
       ),
     );
   }

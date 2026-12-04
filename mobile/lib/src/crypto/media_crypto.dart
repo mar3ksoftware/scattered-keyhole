@@ -101,6 +101,8 @@ Uint8List? stripImageMetadata(Uint8List bytes, String mime) {
     'image/jpeg' => _stripJpeg(bytes),
     'image/png' => _stripPng(bytes),
     'image/webp' => _stripWebp(bytes),
+    // GIFs carry no EXIF/metadata chunks worth stripping; pass through.
+    'image/gif' => bytes,
     _ => null,
   };
 }
@@ -250,6 +252,7 @@ String? mimeForFileName(String name) {
     'jpg' || 'jpeg' => 'image/jpeg',
     'png' => 'image/png',
     'webp' => 'image/webp',
+    'gif' => 'image/gif',
     'mp4' => 'video/mp4',
     'webm' => 'video/webm',
     'mov' => 'video/quicktime',

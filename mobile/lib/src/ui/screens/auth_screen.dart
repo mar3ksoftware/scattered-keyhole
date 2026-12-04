@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../net/server_config.dart';
 import '../../state/chat_controller.dart';
+import '../../state/quick_login.dart';
 import '../theme/app_theme.dart';
 import '../widgets/connection_status.dart';
 import '../widgets/glass_panel.dart';
@@ -23,6 +24,23 @@ enum _AuthTab { signIn, register, guest }
 
 class _AuthScreenState extends State<AuthScreen> {
   _AuthTab _tab = _AuthTab.signIn;
+
+  /// Stored quick-login blob found on this device: show the PIN gate first.
+  bool _quickLoginAvailable = false;
+
+  /// Set when the user picks the password form over the PIN gate for this
+  /// session (the stored blob stays untouched).
+  bool _showPasswordFallback = false;
+
+  @override
+  void initState() {
+    super.initState();
+    QuickLoginStore.hasSaved().then((available) {
+      if (mounted && available) {
+        setState(() => _quickLoginAvailable = true);
+      }
+    });
+  }
 
   static const List<(_AuthTab, String)> _tabs = [
     (_AuthTab.signIn, 'Sign In'),
@@ -85,27 +103,39 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                       ),
                       const SizedBox(height: 22),
-                      _buildTabBar(),
-                      const SizedBox(height: 18),
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 160),
-                        switchInCurve: Curves.easeOut,
-                        switchOutCurve: Curves.easeIn,
-                        child: switch (_tab) {
-                          _AuthTab.signIn => _SignInForm(
-                              key: const ValueKey('sign-in'),
-                              controller: controller,
-                            ),
-                          _AuthTab.register => _RegisterForm(
-                              key: const ValueKey('register'),
-                              controller: controller,
-                            ),
-                          _AuthTab.guest => _GuestForm(
-                              key: const ValueKey('guest'),
-                              controller: controller,
-                            ),
-                        },
-                      ),
+                      if (_quickLoginAvailable && !_showPasswordFallback)
+                        _PinGate(
+                          controller: controller,
+                          onUsePassword: () =>
+                              setState(() => _showPasswordFallback = true),
+                          onRemoved: () => setState(() {
+                            _quickLoginAvailable = false;
+                            _showPasswordFallback = false;
+                          }),
+                        )
+                      else ...[
+                        _buildTabBar(),
+                        const SizedBox(height: 18),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 160),
+                          switchInCurve: Curves.easeOut,
+                          switchOutCurve: Curves.easeIn,
+                          child: switch (_tab) {
+                            _AuthTab.signIn => _SignInForm(
+                                key: const ValueKey('sign-in'),
+                                controller: controller,
+                              ),
+                            _AuthTab.register => _RegisterForm(
+                                key: const ValueKey('register'),
+                                controller: controller,
+                              ),
+                            _AuthTab.guest => _GuestForm(
+                                key: const ValueKey('guest'),
+                                controller: controller,
+                              ),
+                          },
+                        ),
+                      ],
                       const SizedBox(height: 22),
                       const Divider(height: 1),
                       const SizedBox(height: 14),
@@ -487,6 +517,139 @@ class _SubmitButton extends StatelessWidget {
 
 // ── Sign in ──────────────────────────────────────────────────────────────
 
+/// First screen when a quick-login blob exists: unlock with the local PIN
+/// only, or fall back to (or remove) the stored credentials.
+class _PinGate extends StatefulWidget {
+  const _PinGate({
+    required this.controller,
+    required this.onUsePassword,
+    required this.onRemoved,
+  });
+
+  final ChatController controller;
+
+  /// Switches to the password tabs for this session (blob kept).
+  final VoidCallback onUsePassword;
+
+  /// Called after the stored blob has been deleted.
+  final VoidCallback onRemoved;
+
+  @override
+  State<_PinGate> createState() => _PinGateState();
+}
+
+class _PinGateState extends State<_PinGate> {
+  final TextEditingController _pin = TextEditingController();
+  String? _clientError;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _clientError = null;
+      _busy = true;
+    });
+    final credentials = await QuickLoginStore.unlock(_pin.text.trim());
+    if (!mounted) return;
+    if (credentials == null) {
+      setState(() {
+        _clientError = 'Incorrect PIN';
+        _busy = false;
+      });
+      return;
+    }
+    widget.controller.login(
+      credentials.username,
+      credentials.password,
+      pin: credentials.serverPin,
+    );
+    // Login is async; keep the spinner up until the server answers (the
+    // root screen swaps us out on success, the toaster on failure).
+    setState(() => _busy = false);
+  }
+
+  Future<void> _remove() async {
+    await QuickLoginStore.remove();
+    if (mounted) widget.onRemoved();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Icon(
+          Icons.pin_outlined,
+          size: 30,
+          color: AppColors.accentSoft,
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Quick login',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        FutureBuilder<String?>(
+          future: QuickLoginStore.savedUsername(),
+          builder: (context, snapshot) => Text(
+            snapshot.data == null
+                ? 'Enter your PIN to continue'
+                : 'Signed in as ${snapshot.data}',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ),
+        const SizedBox(height: 22),
+        _Field(
+          label: 'PIN',
+          controller: _pin,
+          hint: 'Enter your PIN',
+          obscure: true,
+          keyboardType: TextInputType.number,
+          formatters: [LengthLimitingTextInputFormatter(6)],
+        ),
+        if (_clientError != null) _FormError(message: _clientError!),
+        const SizedBox(height: 18),
+        _SubmitButton(
+          label: 'Unlock',
+          loading: _busy,
+          onPressed: _submit,
+        ),
+        const SizedBox(height: 10),
+        TextButton(
+          key: const Key('quick-login-use-password'),
+          onPressed: _busy ? null : widget.onUsePassword,
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.textSecondary,
+          ),
+          child: const Text('Sign in with password instead'),
+        ),
+        TextButton(
+          key: const Key('quick-login-remove'),
+          onPressed: _busy ? null : _remove,
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.textMuted,
+          ),
+          child: const Text('Remove quick login'),
+        ),
+      ],
+    );
+  }
+}
+
 class _SignInForm extends StatefulWidget {
   const _SignInForm({super.key, required this.controller});
 
@@ -500,13 +663,19 @@ class _SignInFormState extends State<_SignInForm> {
   final TextEditingController _username = TextEditingController();
   final TextEditingController _password = TextEditingController();
   final TextEditingController _pin = TextEditingController();
+  final TextEditingController _localPin = TextEditingController();
   String? _clientError;
+
+  /// Opt-in: store credentials encrypted behind [ _localPin ] after a
+  /// successful login so the next start only asks for the PIN.
+  bool _quickLogin = false;
 
   @override
   void dispose() {
     _username.dispose();
     _password.dispose();
     _pin.dispose();
+    _localPin.dispose();
     super.dispose();
   }
 
@@ -520,6 +689,17 @@ class _SignInFormState extends State<_SignInForm> {
       setState(() => _clientError = 'Password is required');
       return;
     }
+    final localPin = _localPin.text.trim();
+    if (_quickLogin && !RegExp(r'^\d{4,6}$').hasMatch(localPin)) {
+      setState(() => _clientError = 'Quick login PIN must be 4-6 digits');
+      return;
+    }
+    QuickLoginStore.stagePending(
+      username: _username.text.trim(),
+      password: _password.text,
+      serverPin: _pin.text,
+      localPin: _quickLogin ? localPin : '',
+    );
     widget.controller.login(
       _username.text.trim(),
       _password.text,
@@ -562,6 +742,44 @@ class _SignInFormState extends State<_SignInForm> {
               autofillHints: const [AutofillHints.oneTimeCode],
               formatters: [LengthLimitingTextInputFormatter(6)],
             ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                SizedBox(
+                  height: 24,
+                  width: 40,
+                  child: Switch(
+                    key: const Key('quick-login-switch'),
+                    value: _quickLogin,
+                    onChanged: (value) =>
+                        setState(() => _quickLogin = value),
+                    activeThumbColor: AppColors.accentSoft,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Quick login — unlock with a PIN next time',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (_quickLogin) ...[
+              const SizedBox(height: 14),
+              _Field(
+                label: 'Quick login PIN',
+                labelSuffix: '(4-6 digits, this device only)',
+                controller: _localPin,
+                hint: 'Choose a PIN',
+                obscure: true,
+                keyboardType: TextInputType.number,
+                formatters: [LengthLimitingTextInputFormatter(6)],
+              ),
+            ],
             if (_clientError != null) _FormError(message: _clientError!),
             const SizedBox(height: 18),
             _SubmitButton(
