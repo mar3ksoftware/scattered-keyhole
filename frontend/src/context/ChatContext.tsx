@@ -1221,7 +1221,8 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
           });
         }
         return true;
-      } catch {
+      } catch (error) {
+        console.error('Failed to send message:', error);
         showError('Failed to send message. Please try again.');
         return false;
       }
@@ -1338,7 +1339,8 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
           iv,
         });
         return true;
-      } catch {
+      } catch (error) {
+        console.error('Failed to send message:', error);
         showError('Failed to send message. Please try again.');
         return false;
       }
@@ -1769,7 +1771,8 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
           ciphertexts,
         });
         return true;
-      } catch {
+      } catch (error) {
+        console.error('Failed to send message:', error);
         showError('Failed to send message. Please try again.');
         return false;
       }
@@ -2064,11 +2067,13 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       // Include ourselves: the server relays the key back to our own room,
       // which gives us the self shared key used to decrypt our own group echoes.
       e2eeRef.current.getPublicKey().then(
-        (publicKey) => {
+        async (publicKey) => {
+          const mlkemPublicKey = await e2eeRef.current.getPqPublicKey();
           for (const user of users) {
             socket.emit(EVENTS.CLIENT.E2EE_PUBLIC_KEY, {
               to: user.username,
               publicKey,
+              mlkemPublicKey,
             });
           }
         },

@@ -1,5 +1,6 @@
 // ── Media sharing: envelope parsing, metadata stripping, upload/fetch ──
 // Self-contained on purpose — the E2EE module stays untouched.
+import './insecure-crypto'; // installs crypto.subtle/randomUUID fallback on HTTP
 
 import type { MediaDescriptor } from '../types';
 import { CONSTANTS } from '../types';

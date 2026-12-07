@@ -1,5 +1,6 @@
 // ── E2EE crypto primitives (Web Crypto API) ────────────────────────────
 // Client-side only — uses globalThis.crypto. Works in browsers.
+import './insecure-crypto'; // installs crypto.subtle/randomUUID fallback on HTTP
 
 const HKDF_INFO = new TextEncoder().encode('scattered-keyhole-e2ee-v1');
 const EMPTY_SALT = new Uint8Array(0);

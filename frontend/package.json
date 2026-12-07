@@ -13,6 +13,9 @@
     "test": "node scripts/smoke-build.mjs && node --test \".test-build/*.test.js\""
   },
   "dependencies": {
+    "@noble/ciphers": "^2.4.0",
+    "@noble/curves": "^2.4.0",
+    "@noble/hashes": "^2.4.0",
     "@tailwindcss/vite": "^4.3.2",
     "frimousse": "^0.3.0",
     "linkify-react": "^4.3.3",
