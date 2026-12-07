@@ -861,7 +861,8 @@ class ChatController extends ChangeNotifier {
         ),
       );
       return true;
-    } catch (_) {
+    } catch (error) {
+      debugPrint('Failed to send message: $error');
       _showError('Failed to send message. Please try again.');
       return false;
     }
@@ -930,7 +931,8 @@ class ChatController extends ChangeNotifier {
         ),
       );
       return true;
-    } catch (_) {
+    } catch (error) {
+      debugPrint('Failed to send message: $error');
       _showError('Failed to send message. Please try again.');
       return false;
     }
@@ -2633,7 +2635,8 @@ class ChatController extends ChangeNotifier {
         );
       }
       return true;
-    } catch (_) {
+    } catch (error) {
+      debugPrint('Failed to send message: $error');
       _showError('Failed to send message. Please try again.');
       return false;
     }
