@@ -16,16 +16,17 @@ type PersistenceConfig = {
   readonly persistentMedia: boolean;
 };
 
-type Config = LivekitConfig & PersistenceConfig & {
-  readonly port: number;
-  readonly corsOrigins: readonly string[];
-  readonly logLevel: string;
-  readonly dbPath: string;
-  readonly pingInterval: number;
-  readonly pingTimeout: number;
-  readonly tlsCertFile: string | null;
-  readonly tlsKeyFile: string | null;
-};
+type Config = LivekitConfig &
+  PersistenceConfig & {
+    readonly port: number;
+    readonly corsOrigins: readonly string[];
+    readonly logLevel: string;
+    readonly dbPath: string;
+    readonly pingInterval: number;
+    readonly pingTimeout: number;
+    readonly tlsCertFile: string | null;
+    readonly tlsKeyFile: string | null;
+  };
 
 const DEFAULTS = {
   port: 3000,
@@ -90,7 +91,6 @@ function parseOptionalString(value: string | undefined): string | null {
   return trimmed === '' ? null : trimmed;
 }
 
-
 function parseBool(value: string | undefined, defaultVal: boolean): boolean {
   if (value === undefined || value === '') return defaultVal;
   const v = value.trim().toLowerCase();
@@ -100,45 +100,25 @@ function parseBool(value: string | undefined, defaultVal: boolean): boolean {
 }
 
 function createConfig(env: typeof process.env = process.env): Config {
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const portRaw = env['PORT'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const corsOriginsRaw = env['CORS_ORIGINS'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const logLevelRaw = env['LOG_LEVEL'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const pingIntervalRaw = env['PING_INTERVAL'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const pingTimeoutRaw = env['PING_TIMEOUT'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const dbPathRaw = env['DB_PATH'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const tlsCertRaw = env['TLS_CERT_FILE'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const tlsKeyRaw = env['TLS_KEY_FILE'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const livekitUrlRaw = env['LIVEKIT_URL'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const livekitApiKeyRaw = env['LIVEKIT_API_KEY'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const livekitApiSecretRaw = env['LIVEKIT_API_SECRET'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const persistenceEnabledRaw = env['PERSISTENCE_ENABLED'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const persistentDefaultRaw = env['PERSISTENT_DEFAULT'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const allowDmPersistenceRaw = env['ALLOW_DM_PERSISTENCE'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const allowGroupPersistenceRaw = env['ALLOW_GROUP_PERSISTENCE'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const maxMessagesPerRoomRaw = env['MAX_MESSAGES_PER_ROOM'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const maxMediaBytesTotalRaw = env['MAX_MEDIA_BYTES_TOTAL'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const mediaDirRaw = env['MEDIA_DIR'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const wipeOnStartupRaw = env['WIPE_ON_STARTUP'];
-  // biome-ignore lint/complexity/useLiteralKeys: index sig (noPropertyAccessFromIndexSignature)
   const persistentMediaRaw = env['PERSISTENT_MEDIA'];
 
   const port = parsePort(portRaw);
@@ -154,7 +134,9 @@ function createConfig(env: typeof process.env = process.env): Config {
   const allowDmPersistence = parseBool(allowDmPersistenceRaw, false);
   const allowGroupPersistence = parseBool(allowGroupPersistenceRaw, persistenceEnabled);
   const maxMessagesPerRoom = maxMessagesPerRoomRaw ? parseInt(maxMessagesPerRoomRaw, 10) : 10000;
-  const maxMediaBytesTotal = maxMediaBytesTotalRaw ? parseInt(maxMediaBytesTotalRaw, 10) : 1073741824;
+  const maxMediaBytesTotal = maxMediaBytesTotalRaw
+    ? parseInt(maxMediaBytesTotalRaw, 10)
+    : 1073741824;
   const mediaDir = (mediaDirRaw ?? '').trim() || './media';
   const wipeOnStartup = parseBool(wipeOnStartupRaw, false);
   const persistentMedia = parseBool(persistentMediaRaw, persistenceEnabled);

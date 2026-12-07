@@ -26,7 +26,9 @@ export class NotificationPrefsStore {
 
   get(userId: string, conversationKey: string): NotificationPref {
     const row = this.#db
-      .query('SELECT muted, mention_only FROM notification_prefs WHERE user_id = ? AND conversation_key = ?')
+      .query(
+        'SELECT muted, mention_only FROM notification_prefs WHERE user_id = ? AND conversation_key = ?',
+      )
       .get(userId, conversationKey) as { muted: number; mention_only: number } | undefined;
     return {
       userId,

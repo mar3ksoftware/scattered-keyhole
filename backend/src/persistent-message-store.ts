@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { mkdirSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Server-side store for messages in persistent rooms (Item 7).
@@ -65,7 +65,9 @@ export class PersistentMessageStore {
       try {
         const { rmSync } = require('node:fs');
         rmSync(mediaDir, { recursive: true, force: true });
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     }
     try {
       mkdirSync(mediaDir, { recursive: true });
@@ -78,7 +80,9 @@ export class PersistentMessageStore {
 
   getSettings(groupId: string): RoomSettings | undefined {
     const row = this.#db
-      .query('SELECT group_id, persistent, updated_at, updated_by FROM room_settings WHERE group_id = ?')
+      .query(
+        'SELECT group_id, persistent, updated_at, updated_by FROM room_settings WHERE group_id = ?',
+      )
       .get(groupId) as
       | { group_id: string; persistent: number; updated_at: number; updated_by: string }
       | undefined;
@@ -176,7 +180,9 @@ export class PersistentMessageStore {
   // Sweeper: remove expired messages (disappearing timers).
   sweepExpired(now = Date.now()): number {
     const rows = this.#db
-      .query('SELECT group_id, id FROM room_messages WHERE expires_at IS NOT NULL AND expires_at <= ?')
+      .query(
+        'SELECT group_id, id FROM room_messages WHERE expires_at IS NOT NULL AND expires_at <= ?',
+      )
       .all(now) as { group_id: string; id: string }[];
     for (const r of rows) {
       this.deleteMessage(r.group_id, r.id);

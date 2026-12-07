@@ -362,15 +362,21 @@ export function validateMessagePinPayload(
   return toValidationResult(messagePinPayloadSchema, input);
 }
 
-export function validateMessageStarPayload(input: unknown): ValidationResult<z.infer<typeof messageStarPayloadSchema>> {
+export function validateMessageStarPayload(
+  input: unknown,
+): ValidationResult<z.infer<typeof messageStarPayloadSchema>> {
   return toValidationResult(messageStarPayloadSchema, input);
 }
 
-export function validateStarredListPayload(input: unknown): ValidationResult<z.infer<typeof starredListPayloadSchema>> {
+export function validateStarredListPayload(
+  input: unknown,
+): ValidationResult<z.infer<typeof starredListPayloadSchema>> {
   return toValidationResult(starredListPayloadSchema ?? z.strictObject({}), input ?? {});
 }
 
-export function validateNotifPrefsSetPayload(input: unknown): ValidationResult<z.infer<typeof notifPrefsSetPayloadSchema>> {
+export function validateNotifPrefsSetPayload(
+  input: unknown,
+): ValidationResult<z.infer<typeof notifPrefsSetPayloadSchema>> {
   return toValidationResult(notifPrefsSetPayloadSchema, input);
 }
 
@@ -508,7 +514,9 @@ const groupHistoryPayloadSchema = z.strictObject({
   since: z.number().optional(),
 });
 
-export function validateGroupHistoryPayload(input: unknown): ValidationResult<z.infer<typeof groupHistoryPayloadSchema>> {
+export function validateGroupHistoryPayload(
+  input: unknown,
+): ValidationResult<z.infer<typeof groupHistoryPayloadSchema>> {
   return toValidationResult(groupHistoryPayloadSchema, input);
 }
 

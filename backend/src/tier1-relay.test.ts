@@ -11,6 +11,7 @@ import { GroupStore } from './group-store';
 import { KickVoteStore } from './kick-vote-store';
 import { MediaAuth } from './media-auth';
 import { MessageStore } from './message-store';
+import { OfflineMessageStore } from './offline-message-store';
 import { ProfileStore } from './profile-store';
 import { RateLimiterRegistry } from './rate-limiter';
 import { createServer } from './server';
@@ -153,6 +154,7 @@ describe('Tier-1 relays', () => {
     profileStore = new ProfileStore();
     dmSettingsStore = new DmSettingsStore();
     const messageStore = new MessageStore(db);
+    const offlineMessageStore = new OfflineMessageStore(db);
     const tombstoneStore = new TombstoneStore();
     createServer(
       io,
@@ -167,9 +169,10 @@ describe('Tier-1 relays', () => {
       dmSettingsStore,
       tombstoneStore,
       messageStore,
-    null,
-    null,
-    null,
+      offlineMessageStore,
+      null,
+      null,
+      null,
       pino({ level: 'silent' }),
     );
 

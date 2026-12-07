@@ -35,7 +35,10 @@ export class StarredStore {
   }
 
   unstar(userId: string, messageId: string): void {
-    this.#db.run('DELETE FROM starred_messages WHERE user_id = ? AND message_id = ?', [userId, messageId]);
+    this.#db.run('DELETE FROM starred_messages WHERE user_id = ? AND message_id = ?', [
+      userId,
+      messageId,
+    ]);
   }
 
   isStarred(userId: string, messageId: string): boolean {
@@ -47,8 +50,15 @@ export class StarredStore {
 
   list(userId: string): StarredEntry[] {
     const rows = this.#db
-      .query('SELECT user_id, message_id, conversation_key, starred_at FROM starred_messages WHERE user_id = ? ORDER BY starred_at DESC')
-      .all(userId) as { user_id: string; message_id: string; conversation_key: string; starred_at: number }[];
+      .query(
+        'SELECT user_id, message_id, conversation_key, starred_at FROM starred_messages WHERE user_id = ? ORDER BY starred_at DESC',
+      )
+      .all(userId) as {
+      user_id: string;
+      message_id: string;
+      conversation_key: string;
+      starred_at: number;
+    }[];
     return rows.map((r) => ({
       userId: r.user_id,
       messageId: r.message_id,
