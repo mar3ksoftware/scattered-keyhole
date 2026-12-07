@@ -12,6 +12,7 @@ import { GroupStore } from './group-store';
 import { KickVoteStore } from './kick-vote-store';
 import { MediaAuth } from './media-auth';
 import { MessageStore } from './message-store';
+import { OfflineMessageStore } from './offline-message-store';
 import { ProfileStore } from './profile-store';
 import { RateLimiterRegistry } from './rate-limiter';
 import { createServer } from './server';
@@ -139,6 +140,7 @@ function startHarness(livekit?: LivekitConfig): Harness {
   const profileStore = new ProfileStore();
   const dmSettingsStore = new DmSettingsStore();
   const messageStore = new MessageStore(db);
+  const offlineMessageStore = new OfflineMessageStore(db);
   const tombstoneStore = new TombstoneStore();
 
   createServer(
@@ -154,6 +156,7 @@ function startHarness(livekit?: LivekitConfig): Harness {
     dmSettingsStore,
     tombstoneStore,
     messageStore,
+    offlineMessageStore,
     null,
     null,
     null,

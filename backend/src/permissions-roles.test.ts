@@ -11,6 +11,7 @@ import { GroupStore } from './group-store';
 import { KickVoteStore } from './kick-vote-store';
 import { MediaAuth } from './media-auth';
 import { MessageStore } from './message-store';
+import { OfflineMessageStore } from './offline-message-store';
 import { ProfileStore } from './profile-store';
 import { RateLimiterRegistry } from './rate-limiter';
 import { createServer } from './server';
@@ -110,6 +111,7 @@ beforeAll(async () => {
   dmSettingsStore = new DmSettingsStore();
   tombstoneStore = new TombstoneStore();
   const messageStore = new MessageStore(db);
+  const offlineMessageStore = new OfflineMessageStore(db);
   createServer(
     io,
     userRegistry,
@@ -123,6 +125,7 @@ beforeAll(async () => {
     dmSettingsStore,
     tombstoneStore,
     messageStore,
+    offlineMessageStore,
     null,
     null,
     null,

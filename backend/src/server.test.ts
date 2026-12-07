@@ -12,6 +12,7 @@ import { GroupStore } from './group-store';
 import { KickVoteStore } from './kick-vote-store';
 import { MediaAuth } from './media-auth';
 import { MessageStore } from './message-store';
+import { OfflineMessageStore } from './offline-message-store';
 import { ProfileStore } from './profile-store';
 import { RateLimiterRegistry } from './rate-limiter';
 import { createServer } from './server';
@@ -165,6 +166,7 @@ describe('Socket.io Server', () => {
     profileStore = new ProfileStore();
     dmSettingsStore = new DmSettingsStore();
     const messageStore = new MessageStore(db);
+    const offlineMessageStore = new OfflineMessageStore(db);
     const tombstoneStore = new TombstoneStore();
     createServer(
       io,
@@ -179,9 +181,10 @@ describe('Socket.io Server', () => {
       dmSettingsStore,
       tombstoneStore,
       messageStore,
-    null,
-    null,
-    null,
+      offlineMessageStore,
+      null,
+      null,
+      null,
       pino({ level: 'silent' }),
     );
 
@@ -372,7 +375,7 @@ describe('Socket.io Server', () => {
     expect(left).toEqual({ userId: UserId('bob'), username: 'bob' });
   });
 
-  test('8: message to disconnected user returns delivery_failed', async () => {
+  test('8: message to offline user is queued and redelivered on rejoin', async () => {
     const clientA = createClient(port);
     const clientB = createClient(port);
     clients.push(clientA, clientB);
@@ -386,22 +389,44 @@ describe('Socket.io Server', () => {
     clientB.io.engine.close();
     await leftPromise;
 
-    const failPromise = waitEvent<{
+    // The sender's own conversation still shows the message as sent (echo),
+    // and nothing is reported as failed: bob's envelope goes to the queue.
+    const echoPromise = waitEvent<PrivateMessage>(clientA, EVENTS.SERVER.PRIVATE_MESSAGE);
+    let failed: {
       readonly delivered: boolean;
       readonly reason: string;
       readonly to: string;
-    }>(clientA, EVENTS.SERVER.DELIVERY_FAILED);
+    } | null = null;
+    clientA.once(
+      EVENTS.SERVER.DELIVERY_FAILED,
+      (payload: { readonly delivered: boolean; readonly reason: string; readonly to: string }) => {
+        failed = payload;
+      },
+    );
     clientA.emit(EVENTS.CLIENT.MESSAGE_SEND, {
       id: newMessageId(),
       to: 'bob',
       ciphertext: 'dummy',
       iv: 'dummy',
     });
-    const result = await failPromise;
+    const echo = await echoPromise;
+    expect(echo.toUsername).toBe('bob');
+    expect(echo.ciphertext).toBe('dummy');
 
-    expect(result.delivered).toBe(false);
-    expect(result.reason).toBe('user_disconnected');
-    expect(result.to).toBe('bob');
+    // The queued envelope is flushed exactly once when bob opens a new session.
+    const clientB2 = createClient(port);
+    clients.push(clientB2);
+    await connect(clientB2);
+    const queuedPromise = waitEvent<PrivateMessage>(clientB2, EVENTS.SERVER.PRIVATE_MESSAGE);
+    await join(clientB2, 'bob');
+    const queued = await queuedPromise;
+    expect(queued.fromUsername).toBe('alice');
+    expect(queued.toUsername).toBe('bob');
+    expect(queued.ciphertext).toBe('dummy');
+    expect(queued.id).toBe(echo.id);
+
+    // No delivery_failed was emitted for the queued send.
+    expect(failed).toBeNull();
   });
 
   test('9: e2ee public key relay', async () => {
@@ -1234,10 +1259,7 @@ describe('Socket.io Server', () => {
     await connect(bob);
     await join(bob, 'presencebob');
 
-    const presencePromise = waitEvent<PresenceUpdatePayload>(
-      bob,
-      EVENTS.SERVER.PRESENCE_UPDATE,
-    );
+    const presencePromise = waitEvent<PresenceUpdatePayload>(bob, EVENTS.SERVER.PRESENCE_UPDATE);
     alice.emit(EVENTS.CLIENT.TYPING_SEND, { to: 'presencebob', active: true });
     const presence = await presencePromise;
     expect(presence.userId).toBe(UserId('presencealice'));

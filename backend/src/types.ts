@@ -455,7 +455,11 @@ export type GroupHistoryResultPayload = {
     readonly id: string;
     readonly from: string;
     readonly fromUsername: string;
-    readonly ciphertexts: readonly { readonly to: string; readonly ciphertext: string; readonly iv: string }[];
+    readonly ciphertexts: readonly {
+      readonly to: string;
+      readonly ciphertext: string;
+      readonly iv: string;
+    }[];
     readonly timestamp: number;
     readonly expiresAt: number | null;
   }[];

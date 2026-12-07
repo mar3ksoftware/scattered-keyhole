@@ -10,6 +10,7 @@ import type { GroupStore } from './group-store';
 import type { KickVoteStore } from './kick-vote-store';
 import type { MediaAuth } from './media-auth';
 import type { MessageStore } from './message-store';
+import type { OfflineMessageStore } from './offline-message-store';
 import type { ProfileStore } from './profile-store';
 import type { RateLimiterRegistry } from './rate-limiter';
 import type { TombstoneStore } from './tombstone-store';
@@ -40,14 +41,14 @@ import {
   validateGroupCallOfferPayload,
   validateGroupCallSfuTokenPayload,
   validateGroupCreatePayload,
+  validateGroupHistoryPayload,
   validateGroupKickResetPayload,
   validateGroupMemberDemotePayload,
   validateGroupMemberPromotePayload,
   validateGroupMessagePayload,
+  validateGroupPersistentPayload,
   validateGroupTargetPayload,
   validateGroupTopologyPayload,
-  validateGroupPersistentPayload,
-  validateGroupHistoryPayload,
   validateGroupUpdatePayload,
   validateLoginPayload,
   validateMessageDeletePayload,
@@ -55,11 +56,11 @@ import {
   validateMessageId,
   validateMessagePayload,
   validateMessagePinPayload,
-  validateMessageStarPayload,
-  validateNotifPrefsSetPayload,
   validateMessageReactPayload,
   validateMessageRedactPayload,
+  validateMessageStarPayload,
   validateMlkemCiphertextPayload,
+  validateNotifPrefsSetPayload,
   validatePollClosePayload,
   validatePollVotePayload,
   validateProfileUpdatePayload,
@@ -106,6 +107,7 @@ export function createServer(
   dmSettingsStore: DmSettingsStore,
   tombstoneStore: TombstoneStore,
   messageStore: MessageStore,
+  offlineMessageStore: OfflineMessageStore,
   persistentMessageStore: import('./persistent-message-store.js').PersistentMessageStore | null,
   starredStore: import('./starred-store.js').StarredStore | null,
   notificationPrefsStore: import('./notification-prefs-store.js').NotificationPrefsStore | null,
@@ -235,6 +237,24 @@ export function createServer(
     }
   };
 
+  // Replays DMs queued while the recipient was offline (Discord-style
+  // offline delivery). takeFor deletes as it reads, so each queued message
+  // is delivered exactly once — a second login gets nothing.
+  const flushOfflineMessages = (socket: TypedSocket, username: string): void => {
+    for (const queued of offlineMessageStore.takeFor(username)) {
+      socket.emit(EVENTS.SERVER.PRIVATE_MESSAGE, {
+        from: makeUserId(queued.from),
+        fromUsername: queued.fromUsername,
+        to: makeUserId(queued.to),
+        toUsername: queued.toUsername,
+        id: queued.id,
+        ciphertext: queued.ciphertext,
+        iv: queued.iv,
+        timestamp: queued.timestamp,
+      });
+    }
+  };
+
   // Membership is read when this runs, so cancellation tallies still reach the
   // target before removal while pass/expiry tallies skip already-removed users.
   const broadcastTally = (groupId: GroupId, payload: KickTallyPayload): void => {
@@ -350,6 +370,7 @@ export function createServer(
       io.emit(EVENTS.SERVER.USER_JOINED, withProfile(userInfo));
       socket.emit(EVENTS.SERVER.ACTIVE_USERS, getConnectedUsers());
       sendSnapshots(socket, userInfo.userId);
+      flushOfflineMessages(socket, userInfo.username);
 
       logger.info({ userId: userInfo.userId, username: userInfo.username }, 'user joined');
     });
@@ -421,6 +442,7 @@ export function createServer(
         socket.emit(EVENTS.SERVER.ACTIVE_USERS, getConnectedUsers());
         sendSnapshots(socket, result.userId);
         socket.emit(EVENTS.SERVER.REGISTER_SUCCESS, result);
+        flushOfflineMessages(socket, result.username);
 
         logger.info({ userId: result.userId, username: result.username }, 'user registered');
       } catch {
@@ -487,6 +509,7 @@ export function createServer(
         socket.emit(EVENTS.SERVER.ACTIVE_USERS, getConnectedUsers());
         sendSnapshots(socket, result.userId);
         socket.emit(EVENTS.SERVER.LOGIN_SUCCESS, result);
+        flushOfflineMessages(socket, result.username);
 
         logger.info({ userId: result.userId, username: result.username }, 'user logged in');
       } catch {
@@ -517,7 +540,31 @@ export function createServer(
 
       const target = userRegistry.getUserByUsername(valResult.data.to);
 
-      if (target === undefined) {
+      if (target !== undefined) {
+        const targetSocketId = String(target.socketId);
+        const targetSocket = io.sockets.sockets.get(targetSocketId);
+        if (targetSocket?.connected) {
+          const message = {
+            from: sender.userId,
+            fromUsername: sender.username,
+            to: target.userId,
+            toUsername: target.username,
+            id: valResult.data.id,
+            ciphertext: valResult.data.ciphertext,
+            iv: valResult.data.iv,
+            timestamp: Date.now(),
+          };
+          io.to(String(target.userId)).emit(EVENTS.SERVER.PRIVATE_MESSAGE, message);
+          socket.emit(EVENTS.SERVER.PRIVATE_MESSAGE, message);
+          return;
+        }
+      }
+
+      // The peer is offline (or not in the registry): queue the opaque
+      // ciphertext for their next session instead of failing the send —
+      // but only for usernames the directory actually knows.
+      const resolved = userDirectory.resolve(valResult.data.to);
+      if (resolved === undefined) {
         socket.emit(EVENTS.SERVER.DELIVERY_FAILED, {
           delivered: false as const,
           reason: 'user_not_found' as const,
@@ -526,30 +573,29 @@ export function createServer(
         return;
       }
 
-      const targetSocketId = String(target.socketId);
-      const targetSocket = io.sockets.sockets.get(targetSocketId);
-      if (targetSocket === undefined || !targetSocket.connected) {
-        socket.emit(EVENTS.SERVER.DELIVERY_FAILED, {
-          delivered: false as const,
-          reason: 'user_disconnected' as const,
-          to: target.username,
-        });
-        return;
-      }
-
-      const message = {
+      const queuedMessage = {
         from: sender.userId,
         fromUsername: sender.username,
-        to: target.userId,
-        toUsername: target.username,
+        to: makeUserId(resolved.userId),
+        toUsername: resolved.username,
         id: valResult.data.id,
         ciphertext: valResult.data.ciphertext,
         iv: valResult.data.iv,
         timestamp: Date.now(),
       };
-
-      io.to(String(target.userId)).emit(EVENTS.SERVER.PRIVATE_MESSAGE, message);
-      socket.emit(EVENTS.SERVER.PRIVATE_MESSAGE, message);
+      offlineMessageStore.enqueue({
+        id: queuedMessage.id,
+        from: String(queuedMessage.from),
+        fromUsername: queuedMessage.fromUsername,
+        to: String(queuedMessage.to),
+        toUsername: queuedMessage.toUsername,
+        ciphertext: queuedMessage.ciphertext,
+        iv: queuedMessage.iv,
+        timestamp: queuedMessage.timestamp,
+      });
+      // Echo to the sender so their conversation shows the message as sent;
+      // the recipient receives it from the queue on their next session.
+      socket.emit(EVENTS.SERVER.PRIVATE_MESSAGE, queuedMessage);
     });
 
     socket.on(EVENTS.CLIENT.E2EE_PUBLIC_KEY, (payload) => {

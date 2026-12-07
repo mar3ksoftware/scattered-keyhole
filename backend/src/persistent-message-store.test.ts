@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
+import { describe, expect, test } from 'bun:test';
 import { PersistentMessageStore } from './persistent-message-store';
 
 describe('PersistentMessageStore', () => {
@@ -17,8 +17,8 @@ describe('PersistentMessageStore', () => {
     });
     const rows = store.forGroup('g1');
     expect(rows.length).toBe(1);
-    expect(rows[0]!.id).toBe('m1');
-    expect(rows[0]!.ciphertexts[0]!.ciphertext).toBe('ct');
+    expect(rows[0]?.id).toBe('m1');
+    expect(rows[0]?.ciphertexts[0]?.ciphertext).toBe('ct');
     store.destroy();
   });
 
@@ -38,7 +38,7 @@ describe('PersistentMessageStore', () => {
     }
     const rows = store.forGroup('g1');
     expect(rows.length).toBe(2);
-    expect(rows[0]!.id).toBe('m1');
+    expect(rows[0]?.id).toBe('m1');
     store.destroy();
   });
 

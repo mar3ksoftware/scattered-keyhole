@@ -11,12 +11,13 @@ import { MediaAuth } from './media-auth';
 import { createMediaHttpHandler } from './media-http';
 import { MediaStore } from './media-store';
 import { MessageStore } from './message-store';
-import { StarredStore } from './starred-store';
 import { NotificationPrefsStore } from './notification-prefs-store';
+import { OfflineMessageStore } from './offline-message-store';
 import { PersistentMessageStore } from './persistent-message-store';
 import { ProfileStore } from './profile-store';
 import { RateLimiterRegistry } from './rate-limiter';
 import { createServer } from './server';
+import { StarredStore } from './starred-store';
 import { TombstoneStore } from './tombstone-store';
 import type { ClientToServerEvents, ServerToClientEvents } from './types';
 import { UserDirectory } from './user-directory';
@@ -53,6 +54,7 @@ const mediaAuth = new MediaAuth();
 const profileStore = new ProfileStore();
 const dmSettingsStore = new DmSettingsStore();
 const messageStore = new MessageStore(db);
+const offlineMessageStore = new OfflineMessageStore(db);
 const starredStore = new StarredStore(db);
 const notificationPrefsStore = new NotificationPrefsStore(db);
 const persistentMessageStore = config.persistenceEnabled
@@ -81,6 +83,7 @@ createServer(
   dmSettingsStore,
   tombstoneStore,
   messageStore,
+  offlineMessageStore,
   persistentMessageStore,
   starredStore,
   notificationPrefsStore,
