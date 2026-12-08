@@ -4,18 +4,46 @@
 
 import {
   deriveEcdhBits,
-  deriveSharedKey,
+  deriveSharedKeyBits,
   decrypt as e2eeDecrypt,
   encrypt as e2eeEncrypt,
   exportKeyPairJwk,
   exportPublicKey,
   generateKeyPair,
   generatePqKeyPair,
+  importAesKey,
   importKeyPairJwk,
   importPublicKey,
   pqDecapsulate,
   pqEncapsulate,
 } from './e2ee';
+
+// ── Peer key persistence ────────────────────────────────────────────────
+// Shared/hybrid AES keys are re-derived identically only while both identity
+// keypairs survive; the PQ hybrid half changes every session. Queued offline
+// messages (and old group history) were encrypted with the keys of the
+// session that produced them, so the raw key bits are persisted per peer to
+// keep decrypting after a reload. Best-effort: any failure falls back to the
+// in-memory-only behaviour.
+
+function bytesToB64(bytes: Uint8Array): string {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function b64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
+
+type PersistedPeer = {
+  peer: string;
+  publicKey?: string;
+  sharedKey?: string;
+  hybridKeys?: string[];
+};
+
+const HYBRID_HISTORY_LIMIT = 6;
 
 export class E2eeSession {
   #keyPair: CryptoKeyPair | undefined;
@@ -32,10 +60,25 @@ export class E2eeSession {
   // is never replaced — it stays available as the decrypt fallback for
   // messages sent by peers that have not completed the PQ exchange yet.
   #hybridKeys: Map<string, CryptoKey>;
+  // Full persisted hybrid key list per peer: [current, ...older]. Only the
+  // current one encrypts; decrypt tries every entry so ciphertexts from an
+  // earlier session (queued offline messages, group history) still open.
+  #hybridKeysB64: Map<string, string[]>;
+  #sharedKeyB64: Map<string, string>;
   #encapPending: Set<string>;
   #pendingCts: Map<string, Uint8Array>;
   #pendingMlkemCts: Map<string, string>;
   #ownUsername: string | undefined;
+  // Fires once when the persisted peer keys have been loaded (or immediately
+  // when there is nothing to load). Every key read/write awaits it so a load
+  // can never clobber a key derived while it was still in flight.
+  #peersReady: Promise<void> | undefined;
+  // Peers forgotten before the load finished: their persisted records are
+  // stale (the peer may have re-keyed) and must not be rehydrated.
+  #purgedDuringLoad: Set<string>;
+  // Called whenever a peer's shared or hybrid key becomes usable so the
+  // owner can retry messages that arrived before any key existed.
+  onKeyReady: ((peerUsername: string) => void) | undefined;
 
   constructor() {
     this.#keyPair = undefined;
@@ -49,10 +92,15 @@ export class E2eeSession {
     this.#mlkemIn = new Map();
     this.#mlkemCtSenders = new Map();
     this.#hybridKeys = new Map();
+    this.#hybridKeysB64 = new Map();
+    this.#sharedKeyB64 = new Map();
     this.#encapPending = new Set();
     this.#pendingCts = new Map();
     this.#pendingMlkemCts = new Map();
     this.#ownUsername = undefined;
+    this.#peersReady = undefined;
+    this.#purgedDuringLoad = new Set();
+    this.onKeyReady = undefined;
   }
 
   // Protocol v1: our own username decides who encapsulates. Plain string
@@ -75,18 +123,27 @@ export class E2eeSession {
 
   // Serialize keypair generation: multiple public-key exchanges can start
   // concurrently, and they must all use the same keypair.
+  // Version 2 adds the `peers` store; v1 databases are upgraded in place.
+  async #openDb(): Promise<IDBDatabase> {
+    if (typeof indexedDB === 'undefined') {
+      throw new Error('indexedDB unavailable');
+    }
+    return new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('scattered-keyhole-e2ee', 2);
+      req.onupgradeneeded = () => {
+        const d = req.result;
+        if (!d.objectStoreNames.contains('identity')) d.createObjectStore('identity');
+        if (!d.objectStoreNames.contains('peers')) d.createObjectStore('peers');
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
   async #loadPersistedKeyPair(): Promise<CryptoKeyPair | undefined> {
     if (typeof indexedDB === 'undefined') return undefined;
     try {
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const req = indexedDB.open('scattered-keyhole-e2ee', 1);
-        req.onupgradeneeded = () => {
-          const d = req.result;
-          if (!d.objectStoreNames.contains('identity')) d.createObjectStore('identity');
-        };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
+      const db = await this.#openDb();
       const tx = db.transaction('identity', 'readonly');
       const store = tx.objectStore('identity');
       const record = await new Promise<unknown>((resolve, reject) => {
@@ -106,15 +163,7 @@ export class E2eeSession {
     if (typeof indexedDB === 'undefined') return;
     try {
       const exported = await exportKeyPairJwk(keyPair);
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const req = indexedDB.open('scattered-keyhole-e2ee', 1);
-        req.onupgradeneeded = () => {
-          const d = req.result;
-          if (!d.objectStoreNames.contains('identity')) d.createObjectStore('identity');
-        };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
+      const db = await this.#openDb();
       const tx = db.transaction('identity', 'readwrite');
       const store = tx.objectStore('identity');
       store.put(exported, 'keypair');
@@ -125,6 +174,95 @@ export class E2eeSession {
       db.close();
     } catch {
       // Persistence is best-effort; fall back to ephemeral keys.
+    }
+  }
+
+  // First key access triggers the peer-key load; later callers await the
+  // same promise. Never started from the constructor — E2eeSession is
+  // constructed eagerly on every render in one call site.
+  async #ensurePeersLoaded(): Promise<void> {
+    if (this.#peersReady === undefined) {
+      this.#peersReady = this.#loadPersistedPeers();
+    }
+    return this.#peersReady;
+  }
+
+  async #loadPersistedPeers(): Promise<void> {
+    if (typeof indexedDB === 'undefined') return;
+    try {
+      const db = await this.#openDb();
+      const tx = db.transaction('peers', 'readonly');
+      const store = tx.objectStore('peers');
+      const records = await new Promise<PersistedPeer[]>((resolve, reject) => {
+        const r = store.getAll();
+        r.onsuccess = () => resolve((r.result ?? []) as PersistedPeer[]);
+        r.onerror = () => reject(r.error);
+      });
+      db.close();
+      for (const record of records) {
+        const peer = record?.peer;
+        if (typeof peer !== 'string' || peer.length === 0) continue;
+        if (this.#purgedDuringLoad.has(peer)) continue;
+        if (typeof record.publicKey === 'string') {
+          this.#peerPublicKeys.set(peer, record.publicKey);
+        }
+        if (typeof record.sharedKey === 'string') {
+          this.#sharedKeyB64.set(peer, record.sharedKey);
+          this.#sharedKeys.set(peer, await importAesKey(b64ToBytes(record.sharedKey)));
+        }
+        const hybrids = Array.isArray(record.hybridKeys)
+          ? record.hybridKeys.filter((k): k is string => typeof k === 'string')
+          : [];
+        const currentHybrid = hybrids[0];
+        if (currentHybrid !== undefined) {
+          this.#hybridKeysB64.set(peer, hybrids);
+          this.#hybridKeys.set(peer, await importAesKey(b64ToBytes(currentHybrid)));
+        }
+      }
+    } catch {
+      // Best-effort: without persisted keys the session behaves as before.
+    }
+  }
+
+  // Snapshot the current in-memory key material for one peer. Read-modify-
+  // write of a single record; concurrent writers are the same tab, and the
+  // callers await #ensurePeersLoaded first, so ordering is stable.
+  async #savePeerRecord(peerUsername: string): Promise<void> {
+    if (typeof indexedDB === 'undefined') return;
+    const record: PersistedPeer = { peer: peerUsername };
+    const publicKey = this.#peerPublicKeys.get(peerUsername);
+    const sharedKey = this.#sharedKeyB64.get(peerUsername);
+    const hybrids = this.#hybridKeysB64.get(peerUsername);
+    if (publicKey !== undefined) record.publicKey = publicKey;
+    if (sharedKey !== undefined) record.sharedKey = sharedKey;
+    if (hybrids !== undefined && hybrids.length > 0) record.hybridKeys = hybrids;
+    try {
+      const db = await this.#openDb();
+      const tx = db.transaction('peers', 'readwrite');
+      tx.objectStore('peers').put(record, peerUsername);
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    } catch {
+      // Best-effort persistence.
+    }
+  }
+
+  async #deletePeerRecord(peerUsername: string): Promise<void> {
+    if (typeof indexedDB === 'undefined') return;
+    try {
+      const db = await this.#openDb();
+      const tx = db.transaction('peers', 'readwrite');
+      tx.objectStore('peers').delete(peerUsername);
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    } catch {
+      // Best-effort persistence.
     }
   }
 
@@ -185,17 +323,23 @@ export class E2eeSession {
   }
 
   async deriveSharedSecret(peerUsername: string, peerPublicKeyBase64: string): Promise<CryptoKey> {
+    await this.#ensurePeersLoaded();
     const keyPair = await this.#getKeyPair();
     const peerKey = await importPublicKey(peerPublicKeyBase64);
     const ecdhBits = await deriveEcdhBits(keyPair.privateKey, peerKey);
     this.#ecdhBits.set(peerUsername, new Uint8Array(ecdhBits));
-    const sharedKey = await deriveSharedKey(keyPair.privateKey, peerKey);
+    const bits = await deriveSharedKeyBits(keyPair.privateKey, peerKey);
+    const sharedKey = await importAesKey(bits);
     this.#sharedKeys.set(peerUsername, sharedKey);
+    this.#sharedKeyB64.set(peerUsername, bytesToB64(bits));
     this.#peerPublicKeys.set(peerUsername, peerPublicKeyBase64);
+    this.#purgedDuringLoad.delete(peerUsername);
+    void this.#savePeerRecord(peerUsername);
     // Encapsulate only when protocol v1 makes us the initiator for this peer
     // (or skip — handlePeerPqPublicKey does it when the PQ key arrives later).
     void this.#maybeEncapsulate(peerUsername).catch(() => {});
     void this.#tryCombine(peerUsername);
+    this.onKeyReady?.(peerUsername);
     return sharedKey;
   }
 
@@ -235,6 +379,7 @@ export class E2eeSession {
     peerUsername: string,
     plaintext: string,
   ): Promise<{ readonly ciphertext: string; readonly iv: string }> {
+    await this.#ensurePeersLoaded();
     // Protocol v1: prefer the hybrid key once both sides have combined; the
     // ECDH-only key remains the fallback for peers still on the old path.
     const key = this.#hybridKeys.get(peerUsername) ?? this.#sharedKeys.get(peerUsername);
@@ -245,22 +390,38 @@ export class E2eeSession {
   }
 
   async decrypt(peerUsername: string, ciphertext: string, iv: string): Promise<string> {
+    await this.#ensurePeersLoaded();
     // Messages may have been encrypted before the hybrid key existed (or by
     // an old client without ML-KEM), so try the hybrid key first and fall
     // back to the ECDH-only key on authentication failure.
+    const candidates: CryptoKey[] = [];
     const hybrid = this.#hybridKeys.get(peerUsername);
-    if (hybrid !== undefined) {
-      try {
-        return await e2eeDecrypt(ciphertext, iv, hybrid);
-      } catch {
-        // Wrong key for this message — fall through to the ECDH-only key.
-      }
-    }
-    const key = this.#sharedKeys.get(peerUsername);
-    if (key === undefined) {
+    if (hybrid !== undefined) candidates.push(hybrid);
+    const shared = this.#sharedKeys.get(peerUsername);
+    if (shared !== undefined) candidates.push(shared);
+    const history = this.#hybridKeysB64.get(peerUsername) ?? [];
+    if (candidates.length === 0 && history.length === 0) {
       throw new Error(`No shared key for ${peerUsername}`);
     }
-    return e2eeDecrypt(ciphertext, iv, key);
+    let lastError: unknown;
+    for (const key of candidates) {
+      try {
+        return await e2eeDecrypt(ciphertext, iv, key);
+      } catch (error) {
+        // Wrong key for this message — try the next candidate.
+        lastError = error;
+      }
+    }
+    // Older hybrid keys (previous sessions) only matter when the current
+    // material failed — import them lazily; they are rarely needed.
+    for (const b64 of history) {
+      try {
+        return await e2eeDecrypt(ciphertext, iv, await importAesKey(b64ToBytes(b64)));
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('Decryption failed');
   }
 
   hasSharedKey(peerUsername: string): boolean {
@@ -332,6 +493,7 @@ export class E2eeSession {
   }
 
   async #tryCombine(peerUsername: string): Promise<void> {
+    await this.#ensurePeersLoaded();
     const ecdhBits = this.#ecdhBits.get(peerUsername);
     if (ecdhBits === undefined) return;
     // Protocol v1: the initiator combines with mlkemOut, the responder with
@@ -349,22 +511,30 @@ export class E2eeSession {
     const keyMaterial = await crypto.subtle.importKey('raw', combined, { name: 'HKDF' }, false, [
       'deriveBits',
     ]);
-    const bits = await crypto.subtle.deriveBits(
-      {
-        name: 'HKDF',
-        hash: 'SHA-256',
-        salt: new Uint8Array(0),
-        info: new TextEncoder().encode('scattered-keyhole-pq-hybrid-v1'),
-      },
-      keyMaterial,
-      256,
+    const bits = new Uint8Array(
+      await crypto.subtle.deriveBits(
+        {
+          name: 'HKDF',
+          hash: 'SHA-256',
+          salt: new Uint8Array(0),
+          info: new TextEncoder().encode('scattered-keyhole-pq-hybrid-v1'),
+        },
+        keyMaterial,
+        256,
+      ),
     );
-    const aesKey = await crypto.subtle.importKey('raw', bits, { name: 'AES-GCM' }, false, [
-      'encrypt',
-      'decrypt',
-    ]);
+    const aesKey = await importAesKey(bits);
     // The hybrid key is stored beside the ECDH-only key, never in place of it.
     this.#hybridKeys.set(peerUsername, aesKey);
+    // Keep the key list: every KEM transaction yields a fresh secret, so the
+    // previous session's key must survive for ciphertexts encrypted with it.
+    const b64 = bytesToB64(bits);
+    const previous = this.#hybridKeysB64.get(peerUsername) ?? [];
+    if (previous[0] !== b64) {
+      this.#hybridKeysB64.set(peerUsername, [b64, ...previous].slice(0, HYBRID_HISTORY_LIMIT));
+      void this.#savePeerRecord(peerUsername);
+    }
+    this.onKeyReady?.(peerUsername);
   }
 
   forgetSharedKey(peerUsername: string): void {
@@ -378,6 +548,14 @@ export class E2eeSession {
     this.#pendingCts.delete(peerUsername);
     this.#pendingMlkemCts.delete(peerUsername);
     this.#encapPending.delete(peerUsername);
+    this.#sharedKeyB64.delete(peerUsername);
+    this.#hybridKeysB64.delete(peerUsername);
+    // The peer may have re-keyed: a persisted record must not resurrect the
+    // stale material if the initial load is still in flight.
+    this.#purgedDuringLoad.add(peerUsername);
+    void this.#ensurePeersLoaded()
+      .then(() => this.#deletePeerRecord(peerUsername))
+      .catch(() => {});
   }
 
   // Public keys arrive asynchronously after a peer joins/reconnects. Wait a
@@ -387,6 +565,7 @@ export class E2eeSession {
     timeoutMs = 3000,
     intervalMs = 75,
   ): Promise<boolean> {
+    await this.#ensurePeersLoaded();
     if (this.hasSharedKey(peerUsername)) return true;
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {

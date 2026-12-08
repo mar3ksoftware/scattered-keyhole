@@ -151,6 +151,7 @@ class ChatController extends ChangeNotifier {
         _callTransportFactory = callTransportFactory ?? WebRtcCallTransport.new,
         _sfuTransportFactory = sfuTransportFactory ?? defaultSfuTransport,
         _audioSettings = audioSettings ?? AudioSettings.defaults {
+    _e2ee.onKeyReady = _handleE2eeKeyReady;
     _listen();
     connect();
   }
@@ -604,6 +605,7 @@ class ChatController extends ChangeNotifier {
     unawaited(_cleanupGroupCall());
     _socket.disconnect();
     _e2ee = E2eeSession();
+    _e2ee.onKeyReady = _handleE2eeKeyReady;
     _users.clear();
     _groups.clear();
     _directory.clear();
@@ -3281,23 +3283,38 @@ class ChatController extends ChangeNotifier {
     );
     _pendingPrivate[pending.key] = pending;
 
-    if (!_e2ee.hasSharedKey(decryptWith)) {
-      // Keep the ciphertext and decrypt once the key exchange completes.
-      final built = _privateMessage(
-        wire: message,
-        isOwn: isOwn,
-        plaintext: '[Encrypted]',
-        decryptionFailed: true,
-      );
-      if (!purge.shouldStoreAtIngestion(built.expiresAt, DateTime.now().millisecondsSinceEpoch)) {
-        _pendingPrivate.remove(pending.key);
-        return;
-      }
-      _upsertPrivate(pending, built);
-      _noteIncomingPrivate(message, isOwn: isOwn);
+    if (_e2ee.hasSharedKey(decryptWith)) {
+      unawaited(_resolvePrivate(pending));
       return;
     }
-    unawaited(_resolvePrivate(pending));
+    // No key in memory yet: show the deferred placeholder immediately and
+    // re-check once persisted keys finish loading — a flushed message from
+    // a previous session decrypts right after that. Otherwise the ciphertext
+    // waits for the key exchange.
+    final built = _privateMessage(
+      wire: message,
+      isOwn: isOwn,
+      plaintext: '[Encrypted]',
+      decryptionFailed: true,
+    );
+    if (!purge.shouldStoreAtIngestion(built.expiresAt, DateTime.now().millisecondsSinceEpoch)) {
+      _pendingPrivate.remove(pending.key);
+      return;
+    }
+    _upsertPrivate(pending, built);
+    _noteIncomingPrivate(message, isOwn: isOwn);
+    unawaited(_resolveAfterLoad(pending));
+  }
+
+  /// Re-checks a deferred ciphertext after the persisted peer keys load:
+  /// resolves it when a key is now available, otherwise leaves it pending
+  /// for the live key exchange.
+  Future<void> _resolveAfterLoad(_PendingPrivate pending) async {
+    await _e2ee.ensureLoaded();
+    if (_disposed) return;
+    if (!_pendingPrivate.containsKey(pending.key)) return;
+    if (!_e2ee.hasSharedKey(pending.decryptWith)) return;
+    await _resolvePrivate(pending);
   }
 
   Future<void> _resolvePrivate(_PendingPrivate pending) async {
@@ -3331,7 +3348,8 @@ class ChatController extends ChangeNotifier {
       );
     } catch (error) {
       if (_disposed) return;
-      // The shared key vanished mid-flight (peer rejoin); keep waiting.
+      // The shared key vanished mid-flight (peer rejoin) or has not
+      // arrived yet; keep waiting.
       if (error is StateError) return;
       final built = _privateMessage(
         wire: pending.wire,
@@ -3343,7 +3361,8 @@ class ChatController extends ChangeNotifier {
         _pendingPrivate.remove(pending.key);
         return;
       }
-      _pendingPrivate.remove(pending.key);
+      // Keep the pending entry: a hybrid key derived later in this session
+      // may still open the message — the placeholder flips on success.
       _upsertPrivate(pending, built);
       _noteIncomingPrivate(pending.wire, decryptionFailed: true, isOwn: pending.isOwn);
     }
@@ -3462,22 +3481,35 @@ class ChatController extends ChangeNotifier {
     );
     _pendingGroup[pending.key] = pending;
 
-    if (!_e2ee.hasSharedKey(pending.decryptWith)) {
-      final built = _groupMessage(
-        wire: message,
-        isOwn: isOwn,
-        plaintext: '[Encrypted]',
-        decryptionFailed: true,
-      );
-      if (purge.shouldStoreAtIngestion(built.expiresAt, DateTime.now().millisecondsSinceEpoch)) {
-        _upsert(_groupByGroup, message.groupId, pending.key, built);
-        _noteIncomingGroup(message, isOwn: isOwn);
-      } else {
-        _pendingGroup.remove(pending.key);
-      }
+    if (_e2ee.hasSharedKey(pending.decryptWith)) {
+      unawaited(_resolveGroup(pending));
       return;
     }
-    unawaited(_resolveGroup(pending));
+    // No key in memory yet: placeholder now, re-check after the persisted
+    // peer keys load (see _resolveAfterLoad for the DM path).
+    final built = _groupMessage(
+      wire: message,
+      isOwn: isOwn,
+      plaintext: '[Encrypted]',
+      decryptionFailed: true,
+    );
+    if (purge.shouldStoreAtIngestion(built.expiresAt, DateTime.now().millisecondsSinceEpoch)) {
+      _upsert(_groupByGroup, message.groupId, pending.key, built);
+      _noteIncomingGroup(message, isOwn: isOwn);
+      unawaited(_resolveGroupAfterLoad(pending));
+    } else {
+      _pendingGroup.remove(pending.key);
+    }
+  }
+
+  /// Re-checks a deferred group ciphertext after the persisted peer keys
+  /// load; leaves it pending for the live key exchange when still locked.
+  Future<void> _resolveGroupAfterLoad(_PendingGroup pending) async {
+    await _e2ee.ensureLoaded();
+    if (_disposed) return;
+    if (!_pendingGroup.containsKey(pending.key)) return;
+    if (!_e2ee.hasSharedKey(pending.decryptWith)) return;
+    await _resolveGroup(pending);
   }
 
   Future<void> _resolveGroup(_PendingGroup pending) async {
@@ -3522,7 +3554,8 @@ class ChatController extends ChangeNotifier {
         _pendingGroup.remove(pending.key);
         return;
       }
-      _pendingGroup.remove(pending.key);
+      // Keep the pending entry: a hybrid key derived later in this session
+      // may still open the message — the placeholder flips on success.
       _upsert(_groupByGroup, pending.wire.groupId, pending.key, built);
       _noteIncomingGroup(pending.wire, decryptionFailed: true, isOwn: pending.isOwn);
     }
@@ -3553,6 +3586,13 @@ class ChatController extends ChangeNotifier {
       expiresAt: unwrapped.expiresAt,
       isSystem: unwrapped.isSystem,
     );
+  }
+
+  /// E2EE session callback: a peer's shared or hybrid key just became
+  /// usable, so ciphertexts that arrived before any key existed (flushed
+  /// offline messages) retry now.
+  void _handleE2eeKeyReady(String peerUsername) {
+    _retryPendingDecryptions();
   }
 
   /// Re-runs decryption for every message still waiting on a shared key.
