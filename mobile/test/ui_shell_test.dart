@@ -233,4 +233,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.arrow_back), findsOneWidget);
   });
+
+  testWidgets('offline conversation partners render under Conversations',
+      (tester) async {
+    usePhoneSize(tester);
+    await pumpApp(tester, controller);
+    signIn(fake);
+    // No roster at all: dave only exists because he messaged us while away.
+    receivePrivate(
+      fake,
+      from: 'dave',
+      fromUserId: 'u-dave',
+      toUsername: 'me',
+      timestamp: DateTime(2026, 3, 5, 9, 30).millisecondsSinceEpoch,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('CONVERSATIONS'), findsOneWidget);
+    expect(find.text('dave'), findsOneWidget);
+    expect(find.text('No other users online'), findsNothing);
+
+    await tester.tap(find.text('dave'));
+    await tester.pumpAndSettle();
+    expect(controller.selectedPeer, 'dave');
+    expect(find.text('[Encrypted]'), findsOneWidget);
+  });
+
+  testWidgets('new-message dialog validates against the directory',
+      (tester) async {
+    usePhoneSize(tester);
+    await pumpApp(tester, controller);
+    seed();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('new-message')));
+    await tester.pumpAndSettle();
+    expect(find.text('New message'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'nobody');
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    expect(find.text('No such user'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '@alice');
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(controller.selectedPeer, 'alice');
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+  });
 }

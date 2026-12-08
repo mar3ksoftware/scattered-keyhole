@@ -85,10 +85,13 @@ export async function deriveEcdhBits(
   return crypto.subtle.deriveBits({ name: 'ECDH', public: peerPublicKey }, privateKey, 256);
 }
 
-export async function deriveSharedKey(
+// Raw HKDF output for the ECDH shared secret. Kept separate from the
+// CryptoKey so callers can persist the bits (the key itself is imported
+// non-extractable and can never be exported again).
+export async function deriveSharedKeyBits(
   privateKey: CryptoKey,
   peerPublicKey: CryptoKey,
-): Promise<CryptoKey> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const sharedSecret = await deriveEcdhBits(privateKey, peerPublicKey);
 
   const hkdfKey = await crypto.subtle.importKey('raw', sharedSecret, { name: 'HKDF' }, false, [
@@ -106,10 +109,21 @@ export async function deriveSharedKey(
     256,
   );
 
-  return crypto.subtle.importKey('raw', keyMaterial, { name: 'AES-GCM', length: 256 }, false, [
+  return new Uint8Array(keyMaterial);
+}
+
+export async function importAesKey(bits: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+  return crypto.subtle.importKey('raw', bits, { name: 'AES-GCM', length: 256 }, false, [
     'encrypt',
     'decrypt',
   ]);
+}
+
+export async function deriveSharedKey(
+  privateKey: CryptoKey,
+  peerPublicKey: CryptoKey,
+): Promise<CryptoKey> {
+  return importAesKey(await deriveSharedKeyBits(privateKey, peerPublicKey));
 }
 
 // ── Encryption / decryption ────────────────────────────────────────────

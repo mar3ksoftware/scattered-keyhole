@@ -138,6 +138,7 @@ type ChatAction =
   | { type: 'UPDATE_PRESENCE'; payload: { readonly userId: string; readonly lastActiveAt: number } }
   | { type: 'REMOVE_USER'; payload: string }
   | { type: 'ADD_MESSAGE'; payload: DecryptedMessage }
+  | { type: 'REPLACE_DM_MESSAGE'; payload: DecryptedMessage }
   | { type: 'SET_GROUPS'; payload: readonly GroupInfo[] }
   | { type: 'ADD_GROUP'; payload: GroupInfo }
   | { type: 'REMOVE_GROUP'; payload: string }
@@ -282,6 +283,17 @@ function reducer(state: ChatState, action: ChatAction): ChatState {
     }
     case 'ADD_MESSAGE':
       return { ...state, messages: [...state.messages, action.payload] };
+    case 'REPLACE_DM_MESSAGE': {
+      // A deferred decryption succeeded: swap the placeholder for the real
+      // content, but never clobber a message that was later edited.
+      const incoming = action.payload;
+      return {
+        ...state,
+        messages: state.messages.map((message) =>
+          message.id === incoming.id && message.decryptionFailed ? incoming : message,
+        ),
+      };
+    }
     case 'SET_GROUPS':
       // Normalized on ingress: old servers omit description/disappearing.
       return { ...state, groups: action.payload.map(normalizeGroupInfo) };
@@ -877,6 +889,39 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   const [groupCall, setGroupCall] = useState<GroupCallSnapshot>(EMPTY_GROUP_CALL);
   const groupCallRef = useRef<GroupCallController | null>(null);
   const stateRef = useRef(state);
+  // ── Deferred DM decryption ──
+  // A flushed offline message (or one racing the key exchange on a fresh
+  // login) can arrive before any key for its peer exists. Keep the wire
+  // payload around and retry whenever the peer's key becomes usable; the
+  // placeholder row is swapped in place by REPLACE_DM_MESSAGE.
+  const pendingDecryptsRef = useRef(
+    new Map<
+      string,
+      { readonly msg: PrivateMessage; readonly isOwn: boolean; readonly decryptWith: string }
+    >(),
+  );
+  const retryPendingDecrypts = useCallback((peerUsername: string) => {
+    const pending = pendingDecryptsRef.current;
+    if (pending.size === 0) return;
+    for (const [id, entry] of [...pending]) {
+      if (entry.decryptWith !== peerUsername) continue;
+      void e2eeRef.current
+        .decrypt(entry.decryptWith, entry.msg.ciphertext, entry.msg.iv)
+        .then((plaintext) => {
+          pending.delete(id);
+          const built = buildDecryptedMessage(entry.msg, plaintext, false, entry.isOwn);
+          if (!shouldStoreAtIngestion(built.expiresAt, Date.now())) return;
+          dispatch({ type: 'REPLACE_DM_MESSAGE', payload: built });
+        })
+        .catch(() => {
+          // Still no usable key — the placeholder stays; the next key
+          // event for this peer tries again.
+        });
+    }
+  }, []);
+  // Rebind on every render so the current session (including the one
+  // recreated by logout) always holds the latest retry handler.
+  e2eeRef.current.onKeyReady = retryPendingDecrypts;
   const pendingGuestRef = useRef<string | null>(null);
   // Kept in memory only — never persisted to storage.
   const credentialsRef = useRef<StoredCredentials | null>(null);
@@ -1068,12 +1113,14 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     clearTypingTimers();
     dispatch({ type: 'CLEAR_TYPING' });
     pendingOps.clear();
+    pendingDecryptsRef.current.clear();
     lastReceiptRef.current = {};
     teardownGroupCall();
     socketRef.current.disconnect();
     e2eeRef.current = new E2eeSession();
+    e2eeRef.current.onKeyReady = retryPendingDecrypts;
     dispatch({ type: 'LOGOUT' });
-  }, [clearTypingTimers, pendingOps, stopTyping, teardownGroupCall]);
+  }, [clearTypingTimers, pendingOps, retryPendingDecrypts, stopTyping, teardownGroupCall]);
 
   // Highest timestamp of a message received from this peer (C2 upTo).
   const computeUpTo = useCallback((peer: string): number | undefined => {
@@ -2144,9 +2191,18 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
           dispatch({ type: 'ADD_MESSAGE', payload: built });
           noteIncomingDm(msg, built, isOwn);
         },
-        () => {
-          const built = buildDecryptedMessage(msg, '[Decryption failed]', true, isOwn);
+        (error) => {
+          // Keep the ciphertext: a flushed offline message may beat the key
+          // exchange, and a late hybrid key can still open it.
+          const noKey = error instanceof Error && error.message.startsWith('No shared key');
+          const built = buildDecryptedMessage(
+            msg,
+            noKey ? '[Encrypted]' : '[Decryption failed]',
+            true,
+            isOwn,
+          );
           if (!shouldStoreAtIngestion(built.expiresAt, Date.now())) return;
+          pendingDecryptsRef.current.set(msg.id, { msg, isOwn, decryptWith });
           dispatch({ type: 'ADD_MESSAGE', payload: built });
           noteIncomingDm(msg, built, isOwn);
         },

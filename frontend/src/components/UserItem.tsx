@@ -1,19 +1,24 @@
 import { useChat } from '../context/ChatContext';
-import type { UserInfo } from '../types';
 
 type UserItemProps = {
-  readonly user: UserInfo;
+  readonly username: string;
   readonly isActive: boolean;
   readonly isSelected: boolean;
   readonly onSelect: (username: string) => void;
   readonly onViewProfile?: ((username: string) => void) | undefined;
 };
 
-export function UserItem({ user, isActive, isSelected, onSelect, onViewProfile }: UserItemProps) {
+export function UserItem({
+  username,
+  isActive,
+  isSelected,
+  onSelect,
+  onViewProfile,
+}: UserItemProps) {
   const { unread, displayNameOf } = useChat();
-  const entry = unread[`dm:${user.username}`];
+  const entry = unread[`dm:${username}`];
   const count = entry?.count ?? 0;
-  const displayName = displayNameOf(user.username);
+  const displayName = displayNameOf(username);
 
   return (
     <div
@@ -25,7 +30,7 @@ export function UserItem({ user, isActive, isSelected, onSelect, onViewProfile }
     >
       <button
         type="button"
-        onClick={() => onSelect(user.username)}
+        onClick={() => onSelect(username)}
         className="flex min-w-0 flex-1 items-center gap-3 text-left"
       >
         <span
@@ -38,9 +43,9 @@ export function UserItem({ user, isActive, isSelected, onSelect, onViewProfile }
           <span className="block text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
             {displayName}
           </span>
-          {displayName !== user.username && (
+          {displayName !== username && (
             <span className="block text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 truncate">
-              {user.username}
+              {username}
             </span>
           )}
         </span>
@@ -48,8 +53,8 @@ export function UserItem({ user, isActive, isSelected, onSelect, onViewProfile }
       {onViewProfile !== undefined && (
         <button
           type="button"
-          onClick={() => onViewProfile(user.username)}
-          aria-label={`View profile of ${user.username}`}
+          onClick={() => onViewProfile(username)}
+          aria-label={`View profile of ${username}`}
           className="shrink-0 rounded-lg p-1 text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 transition-colors hover:bg-zinc-100/60 dark:bg-zinc-800/60 hover:text-zinc-800 dark:text-zinc-200"
         >
           <svg

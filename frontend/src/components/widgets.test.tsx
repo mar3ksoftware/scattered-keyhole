@@ -274,6 +274,8 @@ test('user list splits Active now from Idle by lastActiveAt', () => {
   const fakeChat = {
     user: { userId: 'u-alice', username: 'alice', isGuest: false },
     unread: {},
+    messages: [],
+    directory: ['alice', 'bob', 'carol'],
     displayNameOf: (username: string) => username,
   } as unknown as ChatContextValue;
 
@@ -311,6 +313,71 @@ test('user list splits Active now from Idle by lastActiveAt', () => {
   // Active dot is emerald; idle dots are zinc.
   assert.ok(html.includes('bg-emerald-400'), 'active dot');
   assert.ok(html.includes('bg-zinc-400'), 'idle dot');
+});
+
+test('user list surfaces offline conversation partners under Conversations', () => {
+  const now = Date.now();
+  const fakeChat = {
+    user: { userId: 'u-alice', username: 'alice', isGuest: false },
+    unread: {},
+    directory: ['alice', 'bob', 'dave'],
+    messages: [
+      {
+        id: 'm1',
+        from: 'u-dave',
+        fromUsername: 'dave',
+        to: 'u-alice',
+        toUsername: 'alice',
+        plaintext: 'hi',
+        body: 'hi',
+        reply: null,
+        edited: false,
+        deleted: false,
+        timestamp: now - 60_000,
+        isOwn: false,
+        decryptionFailed: false,
+      },
+      {
+        id: 'm2',
+        from: 'u-bob',
+        fromUsername: 'bob',
+        to: 'u-alice',
+        toUsername: 'alice',
+        plaintext: 'yo',
+        body: 'yo',
+        reply: null,
+        edited: false,
+        deleted: false,
+        timestamp: now - 5_000,
+        isOwn: false,
+        decryptionFailed: false,
+      },
+    ],
+    displayNameOf: (username: string) => username,
+  } as unknown as ChatContextValue;
+
+  const html = render(
+    <ChatContext.Provider value={fakeChat}>
+      <UserList
+        users={[
+          {
+            userId: 'u-bob',
+            username: 'bob',
+            socketId: 's1',
+            joinedAt: now - 600_000,
+            lastActiveAt: now - 5_000,
+          },
+        ]}
+        selectedUser={null}
+        onSelectUser={() => {}}
+      />
+    </ChatContext.Provider>,
+  );
+  const convIdx = html.indexOf('Conversations');
+  assert.ok(convIdx > -1, 'offline partners get their own section');
+  assert.ok(html.indexOf('dave') > convIdx, 'dave (offline) renders under Conversations');
+  assert.ok(html.indexOf('bob') < convIdx, 'bob is online, listed only under Online');
+  assert.ok(html.includes('New message'), 'new-message composer is present');
 });
 
 test('pinned messages modal lists each slot with excerpt and Unpin', () => {

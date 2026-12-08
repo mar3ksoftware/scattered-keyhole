@@ -207,6 +207,7 @@ class _ConversationListState extends State<ConversationList> {
     required List<UserInfo> users,
     required String? selectedPeer,
   }) {
+    final controller = widget.controller;
     final now = DateTime.now().millisecondsSinceEpoch;
     final active = <UserInfo>[
       for (final user in users)
@@ -216,6 +217,20 @@ class _ConversationListState extends State<ConversationList> {
       for (final user in users)
         if (now - (user.lastActiveAt ?? user.joinedAt) >= _activeWindowMs) user,
     ];
+    // Offline conversation partners: peers we have exchanged messages with
+    // who are neither online nor ourselves, newest conversation first.
+    final onlineNames = <String>{for (final user in users) user.username};
+    final me = controller.me?.username;
+    final conversations = <MapEntry<String, int>>[];
+    for (final peer in controller.conversationPeers) {
+      if (peer == me || onlineNames.contains(peer)) continue;
+      var lastTs = 0;
+      for (final message in controller.messagesForPeer(peer)) {
+        if (message.timestamp > lastTs) lastTs = message.timestamp;
+      }
+      conversations.add(MapEntry(peer, lastTs));
+    }
+    conversations.sort((a, b) => b.value.compareTo(a.value));
     return Column(
       children: [
         Padding(
@@ -232,12 +247,29 @@ class _ConversationListState extends State<ConversationList> {
                 ),
               ),
               const Spacer(),
+              IconButton(
+                // Start a DM with anyone in the directory, online or not.
+                key: const Key('new-message'),
+                tooltip: 'New message',
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(28, 28),
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(
+                  Icons.edit_outlined,
+                  size: 16,
+                  color: AppColors.textMuted,
+                ),
+                onPressed: _promptNewMessage,
+              ),
+              const SizedBox(width: 8),
               _CountPill(count: users.length),
             ],
           ),
         ),
         Expanded(
-          child: users.isEmpty
+          child: users.isEmpty && conversations.isEmpty
               ? const EmptyState(
                   icon: Icons.person_outline,
                   title: 'No other users online',
@@ -246,7 +278,7 @@ class _ConversationListState extends State<ConversationList> {
               : ListView(
                   padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
                   children: [
-                    if (active.isNotEmpty) ...[
+                    if (users.isNotEmpty && active.isNotEmpty) ...[
                       const _SectionHeader(label: 'ACTIVE NOW'),
                       for (final user in active)
                         _buildUserRow(
@@ -255,7 +287,7 @@ class _ConversationListState extends State<ConversationList> {
                           isActive: true,
                         ),
                     ],
-                    if (idle.isNotEmpty) ...[
+                    if (users.isNotEmpty && idle.isNotEmpty) ...[
                       const _SectionHeader(label: 'IDLE'),
                       for (final user in idle)
                         _buildUserRow(
@@ -264,11 +296,57 @@ class _ConversationListState extends State<ConversationList> {
                           isActive: false,
                         ),
                     ],
+                    if (conversations.isNotEmpty) ...[
+                      const _SectionHeader(label: 'CONVERSATIONS'),
+                      for (final entry in conversations)
+                        _buildConversationRow(
+                          entry.key,
+                          selectedPeer: selectedPeer,
+                        ),
+                    ],
                   ],
                 ),
         ),
       ],
     );
+  }
+
+  /// Offline conversation partner row (no roster entry: they are not
+  /// connected, so presence/unread come from stored messages instead).
+  Widget _buildConversationRow(
+    String username, {
+    required String? selectedPeer,
+  }) {
+    final controller = widget.controller;
+    final target = ConversationTarget.dm(username);
+    final displayName = controller.displayNameOf(username);
+    return _RosterRow(
+      key: ValueKey('offline-$username'),
+      selected: selectedPeer == username,
+      onTap: () => widget.onSelectPeer(username),
+      onLongPress: () => showProfileQuickViewSheet(
+        context,
+        controller: controller,
+        username: username,
+      ),
+      leading: const _PresenceDot(active: false),
+      title: displayName,
+      subtitle: displayName == username ? null : username,
+      badge: controller.unreadBadgeFor(target),
+      mention: controller.hasMentionFor(target),
+    );
+  }
+
+  /// Small dialog: type a username from the directory to open the DM.
+  Future<void> _promptNewMessage() async {
+    final username = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) =>
+          _NewMessageDialog(controller: widget.controller),
+    );
+    if (username != null && mounted) {
+      widget.onSelectPeer(username);
+    }
   }
 
   /// One roster row: display name title (username subtitle when they differ)
@@ -424,6 +502,71 @@ class _ConversationListState extends State<ConversationList> {
 }
 
 // ── Row building blocks ──────────────────────────────────────────────────
+
+/// Dialog body for [_promptNewMessage]: owns its text controller so
+/// disposal happens with the widget, not while the route animates out.
+class _NewMessageDialog extends StatefulWidget {
+  const _NewMessageDialog({required this.controller});
+
+  final ChatController controller;
+
+  @override
+  State<_NewMessageDialog> createState() => _NewMessageDialogState();
+}
+
+class _NewMessageDialogState extends State<_NewMessageDialog> {
+  final TextEditingController _input = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _input.text.trim().replaceFirst(RegExp('^@'), '');
+    final problem = name.isEmpty
+        ? 'Enter a username'
+        : name == widget.controller.me?.username
+            ? 'That is you'
+            : !widget.controller.directory.contains(name)
+                ? 'No such user'
+                : null;
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    Navigator.of(context).pop(name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('New message'),
+      content: TextField(
+        controller: _input,
+        autofocus: true,
+        textInputAction: TextInputAction.go,
+        decoration: InputDecoration(
+          labelText: 'Username',
+          errorText: _error,
+        ),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Open'),
+        ),
+      ],
+    );
+  }
+}
 
 class _ListTab extends StatelessWidget {
   const _ListTab({

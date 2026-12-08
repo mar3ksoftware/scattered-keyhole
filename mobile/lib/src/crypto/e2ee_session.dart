@@ -56,6 +56,25 @@ class E2eeSession {
   final Map<String, void Function(Uint8List ct)> _mlkemCtSenders =
       <String, void Function(Uint8List ct)>{};
 
+  // ── Durable peer keys ──────────────────────────────────────────────────
+  // Raw AES key bits (base64) persisted per peer so ciphertext from an
+  // earlier session — flushed offline messages, group history — still
+  // decrypts after a reload. The PQ hybrid half changes every session, so
+  // the derived keys are stored instead of re-derived. Best-effort: any
+  // failure falls back to in-memory-only behaviour.
+  static const String _peerKeyPrefix = 'e2ee_peer_key_';
+  static const int _hybridHistoryLimit = 6;
+  final Map<String, String> _sharedKeyB64 = <String, String>{};
+  final Map<String, List<String>> _hybridKeysB64 = <String, List<String>>{};
+  // Peers forgotten before the load finished: their persisted records are
+  // stale (the peer may have re-keyed) and must not be rehydrated.
+  final Set<String> _purgedDuringLoad = <String>{};
+  Future<void>? _peersLoaded;
+
+  /// Called whenever a peer's shared or hybrid key becomes usable, so the
+  /// owner can retry messages that arrived before any key existed.
+  void Function(String peerUsername)? onKeyReady;
+
   /// Returns the P-256 keypair, generating it once and serializing concurrent
   /// callers so every key exchange uses the same identity.
   static const String _prefsKey = 'e2ee_identity_scalar';
@@ -251,16 +270,28 @@ class E2eeSession {
   /// are both present. Re-runs whenever a part arrives, so out-of-order
   /// delivery is safe (protocol v1 rule 7).
   Future<void> _tryCombine(String peerUsername) async {
+    await ensureLoaded();
     final ecdhBits = _ecdhBits[peerUsername];
     if (ecdhBits == null) return;
     final mlkemSecret = isInitiator(peerUsername)
         ? _mlkemOut[peerUsername]
         : _mlkemIn[peerUsername];
     if (mlkemSecret == null) return;
-    _hybridKeys[peerUsername] = await deriveHybridKey(
+    final hybridKey = await deriveHybridKey(
       ecdhBits: ecdhBits,
       mlkemSecret: mlkemSecret,
     );
+    _hybridKeys[peerUsername] = hybridKey;
+    // Every KEM transaction yields a fresh secret, so keep the previous
+    // session's key: ciphertexts encrypted with it must still decrypt.
+    final encoded = base64Encode(hybridKey.bytes);
+    final previous = _hybridKeysB64[peerUsername] ?? const <String>[];
+    if (previous.isEmpty || previous.first != encoded) {
+      _hybridKeysB64[peerUsername] =
+          <String>[encoded, ...previous].take(_hybridHistoryLimit).toList();
+      unawaited(_savePeerRecord(peerUsername));
+    }
+    onKeyReady?.call(peerUsername);
   }
 
   /// Whether the hybrid (ECDH + ML-KEM) key is available for [peerUsername].
@@ -281,6 +312,7 @@ class E2eeSession {
     String peerUsername,
     String peerPublicKeyBase64,
   ) async {
+    await ensureLoaded();
     final keyPair = await _getKeyPair();
     final peerKey = await crypto.importPublicKey(peerPublicKeyBase64);
     final bits = await crypto.deriveEcdhBits(keyPair, peerKey);
@@ -289,11 +321,15 @@ class E2eeSession {
     // (kept separately: they are the first half of the PQ hybrid material).
     final sharedKey = await crypto.hkdfSha256(inputKeyMaterial: bits);
     _sharedKeys[peerUsername] = sharedKey;
+    _sharedKeyB64[peerUsername] = base64Encode(sharedKey.bytes);
     _peerPublicKeys[peerUsername] = peerPublicKeyBase64;
+    _purgedDuringLoad.remove(peerUsername);
+    unawaited(_savePeerRecord(peerUsername));
     // The peer's ML-KEM key may already be known: encapsulate now if we are
     // the initiator (never blocks the ECDH key from becoming usable).
     unawaited(_ignoreErrors(_maybeEncapsulate(peerUsername)));
     unawaited(_ignoreErrors(_tryCombine(peerUsername)));
+    onKeyReady?.call(peerUsername);
     return sharedKey;
   }
 
@@ -306,6 +342,7 @@ class E2eeSession {
     String peerUsername,
     String plaintext,
   ) async {
+    await ensureLoaded();
     final key = _hybridKeys[peerUsername] ?? _sharedKeys[peerUsername];
     if (key == null) {
       throw StateError('No shared key for $peerUsername');
@@ -325,19 +362,39 @@ class E2eeSession {
     String ciphertext,
     String iv,
   ) async {
+    await ensureLoaded();
+    // Try the current hybrid key, then the ECDH-only key, then hybrid keys
+    // from earlier sessions — a queued offline message may have been
+    // encrypted before the current session's keys existed.
+    final candidates = <SharedKey>[];
     final hybrid = _hybridKeys[peerUsername];
-    if (hybrid != null) {
-      try {
-        return await crypto.decrypt(ciphertext, iv, hybrid);
-      } on E2eeDecryptionException {
-        // Wrong key for this message — fall through to the ECDH-only key.
-      }
-    }
-    final key = _sharedKeys[peerUsername];
-    if (key == null) {
+    if (hybrid != null) candidates.add(hybrid);
+    final shared = _sharedKeys[peerUsername];
+    if (shared != null) candidates.add(shared);
+    final history = _hybridKeysB64[peerUsername] ?? const <String>[];
+    if (candidates.isEmpty && history.isEmpty) {
       throw StateError('No shared key for $peerUsername');
     }
-    return crypto.decrypt(ciphertext, iv, key);
+    Object? lastError;
+    for (final key in candidates) {
+      try {
+        return await crypto.decrypt(ciphertext, iv, key);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    for (final encoded in history) {
+      try {
+        return await crypto.decrypt(
+          ciphertext,
+          iv,
+          SharedKey.fromBytes(base64Decode(encoded)),
+        );
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError ?? StateError('No shared key for $peerUsername');
   }
 
   bool hasSharedKey(String peerUsername) =>
@@ -345,6 +402,7 @@ class E2eeSession {
 
   /// Safety number (Tier-6): fingerprint of the two identity public keys.
   Future<String?> getSafetyNumber(String peerUsername) async {
+    await ensureLoaded();
     final peerKey = _peerPublicKeys[peerUsername];
     if (peerKey == null) return null;
     final ownKey = await getPublicKey();
@@ -375,6 +433,16 @@ class E2eeSession {
     _pendingOutgoingCts.remove(peerUsername);
     _pendingIncomingCts.remove(peerUsername);
     _encapPending.remove(peerUsername);
+    _sharedKeyB64.remove(peerUsername);
+    _hybridKeysB64.remove(peerUsername);
+    // The peer may have re-keyed: a persisted record must not resurrect the
+    // stale material if the initial load is still in flight.
+    _purgedDuringLoad.add(peerUsername);
+    unawaited(
+      ensureLoaded()
+          .then((_) => _deletePeerRecord(peerUsername))
+          .catchError((_) {}),
+    );
   }
 
   /// Waits up to [timeoutMs] for a shared key to arrive, polling every
@@ -387,6 +455,9 @@ class E2eeSession {
     int timeoutMs = 3000,
     int intervalMs = 75,
   }) async {
+    // Deliberately does not await ensureLoaded(): the poll below observes
+    // persisted keys as soon as the background load finishes, and blocking
+    // on storage here would stall the send timeout behind slow I/O.
     if (hasSharedKey(peerUsername)) return true;
 
     final deadline = DateTime.now().millisecondsSinceEpoch + timeoutMs;
@@ -395,6 +466,73 @@ class E2eeSession {
       if (hasSharedKey(peerUsername)) return true;
     }
     return hasSharedKey(peerUsername);
+  }
+
+  // ── Peer key persistence ───────────────────────────────────────────────
+
+  /// Completes once persisted peer keys have been loaded (or the attempt
+  /// failed). Every key read/write awaits this so a load can never clobber
+  /// a key derived while it was still in flight.
+  Future<void> ensureLoaded() => _peersLoaded ??= _loadPersistedPeers();
+
+  Future<void> _loadPersistedPeers() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in prefs.getKeys()) {
+        if (!key.startsWith(_peerKeyPrefix)) continue;
+        final peer = key.substring(_peerKeyPrefix.length);
+        if (peer.isEmpty || _purgedDuringLoad.contains(peer)) continue;
+        final raw = prefs.getString(key);
+        if (raw == null || raw.isEmpty) continue;
+        final record = jsonDecode(raw);
+        if (record is! Map<String, dynamic>) continue;
+        final pub = record['pub'];
+        if (pub is String) _peerPublicKeys[peer] = pub;
+        final shared = record['shared'];
+        if (shared is String) {
+          _sharedKeyB64[peer] = shared;
+          _sharedKeys[peer] = SharedKey.fromBytes(base64Decode(shared));
+        }
+        final hybrids = record['hybrids'];
+        if (hybrids is List) {
+          final keys = <String>[for (final h in hybrids) if (h is String) h];
+          final current = keys.isEmpty ? null : keys.first;
+          if (current != null) {
+            _hybridKeysB64[peer] = keys;
+            _hybridKeys[peer] = SharedKey.fromBytes(base64Decode(current));
+          }
+        }
+      }
+    } catch (_) {
+      // Best-effort: without persisted keys the session behaves as before.
+    }
+  }
+
+  /// Snapshots the current key material for [peer]. The record is built
+  /// synchronously so concurrent saves of different peers never race (each
+  /// peer owns its own prefs key).
+  Future<void> _savePeerRecord(String peer) {
+    final record = <String, dynamic>{};
+    final pub = _peerPublicKeys[peer];
+    if (pub != null) record['pub'] = pub;
+    final shared = _sharedKeyB64[peer];
+    if (shared != null) record['shared'] = shared;
+    final hybrids = _hybridKeysB64[peer];
+    if (hybrids != null && hybrids.isNotEmpty) record['hybrids'] = hybrids;
+    final encoded = jsonEncode(record);
+    return _bestEffortPrefs((prefs) => prefs.setString('$_peerKeyPrefix$peer', encoded));
+  }
+
+  Future<void> _deletePeerRecord(String peer) =>
+      _bestEffortPrefs((prefs) => prefs.remove('$_peerKeyPrefix$peer'));
+
+  Future<void> _bestEffortPrefs(Future<void> Function(SharedPreferences prefs) op) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await op(prefs);
+    } catch (_) {
+      // Best-effort persistence (no plugin in unit tests, storage full…).
+    }
   }
 
   static Future<void> _ignoreErrors(Future<void> future) async {
