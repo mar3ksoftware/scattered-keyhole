@@ -54,6 +54,21 @@ test('settings menu disables the options for non-admin group members', () => {
   assert.ok(html.includes('aria-checked="true"'));
 });
 
+test('privacy mode disables Off and states the default in the menu', () => {
+  // Effective timer with privacy mode: unset conversations read as 24 hours.
+  const html = render(
+    <ConversationSettingsMenu timerSeconds={86_400} privacyOnly onSelect={() => {}} />,
+  );
+  assert.ok(html.includes('Privacy mode: conversations without a timer disappear after 24 hours.'));
+  // Only "Off" is unavailable; the other presets stay selectable.
+  assert.equal(count(html, 'disabled=""'), 1);
+  assert.ok(html.includes('aria-checked="true"'), '24 hours shows as checked');
+  // Without privacy mode nothing changes.
+  const plain = render(<ConversationSettingsMenu timerSeconds={0} onSelect={() => {}} />);
+  assert.equal(count(plain, 'disabled=""'), 0);
+  assert.ok(!plain.includes('Privacy mode:'));
+});
+
 test('settings menu shows Edit group only for admins', () => {
   const hidden = render(
     <ConversationSettingsMenu timerSeconds={0} onSelect={() => {}} canEditGroup={false} />,

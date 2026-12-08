@@ -225,6 +225,19 @@ void main() {
     expect(timerSecondsOf(<GroupInfo>[group], const <String, int>{}, missingGroup), 0);
   });
 
+  test('effectiveTimerSeconds applies the privacy default only to unset timers', () {
+    // Privacy mode off: exact current behavior, default stays durable.
+    expect(effectiveTimerSeconds(0, false), 0);
+    expect(effectiveTimerSeconds(86400, false), 86400);
+    // Privacy mode on: unset conversations expire after 24 hours...
+    expect(effectiveTimerSeconds(0, true), privacyDefaultSeconds);
+    expect(effectiveTimerSeconds(0, true), 86400);
+    // ...explicit timers (including longer ones) always win.
+    expect(effectiveTimerSeconds(86400, true), 86400);
+    expect(effectiveTimerSeconds(604800, true), 604800);
+    expect(effectiveTimerSeconds(2592000, true), 2592000);
+  });
+
   // ── group_meta ────────────────────────────────────────────────────────
   test('group_meta validation rules', () {
     expect(isValidGroupName(''), isFalse);

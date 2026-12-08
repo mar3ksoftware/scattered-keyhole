@@ -40,9 +40,11 @@ and descriptions, when you are online, and that you are sending *something*
 (metadata). TLS protects this from outsiders on the network, but the server
 operator can see it.
 
-**Ephemeral by default:** by default messages are not stored. If you send a
-message to someone who is offline, delivery fails and you are told. Nothing is
-queued. Closing or restarting the server wipes everything in memory.
+**Ephemeral by default:** by default messages are not stored. Direct messages
+to someone who is offline are held as ciphertext only - at most 500 per
+recipient, deleted after 30 days or the moment they are handed over. Group
+messages are never queued: delivery fails and you are told. Closing or
+restarting the server wipes everything else kept in memory.
 
 **Optional persistence:** a server host can turn on "persistent rooms." In those
 rooms messages and media are saved in encrypted form so history survives a
@@ -74,6 +76,9 @@ persistence is allowed at all.
 
 ### Privacy & control
 - Guest and account authentication; optional 4–6 digit PIN.
+- Privacy mode (per device): one toggle makes every conversation without an
+  explicit timer disappear after 24 hours - text, images, voice notes and
+  video included - and blocks Android screenshots of the app.
 - Group administration: admins add and remove members; the creator cannot be
   removed or kicked.
 - Vote-to-kick: a simple majority within 60 seconds removes a member.
@@ -262,21 +267,62 @@ reaches all others identically. All crypto happens on the client.
 
 ## Data & privacy
 
-**What the server stores:** accounts (username + bcrypt hash + optional PIN hash
-in SQLite); attachment ciphertext in memory (16 MiB per file, 512 MB / 1000
-files, 24 h TTL, wiped on restart); guest usernames in a small directory table;
-ciphertext in persistent rooms (opt-in, host-controlled).
+### Threat model
 
-**What the server never stores:** message bodies in ephemeral rooms, session
-state beyond the in-memory registry, private keys.
+Three attacker positions, in the order they are defended against:
 
-**What the server sees (metadata):** usernames, group membership, presence,
-public keys, group names/descriptions, timer settings. TLS protects these from
-network observers only — not from the server operator.
+1. **Network observer** (anyone on the path between a client and the server):
+   sees only TLS-encrypted traffic, plus connection timing and sizes. Cannot
+   read or modify messages without breaking TLS.
+2. **Server operator / host**: sees all metadata listed below and every
+   ciphertext it relays or stores, but never message plaintext, media
+   plaintext, call media, or private keys - those are created and stay on
+   devices. Persistent rooms hold ciphertext only and exist only if the host
+   opts in.
+3. **Someone holding your device**: a logged-in session is protected by your
+   device unlock alone. Privacy mode (per device) blocks Android screenshots
+   and recents previews of the app and makes timerless conversations expire
+   after 24 hours. Web browsers cannot block screenshots.
 
-**Accepted limitations:** no offline storage in ephemeral rooms (sender gets a
-delivery failure); stale guest identity after registration; no certificate
-automation; forward secrecy applies only to ephemeral rooms.
+**Out of scope:** a compromised client device or build, a recipient who
+screenshot or re-records on their own screen, traffic analysis beyond coarse
+TLS metadata, and attackers with root or admin access on your device.
+
+### What the server stores
+
+- Accounts (username + bcrypt hash + optional PIN hash) in SQLite.
+- Attachment ciphertext in memory only (16 MiB per file, 512 MB / 1000 files,
+  24 h TTL, wiped on restart).
+- Guest usernames in a small directory table.
+- Ciphertext in persistent rooms (opt-in, host-controlled).
+- Offline direct-message ciphertext in SQLite (max 500 per recipient, 30-day
+  TTL, deleted the moment it is delivered).
+
+### Metadata minimization audit
+
+Everything the server can see, why it must exist, and how it is kept to a
+minimum:
+
+| Metadata | Why it exists | Minimization |
+| --- | --- | --- |
+| Usernames, password/PIN hashes | Login and message routing | No email, phone number or profile is ever requested; only bcrypt hashes are stored |
+| Presence and typing signals | Knowing when a peer can receive | Relayed live, never persisted |
+| Public keys | E2EE key agreement | Published once per account; only the current key, no key history |
+| Group membership | Routing group ciphertext | Visible to members; no hidden membership lists |
+| Group names/descriptions | Shown in group lists | Stored per group only; no other group content |
+| Disappearing-timer settings | All members must agree on expiry | One integer per conversation; nothing else |
+| Attachment ciphertext + descriptors | Fetching and decrypting media | Memory only, 24 h TTL, descriptor carries only id, key, iv and digest |
+| Offline DM ciphertext queue | Delivery to reconnecting peers | Ciphertext only, capped at 500 per recipient, 30-day TTL, deleted on delivery |
+| Persistent-room ciphertext | Opt-in history across restarts | Off by default; host-controlled per room |
+
+### Accepted limitations
+
+- Group messages are not queued: a member who is offline misses them.
+- Stale guest identity after registration.
+- No certificate automation (bring your own TLS).
+- Forward secrecy applies only to ephemeral rooms.
+- A server restart clears in-memory state (presence, DM timers, attachment
+  ciphertext); queued direct messages survive in SQLite as ciphertext only.
 
 ## How E2EE works
 
@@ -296,7 +342,7 @@ Group messages use the same scheme: the sender encrypts once per recipient.
 ```bash
 cd backend
 bun install
-bun test          # 346 tests
+bun test          # 354 tests
 bun run typecheck
 ```
 
@@ -306,7 +352,7 @@ cd frontend
 npm install
 npm run typecheck
 npx biome check .
-npm test          # 102 tests
+npm test          # 116 tests
 ```
 
 ### Flutter app
@@ -315,7 +361,7 @@ cd mobile
 export PATH="$HOME/fvm/default/bin:$PATH"
 flutter pub get
 flutter analyze
-flutter test      # 342 tests
+flutter test      # 355 tests
 ```
 
 ## Tech stack

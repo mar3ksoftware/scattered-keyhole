@@ -8,6 +8,7 @@ import 'package:scattered_keyhole/src/crypto/e2ee_session.dart';
 import 'package:scattered_keyhole/src/models/models.dart';
 import 'package:scattered_keyhole/src/net/chat_events.dart';
 import 'package:scattered_keyhole/src/state/chat_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'call_test_support.dart';
 import 'chat_controller_test.dart' show FakeSocketService;
@@ -21,6 +22,9 @@ void main() {
   late bool failSfuConnect;
 
   setUp(() {
+    // Prefs load at construction; the real plugin channel never replies
+    // inside a test, so back it with the in-memory store.
+    SharedPreferences.setMockInitialValues(<String, Object>{});
     socket = FakeSocketService();
     transports = <FakeCallTransport>[];
     sfus = <FakeSfuTransport>[];

@@ -17,6 +17,8 @@ type ChatHeaderProps = {
   // to every member but only enabled where the user may change it.
   readonly timerSeconds?: number | undefined;
   readonly timerDisabled?: boolean | undefined;
+  // Privacy-only mode: the menu disables "Off" and explains the default.
+  readonly privacyOnly?: boolean | undefined;
   readonly onSelectTimer?: ((seconds: number) => void) | undefined;
   readonly canEditGroup?: boolean | undefined;
   readonly onEditGroup?: (() => void) | undefined;
@@ -58,6 +60,7 @@ export function ChatHeader({
   onMembersClick,
   timerSeconds,
   timerDisabled,
+  privacyOnly,
   onSelectTimer,
   canEditGroup,
   onEditGroup,
@@ -152,6 +155,7 @@ export function ChatHeader({
             <ConversationSettingsMenu
               timerSeconds={timerSeconds ?? 0}
               disabled={timerDisabled}
+              privacyOnly={privacyOnly}
               onSelect={pickTimer}
               canEditGroup={canEditGroup}
               topology={groupTopology}

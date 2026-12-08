@@ -107,6 +107,18 @@ class _MobileSettingsSheetState extends State<MobileSettingsSheet> {
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
               const SizedBox(height: 12),
               SwitchListTile(
+                key: const Key('privacy-mode'),
+                title: const Text('Privacy mode (this device)'),
+                subtitle: const Text(
+                  'When on, conversations without a timer disappear after 24 hours - text, images, voice notes and video clips included. You can still pick another timer per conversation. Turn it off to keep messages by default.',
+                ),
+                value: widget.controller.privacyOnly,
+                onChanged: (v) {
+                  widget.controller.setPrivacyOnly(v);
+                  setState(() {});
+                },
+              ),
+              SwitchListTile(
                 title: const Text('Mute all notifications'),
                 value: widget.controller.notifMuted,
                 onChanged: (v) {

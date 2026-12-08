@@ -13,6 +13,7 @@ Future<int?> showConversationSettingsSheet(
   BuildContext context, {
   int timerSeconds = 0,
   bool disabled = false,
+  bool privacyOnly = false,
   bool canEditGroup = false,
   VoidCallback? onEditGroup,
   String? topology,
@@ -25,11 +26,13 @@ Future<int?> showConversationSettingsSheet(
 }) async {
   int resolvedTimer = timerSeconds;
   bool resolvedDisabled = disabled;
+  bool resolvedPrivacyOnly = privacyOnly;
   bool resolvedCanEdit = canEditGroup;
   VoidCallback? resolvedEdit = onEditGroup;
 
   if (controller != null && target != null) {
     resolvedTimer = controller.timerSecondsFor(target);
+    resolvedPrivacyOnly = controller.privacyOnly;
     resolvedDisabled = !isAdminOf(controller.groups, controller.me?.username, target);
   }
   if (group != null) {
@@ -49,6 +52,7 @@ Future<int?> showConversationSettingsSheet(
         child: ConversationSettingsMenu(
           timerSeconds: resolvedTimer,
           disabled: resolvedDisabled,
+          privacyOnly: resolvedPrivacyOnly,
           canEditGroup: resolvedCanEdit,
           onEditGroup: resolvedEdit == null
               ? null

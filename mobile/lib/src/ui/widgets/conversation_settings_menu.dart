@@ -11,6 +11,7 @@ class ConversationSettingsMenu extends StatelessWidget {
     super.key,
     this.timerSeconds = 0,
     this.disabled = false,
+    this.privacyOnly = false,
     this.onSelect,
     this.onSelectTimer,
     this.canEditGroup = false,
@@ -23,6 +24,10 @@ class ConversationSettingsMenu extends StatelessWidget {
 
   final int timerSeconds;
   final bool disabled;
+
+  /// Privacy-only mode: the "Off" option is unavailable and the 24h
+  /// default is spelled out, so the menu never shows a hidden default.
+  final bool privacyOnly;
   final void Function(int seconds)? onSelect;
   final void Function(int seconds)? onSelectTimer;
   final bool canEditGroup;
@@ -63,9 +68,21 @@ class ConversationSettingsMenu extends StatelessWidget {
             ),
           ),
         ),
+        if (privacyOnly)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: Text(
+              'Privacy mode: conversations without a timer disappear after 24 hours.',
+              style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+            ),
+          ),
         for (final option in timerOptions)
           TextButton(
-            onPressed: disabled ? null : () => _select(option.seconds),
+            // Privacy mode makes "Off" unavailable: everything without an
+            // explicit timer expires (see privacyOnly).
+            onPressed: disabled || (privacyOnly && option.seconds == 0)
+                ? null
+                : () => _select(option.seconds),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [

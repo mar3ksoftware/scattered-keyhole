@@ -32,6 +32,20 @@ export function embedsExpiry(seconds: number): boolean {
   return seconds > 0;
 }
 
+// Privacy-only mode (the privacy dial): conversations with no explicit
+// timer disappear after this default. Per-device switch, so the value is
+// applied at send/display time rather than stored per conversation.
+export const PRIVACY_DEFAULT_SECONDS = 86_400;
+
+// Effective timer for a conversation: an explicit timer always wins;
+// otherwise privacy-only mode applies the default so unconfigured
+// conversations still expire. Plainly shown in the timer menu, never
+// silently applied to a conversation the user set to a real value.
+export function effectiveTimerSeconds(base: number, privacyOnly: boolean): number {
+  if (base > 0 || !privacyOnly) return base;
+  return PRIVACY_DEFAULT_SECONDS;
+}
+
 // The timer currently in force for a conversation: groups read the
 // GroupInfo field, DMs the client-side map keyed like every other
 // conversation key. Missing entries mean the timer is off.

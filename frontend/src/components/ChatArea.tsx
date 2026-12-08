@@ -3,6 +3,7 @@ import { useChat } from '../context/ChatContext';
 import { conversationKeyFor } from '../lib/conversation';
 import { replyExcerptFor } from '../lib/envelope';
 import { isAdminOf } from '../lib/permissions';
+import { effectiveTimerSeconds } from '../lib/timer';
 import type {
   ConversationTarget,
   DecryptedGroupMessage,
@@ -113,6 +114,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
     setGroupTopology,
     setGroupPersistent,
     loadGroupHistory,
+    privacyOnly,
   } = useChat();
   const [showMembers, setShowMembers] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -258,7 +260,9 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
         : undefined;
 
   // Tier-3: who may change this conversation's settings (admin in groups,
-  // either participant in DMs) and the current timer value.
+  // either participant in DMs) and the current timer value. The displayed
+  // value is the effective one: privacy-only mode supplies the 24h default
+  // for conversations without an explicit timer.
   const canAdmin =
     conversationTarget !== null && user !== null
       ? isAdminOf(groups, user.username, conversationTarget)
@@ -266,9 +270,12 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
   const timerSeconds =
     conversationTarget === null
       ? 0
-      : conversationTarget.kind === 'group'
-        ? (selectedGroupInfo?.disappearing ?? 0)
-        : (dmDisappearing[`dm:${conversationTarget.username}`] ?? 0);
+      : effectiveTimerSeconds(
+          conversationTarget.kind === 'group'
+            ? (selectedGroupInfo?.disappearing ?? 0)
+            : (dmDisappearing[`dm:${conversationTarget.username}`] ?? 0),
+          privacyOnly,
+        );
 
   // Group call controls: the header shows the live state only for the room
   // currently open; another room's live call keeps this entry point inert.
@@ -307,6 +314,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
         }
         timerSeconds={timerSeconds}
         timerDisabled={conversationTarget?.kind === 'group' && !canAdmin}
+        privacyOnly={privacyOnly}
         onSelectTimer={
           conversationTarget !== null
             ? (seconds) => setDisappearing(conversationTarget, seconds)

@@ -20,6 +20,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as webrtc;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../calls/call_transport.dart';
 import '../calls/sfu_transport.dart';
@@ -28,6 +29,7 @@ import '../crypto/e2ee_session.dart';
 import '../crypto/media_crypto.dart';
 import '../models/models.dart';
 import '../net/media_client.dart';
+import '../net/secure_screen.dart';
 import './audio_settings.dart';
 import './audio_devices.dart';
 import './quick_login.dart';
@@ -152,6 +154,7 @@ class ChatController extends ChangeNotifier {
         _sfuTransportFactory = sfuTransportFactory ?? defaultSfuTransport,
         _audioSettings = audioSettings ?? AudioSettings.defaults {
     _e2ee.onKeyReady = _handleE2eeKeyReady;
+    unawaited(_loadPrivacyMode());
     _listen();
     connect();
   }
@@ -209,6 +212,12 @@ class ChatController extends ChangeNotifier {
   AudioSettings _audioSettings;
 
   bool _notifMuted = false;
+  // ── Privacy-only mode (per device) ──────────────────────────────────────
+  // The privacy dial: when on, conversations without an explicit timer
+  // send with the 24h default. Loaded lazily from prefs (best-effort) and
+  // applied to every outgoing exp stamp via _effectiveTimerFor.
+  bool _privacyOnly = false;
+  bool _privacyTouched = false;
 
   final Set<String> _starredIds = <String>{};
 
@@ -486,9 +495,17 @@ class ChatController extends ChangeNotifier {
   Map<String, int> get dmDisappearing =>
       Map<String, int>.unmodifiable(_dmDisappearing);
 
-  /// Timer seconds currently in force for [target].
-  int timerSecondsFor(ConversationTarget target) =>
-      timerSecondsOf(_groups, _dmDisappearing, target);
+  /// Timer seconds currently in force for [target]: the stored value, or
+  /// the privacy-mode default when no timer is set.
+  int timerSecondsFor(ConversationTarget target) => _effectiveTimerFor(target);
+
+  /// Effective timer for [target]: privacy-only mode supplies the 24h
+  /// default when no explicit timer is set. Send stamps and the timer menu
+  /// both read this, so what the user sees is what actually expires.
+  int _effectiveTimerFor(ConversationTarget target) => effectiveTimerSeconds(
+        timerSecondsOf(_groups, _dmDisappearing, target),
+        _privacyOnly,
+      );
 
   Future<String?> safetyNumberFor(String peerUsername) =>
       _e2ee.getSafetyNumber(peerUsername);
@@ -832,7 +849,7 @@ class ChatController extends ChangeNotifier {
     Map<String, dynamic>? reply,
   }) {
     final exp = expForTimer(
-      timerSecondsOf(_groups, _dmDisappearing, ConversationTarget.dm(toUsername)),
+      _effectiveTimerFor(ConversationTarget.dm(toUsername)),
       DateTime.now().millisecondsSinceEpoch,
     );
     return _sendEncrypted(toUsername, wrapTextEnvelope(body, reply, exp));
@@ -878,7 +895,7 @@ class ChatController extends ChangeNotifier {
     Map<String, dynamic>? reply,
   }) {
     final exp = expForTimer(
-      timerSecondsOf(_groups, _dmDisappearing, ConversationTarget.group(groupId)),
+      _effectiveTimerFor(ConversationTarget.group(groupId)),
       DateTime.now().millisecondsSinceEpoch,
     );
     return _sendGroupEncrypted(groupId, wrapTextEnvelope(body, reply, exp));
@@ -1086,7 +1103,7 @@ class ChatController extends ChangeNotifier {
     }
     if (normalizedName != null) envelopeParts['name'] = normalizedName;
     final exp = expForTimer(
-      timerSecondsOf(_groups, _dmDisappearing, target),
+      _effectiveTimerFor(target),
       DateTime.now().millisecondsSinceEpoch,
     );
     if (exp != null) envelopeParts['exp'] = exp;
@@ -1194,7 +1211,7 @@ class ChatController extends ChangeNotifier {
     List<String> options,
   ) {
     final exp = expForTimer(
-      timerSecondsOf(_groups, _dmDisappearing, ConversationTarget.dm(toUsername)),
+      _effectiveTimerFor(ConversationTarget.dm(toUsername)),
       DateTime.now().millisecondsSinceEpoch,
     );
     final envelope = wrapPollEnvelope(question, options, exp);
@@ -1209,7 +1226,7 @@ class ChatController extends ChangeNotifier {
     List<String> options,
   ) {
     final exp = expForTimer(
-      timerSecondsOf(_groups, _dmDisappearing, ConversationTarget.group(groupId)),
+      _effectiveTimerFor(ConversationTarget.group(groupId)),
       DateTime.now().millisecondsSinceEpoch,
     );
     final envelope = wrapPollEnvelope(question, options, exp);
@@ -1430,6 +1447,43 @@ class ChatController extends ChangeNotifier {
       ),
     );
     _notify();
+  }
+
+  /// Privacy-only mode (per device): conversations without an explicit
+  /// timer send with the 24h default. Part of the privacy dial - one
+  /// toggle in either direction, no hidden defaults.
+  bool get privacyOnly => _privacyOnly;
+
+  /// Switches this device between durable default and ephemeral default;
+  /// persisted best-effort and mirrored to the screenshot-blocking window
+  /// flag where the platform allows it.
+  void setPrivacyOnly(bool value) {
+    if (_privacyOnly == value) return;
+    _privacyTouched = true;
+    _privacyOnly = value;
+    unawaited(_ignoreErrors(_persistPrivacyMode(value)));
+    unawaited(SecureScreen.set(value));
+    _notify();
+  }
+
+  Future<void> _persistPrivacyMode(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('privacy_mode', value);
+  }
+
+  /// Best-effort initial load. A toggle made while the read is still in
+  /// flight wins over the stored value so the switch never flickers back.
+  Future<void> _loadPrivacyMode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final loaded = prefs.getBool('privacy_mode') ?? false;
+      if (_privacyTouched || loaded == _privacyOnly) return;
+      _privacyOnly = loaded;
+      if (loaded) await SecureScreen.set(true);
+      _notify();
+    } catch (_) {
+      // Best-effort: without prefs the dial simply starts off.
+    }
   }
 
   Set<String> get starredIds => Set<String>.unmodifiable(_starredIds);

@@ -17,6 +17,7 @@ import 'package:scattered_keyhole/src/net/media_client.dart';
 import 'package:scattered_keyhole/src/net/socket_service.dart';
 import 'package:scattered_keyhole/src/state/chat_controller.dart';
 import 'package:scattered_keyhole/src/utils/envelope.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ui_test_support.dart' show FakeMediaClient;
 
@@ -683,6 +684,9 @@ void main() {
   late ChatController controller;
 
   setUp(() {
+    // Fresh prefs per test: peer-key and privacy-mode persistence write to
+    // the mock store, which must never leak into the next test.
+    SharedPreferences.setMockInitialValues(<String, Object>{});
     fake = FakeSocketService();
     media = FakeMediaClient();
     controller = ChatController(
@@ -1098,6 +1102,42 @@ void main() {
       expect(sent, isFalse);
       expect(controller.error, 'Secure session not ready. Please try again.');
       expect(fake.countOf(ChatEvents.messageSend), 0);
+    });
+
+    test('privacy mode stamps a 24h exp on timerless sends, off reverts', () async {
+      signInAs('u-alice', 'alice');
+      final bob = E2eeSession();
+      await establishKeyWith(bob, 'bob');
+      final target = ConversationTarget.dm('bob');
+      expect(controller.timerSecondsFor(target), 0, reason: 'durable default');
+
+      controller.setPrivacyOnly(true);
+      expect(controller.privacyOnly, isTrue);
+      expect(
+          controller.timerSecondsFor(target), 86400,
+          reason: 'unset conversations read as the 24h privacy default');
+
+      expect(await controller.sendMessage('bob', 'quiet message'), isTrue);
+      final on =
+          fake.payloadsOf(ChatEvents.messageSend).single as EncryptedMessagePayload;
+      final onEnvelope = parseEnvelope(
+        await bob.decrypt('alice', on.ciphertext, on.iv),
+      );
+      final now = DateTime.now().millisecondsSinceEpoch;
+      expect(onEnvelope.expiresAt, isNotNull);
+      expect(onEnvelope.expiresAt!, greaterThanOrEqualTo(now + 86400 * 1000 - 10_000));
+      expect(onEnvelope.expiresAt!, lessThanOrEqualTo(now + 86400 * 1000 + 10_000));
+
+      // One toggle back: durable default, no exp stamped.
+      controller.setPrivacyOnly(false);
+      expect(controller.privacyOnly, isFalse);
+      expect(controller.timerSecondsFor(target), 0);
+      expect(await controller.sendMessage('bob', 'durable message'), isTrue);
+      final off = fake.payloadsOf(ChatEvents.messageSend).last as EncryptedMessagePayload;
+      final offEnvelope = parseEnvelope(
+        await bob.decrypt('alice', off.ciphertext, off.iv),
+      );
+      expect(offEnvelope.expiresAt, isNull);
     });
 
     test('our own echoed message decrypts with the recipient key', () async {
