@@ -432,6 +432,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           final seconds = await showConversationSettingsSheet(
                             context,
                             timerSeconds: _controller.timerSecondsFor(target),
+                            privacyOnly: _controller.privacyOnly,
                             disabled: target.isGroup
                                 ? !(group?.isAdmin(_controller.me?.username) ??
                                     false)

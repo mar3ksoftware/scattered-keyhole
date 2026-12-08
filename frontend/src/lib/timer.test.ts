@@ -4,6 +4,7 @@ import type { ConversationTarget, GroupInfo } from '../types';
 import { expForTimer } from './envelope';
 import {
   applyDisappearing,
+  effectiveTimerSeconds,
   embedsExpiry,
   isPresetSeconds,
   TIMER_OPTIONS,
@@ -89,4 +90,16 @@ test('applyDisappearing updates a known group and ignores unknown ones', () => {
   assert.equal(applyDisappearing(next, 'group:grp-1', 2_592_000), next);
   // Unknown group: untouched.
   assert.equal(applyDisappearing(state, 'group:ghost', 86_400), state);
+});
+
+test('effectiveTimerSeconds applies the privacy default only to unset timers', () => {
+  // Privacy mode off: exact current behavior, default stays durable.
+  assert.equal(effectiveTimerSeconds(0, false), 0);
+  assert.equal(effectiveTimerSeconds(86_400, false), 86_400);
+  // Privacy mode on: unset conversations expire after 24 hours...
+  assert.equal(effectiveTimerSeconds(0, true), 86_400);
+  // ...explicit timers (including longer ones) always win.
+  assert.equal(effectiveTimerSeconds(86_400, true), 86_400);
+  assert.equal(effectiveTimerSeconds(604_800, true), 604_800);
+  assert.equal(effectiveTimerSeconds(2_592_000, true), 2_592_000);
 });

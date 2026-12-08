@@ -18,6 +18,7 @@ import 'package:scattered_keyhole/src/net/chat_events.dart';
 import 'package:scattered_keyhole/src/net/media_client.dart';
 import 'package:scattered_keyhole/src/net/socket_service.dart';
 import 'package:scattered_keyhole/src/state/chat_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// In-memory [SocketService] that records emits and lets tests fire inbound
 /// events directly at the registered listeners. Mirrors the fake used by
@@ -747,12 +748,24 @@ GroupInfo groupInfo({
 ///
 /// Pass [callTransportFactory] to drive the 1:1 call flow without a WebRTC
 /// platform channel.
+// Controllers read device-local prefs (privacy mode, peer keys) at
+// construction; widget tests run in a fake-async zone where the real
+// plugin channel never replies, so the in-memory store must back them.
+// Installed once per test file: resetting on every construction would
+// wipe values a test just persisted (e.g. the saved server address).
+// Tests that need a fresh store call setMockInitialValues themselves.
+var _prefsBacked = false;
+
 ChatController makeController(
   FakeSocketService fake, {
   CallTransport Function()? callTransportFactory,
   SfuTransport Function()? sfuTransportFactory,
   AudioSettings? audioSettings,
 }) {
+  if (!_prefsBacked) {
+    _prefsBacked = true;
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+  }
   return ChatController(
     socket: fake,
     e2ee: E2eeSession(),

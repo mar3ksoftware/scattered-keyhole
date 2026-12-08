@@ -6,6 +6,8 @@ type ConversationSettingsMenuProps = {
   readonly timerSeconds: number;
   // Groups: visible to all members, only admins may change the value (spec C).
   readonly disabled?: boolean | undefined;
+  // Privacy-only mode: "Off" is unavailable and the default is spelled out.
+  readonly privacyOnly?: boolean | undefined;
   readonly onSelect: (seconds: number) => void;
   readonly canEditGroup?: boolean | undefined;
   readonly onEditGroup?: (() => void) | undefined;
@@ -29,6 +31,7 @@ const TOPOLOGY_CHOICES: readonly { readonly value: CallTopology; readonly label:
 export function ConversationSettingsMenu({
   timerSeconds,
   disabled,
+  privacyOnly,
   onSelect,
   canEditGroup,
   onEditGroup,
@@ -46,13 +49,18 @@ export function ConversationSettingsMenu({
       <p className="px-2 py-1 text-xs font-medium text-zinc-500 dark:text-zinc-500 dark:text-zinc-500">
         Disappearing messages
       </p>
+      {privacyOnly === true && (
+        <p className="px-2 pb-1 text-xs text-zinc-500 dark:text-zinc-500">
+          Privacy mode: conversations without a timer disappear after 24 hours.
+        </p>
+      )}
       {TIMER_OPTIONS.map((option) => (
         <button
           key={option.seconds}
           type="button"
           role="menuitemradio"
           aria-checked={timerSeconds === option.seconds}
-          disabled={disabled === true}
+          disabled={disabled === true || (privacyOnly === true && option.seconds === 0)}
           onClick={() => onSelect(option.seconds)}
           className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70 disabled:cursor-not-allowed disabled:opacity-40"
         >

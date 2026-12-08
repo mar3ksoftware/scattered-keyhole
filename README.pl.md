@@ -41,10 +41,12 @@ odszyfrowywane tylko przez osoby, do ktorych je wysylasz.
 i opisy grup, kiedy jestes online oraz fakt, ze wysylasz *cos* (metadane).
 TLS chroni to przed obserwatorami sieci, ale nie przed operatorem serwera.
 
-**Efemeryczne domyslnie:** domyslnie wiadomosci nie sa przechowywane. Jesli
-wyslesz wiadomosc do uzytkownika offline, dostarczenie zawiedzie i zostaniesz
-o tym poinformowany. Nic nie jest kolejkowane. Zamkniecie lub restart serwera
-kasuje wszystko w pamieci.
+**Efemeryczne domyslnie:** domyslnie wiadomosci nie sa przechowywane.
+Wiadomosci prywatne do uzytkownika offline sa przechowywane tylko jako
+szyfrogram - maksymalnie 500 na odbiorce, kasowane po 30 dniach albo w chwili
+dostarczenia. Wiadomosci grupowe nigdy nie sa kolejkowane: dostarczenie
+zawiedzie i zostajesz o tym poinformowany. Zamkniecie lub restart serwera
+kasuje wszystko inne trzymane w pamieci.
 
 **Opcjonalna trwalosc:** host serwera moze wlaczyc "pokoje trwale". W tych
 pokojach wiadomosci i media sa zapisywane w formie szyfrogramu, wiec historia
@@ -76,6 +78,10 @@ decyduje, czy trwalosc jest w ogole dozwolona.
 
 ### Prywatnosc i kontrola
 - Uwierzytelnianie goscia i konta; opcjonalny PIN 4-6 cyfr.
+- Tryb prywatnosci (na tym urzadzeniu): jeden wlacznik sprawia, ze kazda
+  rozmowa bez jawnego timera znika po 24 godzinach - tekst, zdjecia, notatki
+  glosowe i filmy wlacznie - a zrzuty ekranu aplikacji na Androidzie sa
+  blokowane.
 - Administracja grupami: admini dodaja i usuwaja czlonkow; tworca nie moze
   zostac usuniety ani wyrzucony.
 - Glosowanie o wyrzucenie: zwykla wiekszosc w 60 sekund.
@@ -257,22 +263,64 @@ kryptografia dzieje sie na kliencie.
 
 ## Dane i prywatnosc
 
-**Co serwer przechowuje:** konta (nazwa + hash bcrypt + opcjonalny hash PIN
-w SQLite); szyfrogramy zalacznikow w pamieci (16 MiB na plik, 512 MB / 1000
-plikow, TTL 24h, kasowane przy restarcie); nazwy gosci w malej tabeli
-katalogowej; szyfrogram w pokojach trwalych (opcjonalne, kontrola hosta).
+### Model zagrozen
 
-**Czego serwer nigdy nie przechowuje:** tresci wiadomosci w pokojach
-efemerycznych, stan sesji poza rejestrem w pamieci, klucze prywatne.
+Trzy pozycje atakujacego, w kolejnosci obrony:
 
-**Co serwer widzi (metadane):** nazwy uzytkownikow, czlonkostwo grup,
-obecnosc, klucze publiczne, nazwy i opisy grup, ustawienia timerow. TLS
-chroni to przed obserwatorami sieci - nie przed operatorem serwera.
+1. **Obserwator sieci** (ktokolwiek na trasie miedzy klientem a serwerem):
+   widzi tylko ruch szyfrowany TLS oraz czas i rozmiary polaczen. Nie moze
+   czytac ani modyfikowac wiadomosci bez zlamania TLS.
+2. **Operator serwera / host:** widzi wszystkie metadane wymienione ponizej
+   i kazdy szyfrogram, ktory przekazuje lub przechowuje, ale nigdy tresci
+   wiadomosci, tresci mediow, mediow polaczen ani kluczy prywatnych - te
+   powstaja i pozostaja na urzadzeniach. Pokoje trwale trzymaja tylko
+   szyfrogram i istnieja tylko jesli host je wlaczy.
+3. **Ktos z twoim urzadzeniem:** zalogowana sesja jest chroniona wylacznie
+   przez odblokowanie urzadzenia. Tryb prywatnosci (na tym urzadzeniu)
+   blokuje zrzuty ekranu i podglad aplikacji w ostatnio uzywanych na
+   Androidzie oraz sprawia, ze rozmowy bez timera wygadaja po 24 godzinach.
+   Przegladarki nie moga blokowac zrzutow ekranu.
 
-**Znane ograniczenia:** brak przechowywania offline w pokojach efemerycznych
-(nadawca dostaje blad dostarczenia); nieaktualna tozsamosc goscia po
-rejestracji; brak automatyzacji certyfikatow; forward secrecy dotyczy tylko
-pokojow efemerycznych.
+**Poza zakresem:** skompromitowane urzadzenie lub build klienta, odbiorca
+ktory robi zrzut lub nagrywa wlasny ekran, analiza ruchu poza zgrubnymi
+metadanymi TLS oraz atakujacy z uprawnieniami root lub admin na twoim
+urzadzeniu.
+
+### Co serwer przechowuje
+
+- Konta (nazwa + hash bcrypt + opcjonalny hash PIN) w SQLite.
+- Szyfrogramy zalacznikow w pamieci (16 MiB na plik, 512 MB / 1000 plikow,
+  TTL 24h, kasowane przy restarcie).
+- Nazwy gosci w malej tabeli katalogowej.
+- Szyfrogram w pokojach trwalych (opcjonalne, kontrola hosta).
+- Szyfrogram wiadomosci prywatnych dla odbiorcow offline w SQLite
+  (maks. 500 na odbiorce, TTL 30 dni, kasowany w chwili dostarczenia).
+
+### Audyt minimalizacji metadanych
+
+Wszystko, co serwer moze zobaczyc, po co to istnieje i jak jest ograniczane:
+
+| Metadane | Po co istnieje | Minimalizacja |
+| --- | --- | --- |
+| Nazwy uzytkownikow, hashow hasel/PIN | Logowanie i routowanie wiadomosci | Nigdy nie prosimy o email, telefon ani profil; przechowywane tylko hashowe bcrypt |
+| Obecnosc i sygnaly pisania | Wiedziec, kiedy peer moze odbierac | Przekazywane na zywo, nigdy nie zapisywane |
+| Klucze publiczne | Uzgodnienie klucza E2EE | Publikowane raz na konto; tylko biezacy klucz, bez historii kluczy |
+| Czlonkostwo grup | Routowanie szyfrogramu grupowego | Widoczne dla czlonkow; brak ukrytych list czlonkow |
+| Nazwy i opisy grup | Pokazywane na listach grup | Zapisywane per grupa; nic wiecej z tresci grup |
+| Ustawienia timerow znikajacych | Wszyscy czlonkowie musza zgadzac sie na wygasanie | Jeden integer per rozmowa; nic wiecej |
+| Szyfrogram zalacznikow + deskryptory | Pobieranie i odszyfrowywanie mediow | Tylko pamiec, TTL 24h; deskryptor niesie wylacznie id, klucz, iv i skrot |
+| Kolejka szyfrogramu wiadomosci prywatnych | Dostarczenie po polaczeniu odbiorcy | Tylko szyfrogram, limit 500 na odbiorce, TTL 30 dni, kasowany przy dostarczeniu |
+| Szyfrogram pokojow trwalych | Opcjonalna historia przez restarty | Domyslne wylaczone; kontrola hosta per pokoj |
+
+### Znane ograniczenia
+
+- Wiadomosci grupowe nie sa kolejkowane: czlonek offline je pomija.
+- Nieaktualna tozsamosc goscia po rejestracji.
+- Brak automatyzacji certyfikatow (wlacz wlasciwe TLS).
+- Forward secrecy dotyczy tylko pokojow efemerycznych.
+- Restart serwera kasuje stan w pamieci (obecnosc, timery DM, szyfrogramy
+  zalacznikow); kolejkowane wiadomosci prywatne przetrwaja w SQLite w formie
+  szyfrogramu.
 
 ## Jak dziala E2EE
 
@@ -293,7 +341,7 @@ odbiorce.
 ```bash
 cd backend
 bun install
-bun test          # 346 testow
+bun test          # 354 testow
 bun run typecheck
 ```
 
@@ -303,7 +351,7 @@ cd frontend
 npm install
 npm run typecheck
 npx biome check .
-npm test          # 102 testow
+npm test          # 116 testow
 ```
 
 ### Aplikacja Flutter
@@ -312,7 +360,7 @@ cd mobile
 export PATH="$HOME/fvm/default/bin:$PATH"
 flutter pub get
 flutter analyze
-flutter test      # 342 testow
+flutter test      # 355 testow
 ```
 
 ## Stack technologiczny

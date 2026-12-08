@@ -36,6 +36,19 @@ String timerLabelFor(int seconds) {
 /// only a timer > 0 stamps one, computed at wrap time by `expForTimer`.
 bool embedsExpiry(int seconds) => seconds > 0;
 
+/// Privacy-only mode (the privacy dial): conversations with no explicit
+/// timer disappear after this default. Per-device switch, applied at
+/// send/display time rather than stored per conversation.
+const int privacyDefaultSeconds = 86400;
+
+/// Effective timer for a conversation: an explicit timer always wins;
+/// otherwise privacy-only mode applies the default so unconfigured
+/// conversations still expire. Shown plainly in the timer menu.
+int effectiveTimerSeconds(int base, bool privacyOnly) {
+  if (base > 0 || !privacyOnly) return base;
+  return privacyDefaultSeconds;
+}
+
 /// The timer currently in force for a conversation: groups read the
 /// [GroupInfo] field, DMs the client-side map keyed like every other
 /// conversation key. Missing entries mean the timer is off.

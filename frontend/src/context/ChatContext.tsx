@@ -43,7 +43,12 @@ import { validateProfile } from '../lib/profile';
 import { createPttController, isTypingTarget, type PttController } from '../lib/ptt';
 import { purgeExpired, shouldStoreAtIngestion, startPurgeInterval } from '../lib/purge';
 import { getSocket } from '../lib/socket';
-import { applyDisappearing, isPresetSeconds, timerSecondsOf } from '../lib/timer';
+import {
+  applyDisappearing,
+  effectiveTimerSeconds,
+  isPresetSeconds,
+  timerSecondsOf,
+} from '../lib/timer';
 import type {
   CallTopology,
   ConversationTarget,
@@ -788,6 +793,9 @@ export type ChatContextValue = {
   readonly loadStarred: () => void;
   readonly notifMuted: boolean;
   readonly setNotifMuted: (muted: boolean) => void;
+  // Privacy-only mode (per device): default-ephemeral conversations.
+  readonly privacyOnly: boolean;
+  readonly setPrivacyOnly: (next: boolean) => void;
   readonly promoteMember: (groupId: string, username: string) => void;
   readonly demoteMember: (groupId: string, username: string) => void;
   readonly redactMessage: (target: ConversationTarget, targetId: string) => void;
@@ -878,6 +886,16 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     }
   });
   const [notifMuted, setNotifMutedState] = useState<boolean>(false);
+  // Privacy-only mode (per device): conversations with no explicit timer
+  // send with the 24h default. Persisted so the dial survives reloads.
+  const [privacyOnly, setPrivacyOnlyState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('sk.privacyMode') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const privacyOnlyRef = useRef(privacyOnly);
   const [starredIds, setStarredIds] = useState<ReadonlySet<string>>(() => new Set());
   const audioSettingsRef = useRef(audioSettings);
   const [callMuted, setCallMutedState] = useState(false);
@@ -1362,9 +1380,14 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
 
   // Conversation timer in seconds driving every outgoing `exp` stamp (spec C):
   // groups read GroupInfo.disappearing, DMs the client-side timer map.
+  // Privacy-only mode supplies the 24h default when no timer is set, so the
+  // send path and the header menu always show one effective value.
   const timerSecondsFor = useCallback((target: ConversationTarget): number => {
     const snapshot = stateRef.current;
-    return timerSecondsOf(snapshot.groups, snapshot.dmDisappearing, target);
+    return effectiveTimerSeconds(
+      timerSecondsOf(snapshot.groups, snapshot.dmDisappearing, target),
+      privacyOnlyRef.current,
+    );
   }, []);
 
   const sendEncrypted = useCallback(
@@ -1470,6 +1493,19 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     setThemeState(next);
     try {
       localStorage.setItem('sk.theme', next);
+    } catch {
+      // Ignore.
+    }
+  }, []);
+
+  // Privacy dial: one toggle switches the whole device between durable
+  // default and ephemeral default. The ref mirror lets send-time helpers
+  // read the value without re-binding.
+  const setPrivacyOnly = useCallback((next: boolean) => {
+    privacyOnlyRef.current = next;
+    setPrivacyOnlyState(next);
+    try {
+      localStorage.setItem('sk.privacyMode', next ? '1' : '0');
     } catch {
       // Ignore.
     }
@@ -1759,7 +1795,11 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     (target: ConversationTarget, seconds: number) => {
       if (!isPresetSeconds(seconds)) return;
       const key = conversationKeyFor(target);
-      const previous = timerSecondsFor(target);
+      // Rollback restores the stored base value, never the privacy-mode
+      // effective default (otherwise turning privacy mode off later would
+      // leave a phantom explicit timer behind).
+      const snapshot = stateRef.current;
+      const previous = timerSecondsOf(snapshot.groups, snapshot.dmDisappearing, target);
       if (previous === seconds) return;
       enqueueOp(() => dispatch({ type: 'SET_DISAPPEARING', payload: { key, seconds: previous } }));
       dispatch({ type: 'SET_DISAPPEARING', payload: { key, seconds } });
@@ -1768,7 +1808,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
         seconds,
       });
     },
-    [enqueueOp, timerSecondsFor],
+    [enqueueOp],
   );
 
   // One sweep of the expiry timer; exported so tests can drive it with a
@@ -2683,6 +2723,8 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     loadStarred,
     notifMuted,
     setNotifMuted,
+    privacyOnly,
+    setPrivacyOnly,
     connectionStatus: state.connectionStatus,
     error: state.error,
     unread: state.unread,

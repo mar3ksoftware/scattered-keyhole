@@ -8,6 +8,7 @@ import 'package:scattered_keyhole/src/models/models.dart';
 import 'package:scattered_keyhole/src/net/chat_events.dart';
 import 'package:scattered_keyhole/src/state/chat_controller.dart';
 import 'package:scattered_keyhole/src/utils/envelope.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ui_test_support.dart';
 
@@ -29,6 +30,9 @@ void main() {
   late ChatController controller;
 
   setUp(() {
+    // Prefs load at construction; the real plugin channel never replies
+    // inside a test, so back it with the in-memory store.
+    SharedPreferences.setMockInitialValues(<String, Object>{});
     fake = FakeSocketService();
     controller = makeController(fake);
     signIn(fake);
