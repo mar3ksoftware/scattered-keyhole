@@ -240,6 +240,7 @@ server {
     }
 
     location /media/  { proxy_pass http://127.0.0.1:3000; }
+    location /avatar/ { proxy_pass http://127.0.0.1:3000; }
     location /health  { proxy_pass http://127.0.0.1:3000; }
 }
 ```

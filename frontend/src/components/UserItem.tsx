@@ -1,4 +1,5 @@
 import { useChat } from '../context/ChatContext';
+import { Avatar } from './Avatar';
 
 type UserItemProps = {
   readonly username: string;
@@ -33,6 +34,7 @@ export function UserItem({
         onClick={() => onSelect(username)}
         className="flex min-w-0 flex-1 items-center gap-3 text-left"
       >
+        <Avatar username={username} size={28} />
         <span
           className={`w-2 h-2 rounded-full shrink-0 ${
             isActive ? 'bg-emerald-400' : 'bg-zinc-400 dark:bg-zinc-600'

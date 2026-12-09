@@ -43,7 +43,7 @@ export function mimeForFileName(name: string): string | null {
 
 // ── Base64 helpers (duplicated locally; e2ee.ts stays untouched) ────────
 
-function bytesToBase64(bytes: Uint8Array): string {
+export function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   for (const byte of bytes) {
     binary += String.fromCharCode(byte);
@@ -51,7 +51,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function base64ToBytes(value: string): Uint8Array<ArrayBuffer> | null {
+export function base64ToBytes(value: string): Uint8Array<ArrayBuffer> | null {
   if (value.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return null;
   try {
     const binary = atob(value);
@@ -321,7 +321,7 @@ function readImageSize(
   });
 }
 
-function apiBase(): string {
+export function apiBase(): string {
   return (import.meta.env['VITE_API_URL'] as string | undefined) ?? '';
 }
 

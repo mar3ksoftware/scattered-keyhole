@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ChatContext, type ChatContextValue } from '../context/ChatContext';
+import { Avatar } from './Avatar';
+import { AvatarSettingsPanel } from './AvatarSettingsPanel';
 import { ChatHeader } from './ChatHeader';
 import { ConversationSettingsMenu } from './ConversationSettingsMenu';
 import { CreateGroupForm } from './CreateGroupModal';
@@ -479,4 +481,69 @@ test('pinned messages modal shows the empty state when nothing is pinned', () =>
     </ChatContext.Provider>,
   );
   assert.ok(html.includes('No pinned messages yet.'));
+});
+
+// ── E2EE avatars (item 10.1) ───────────────────────────────────────────
+
+test('avatar falls back to the display-name letter without an image', () => {
+  const fakeChat = {
+    mediaToken: null,
+    displayNameOf: (username: string) => (username === 'alice' ? 'Alice Smith' : username),
+  } as unknown as ChatContextValue;
+
+  const html = render(
+    <ChatContext.Provider value={fakeChat}>
+      <Avatar username="alice" size={28} />
+    </ChatContext.Provider>,
+  );
+  assert.ok(html.includes('rounded-full'));
+  assert.ok(html.includes('>A<'));
+  assert.ok(!html.includes('<img'));
+
+  const empty = render(
+    <ChatContext.Provider value={fakeChat}>
+      <Avatar username={null} />
+    </ChatContext.Provider>,
+  );
+  assert.ok(empty.includes('>?</'));
+});
+
+test('header shows the peer avatar letter placeholder for DMs', () => {
+  const fakeChat = {
+    mediaToken: null,
+    displayNameOf: (username: string) => username,
+  } as unknown as ChatContextValue;
+
+  const html = render(
+    <ChatContext.Provider value={fakeChat}>
+      <ChatHeader username="alice" avatarUsername="alice" onLogout={() => {}} />
+    </ChatContext.Provider>,
+  );
+  assert.ok(html.includes('>A<'));
+
+  const without = render(<ChatHeader username="Team" onLogout={() => {}} />);
+  assert.ok(!without.includes('rounded-full'));
+});
+
+test('settings account tab offers the avatar control with the privacy disclosure', () => {
+  const fakeChat = {
+    user: { userId: 'u-alice', username: 'alice', isGuest: false },
+    setAvatar: async () => {},
+    removeAvatar: async () => {},
+    displayNameOf: (username: string) => username,
+    mediaToken: null,
+  } as unknown as ChatContextValue;
+
+  const html = render(
+    <ChatContext.Provider value={fakeChat}>
+      <AvatarSettingsPanel />
+    </ChatContext.Provider>,
+  );
+  assert.ok(html.includes('Avatar'));
+  assert.ok(html.includes('Choose photo'));
+  assert.ok(html.includes('Remove avatar'));
+  assert.ok(html.includes('encrypted on your device before upload'));
+  // No avatar set yet: Remove is disabled and the preview is the letter.
+  assert.ok(html.includes('disabled=""'));
+  assert.ok(html.includes('>A<'));
 });
