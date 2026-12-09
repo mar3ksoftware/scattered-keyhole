@@ -4,22 +4,31 @@ import type { MediaStore } from './media-store';
 import type { RateLimiterRegistry } from './rate-limiter';
 import { CONSTANTS } from './types';
 
-const MEDIA_PREFIX = '/media/';
-const MAX_UPLOAD_BYTES = CONSTANTS.MAX_MEDIA_BYTES + 16;
+const DEFAULT_PREFIX = '/media/';
+const DEFAULT_MAX_UPLOAD_BYTES = CONSTANTS.MAX_MEDIA_BYTES + 16;
 const MEDIA_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const BEARER = /^Bearer\s+(\S+)$/;
 const ALLOW_METHODS = 'GET, PUT, OPTIONS';
+
+// The same handler serves media and avatars: only the route prefix, the
+// upload cap and the log label differ (avatars use their own store with a
+// 30-day TTL). The server never inspects the bytes either way.
+export type MediaHttpOptions = {
+  readonly prefix?: string | undefined;
+  readonly maxUploadBytes?: number | undefined;
+  readonly label?: string | undefined;
+};
 
 type ResolvedId =
   | { readonly kind: 'ok'; readonly id: string }
   | { readonly kind: 'missing' }
   | { readonly kind: 'invalid' };
 
-function resolveId(pathname: string): ResolvedId {
-  if (!pathname.startsWith(MEDIA_PREFIX)) {
+function resolveId(pathname: string, prefix: string): ResolvedId {
+  if (!pathname.startsWith(prefix)) {
     return { kind: 'missing' };
   }
-  const rest = pathname.slice(MEDIA_PREFIX.length);
+  const rest = pathname.slice(prefix.length);
   if (rest === '' || rest.includes('/')) {
     return { kind: 'missing' };
   }
@@ -54,7 +63,11 @@ export function createMediaHttpHandler(
   rateLimiters: RateLimiterRegistry,
   corsOrigins: readonly string[],
   logger: Logger,
+  options?: MediaHttpOptions,
 ): (req: Request) => Promise<Response> {
+  const prefix = options?.prefix ?? DEFAULT_PREFIX;
+  const maxUploadBytes = options?.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
+  const label = options?.label ?? 'media';
   return async (req: Request): Promise<Response> => {
     const cors = corsHeaders(req, corsOrigins);
     const url = new URL(req.url);
@@ -71,7 +84,7 @@ export function createMediaHttpHandler(
       return errorResponse(405, 'method_not_allowed', cors);
     }
 
-    const resolved = resolveId(url.pathname);
+    const resolved = resolveId(url.pathname, prefix);
     if (resolved.kind === 'missing') {
       return errorResponse(404, 'not_found', cors);
     }
@@ -95,7 +108,7 @@ export function createMediaHttpHandler(
       const headers = new Headers(cors);
       headers.set('content-type', 'application/octet-stream');
       headers.set('cache-control', 'no-store');
-      logger.info({ fileId }, 'media downloaded');
+      logger.info({ fileId }, `${label} downloaded`);
       return new Response(bytes, { status: 200, headers });
     }
 
@@ -107,12 +120,12 @@ export function createMediaHttpHandler(
     const contentLength = req.headers.get('content-length');
     if (contentLength !== null) {
       const declared = Number(contentLength);
-      if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES) {
+      if (Number.isFinite(declared) && declared > maxUploadBytes) {
         return errorResponse(413, 'too_large', cors);
       }
     }
     const body = new Uint8Array(await req.arrayBuffer());
-    if (body.length > MAX_UPLOAD_BYTES) {
+    if (body.length > maxUploadBytes) {
       return errorResponse(413, 'too_large', cors);
     }
 
@@ -124,7 +137,7 @@ export function createMediaHttpHandler(
       return errorResponse(429, 'quota_exceeded', cors);
     }
 
-    logger.info({ fileId, bytes: body.length }, 'media uploaded');
+    logger.info({ fileId, bytes: body.length }, `${label} uploaded`);
     return jsonResponse(201, { ok: true }, cors);
   };
 }

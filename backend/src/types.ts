@@ -614,6 +614,13 @@ export const CONSTANTS = {
   MEDIA_TTL_MS: 24 * 60 * 60 * 1000,
   MEDIA_SWEEP_INTERVAL_MS: 30_000,
   MEDIA_TOKEN_TTL_MS: 24 * 60 * 60 * 1000,
+  // Avatars: E2EE blobs re-encoded to <=256px client-side (~15-40 KB JPEG),
+  // so the per-blob cap is far below media; blobs live 30 days because a
+  // profile picture outlives a message window.
+  MAX_AVATAR_BYTES: 128 * 1024,
+  AVATAR_TTL_MS: 30 * 24 * 60 * 60 * 1000,
+  AVATAR_TOTAL_BYTES: 64 * 1024 * 1024,
+  AVATAR_FILES: 1000,
   MAX_EMOJI_LENGTH: 16,
   MAX_DISPLAY_NAME_LENGTH: 32,
   MAX_STATUS_LENGTH: 80,
