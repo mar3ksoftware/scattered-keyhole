@@ -69,6 +69,10 @@ decyduje, czy trwalosc jest w ogole dozwolona.
 
 ### Media i polaczenia
 - Szyfrowane udostepnianie zdjec, filmow i notatek glosowych (TTL serwera 24h).
+- Opcjonalne avatary szyfrowane end-to-end: obraz jest re-kodowany do 256 px
+  na twoim urzadzeniu (zadne EXIF ani inne metadane go nie opuszczaja),
+  szyfrowany przed wyslaniem, a klucz wedruje wylacznie w wiadomosciach E2EE
+  do twoich kontaktow.
 - Polaczenia 1:1 glos/wideo przez WebRTC z szyfrowaniem end-to-end.
 - Polaczenia grupowe: mesh do 6 uczestnikow (najwyzsza prywatnosc) lub SFU
   przez LiveKit dla wiekszych pokojow.
@@ -310,6 +314,7 @@ Wszystko, co serwer moze zobaczyc, po co to istnieje i jak jest ograniczane:
 | Nazwy i opisy grup | Pokazywane na listach grup | Zapisywane per grupa; nic wiecej z tresci grup |
 | Ustawienia timerow znikajacych | Wszyscy czlonkowie musza zgadzac sie na wygasanie | Jeden integer per rozmowa; nic wiecej |
 | Szyfrogram zalacznikow + deskryptory | Pobieranie i odszyfrowywanie mediow | Tylko pamiec, TTL 24h; deskryptor niesie wylacznie id, klucz, iv i skrot |
+| Szyfrogram avatarow | Zdjecia profilowe | Blok w pamieci/dysku, TTL 30 dni, re-kodowany do 256 px na urzadzeniu wiec zadne EXIF go nie opuszcza; klucz wedruje wylacznie w E2EE |
 | Kolejka szyfrogramu wiadomosci prywatnych | Dostarczenie po polaczeniu odbiorcy | Tylko szyfrogram, limit 500 na odbiorce, TTL 30 dni, kasowany przy dostarczeniu |
 | Szyfrogram pokojow trwalych | Opcjonalna historia przez restarty | Domyslne wylaczone; kontrola hosta per pokoj |
 
