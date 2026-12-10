@@ -17,6 +17,17 @@ import {
   sanitizeAudioSettings,
   saveAudioSettings,
 } from '../lib/audioSettings';
+import {
+  type AvatarEntry,
+  clearAvatarStore,
+  encryptAvatar,
+  getAvatar,
+  ingestAvatarEnvelope,
+  prepareAvatar,
+  putAvatar,
+  uploadAvatar,
+  wrapAvatarEnvelope,
+} from '../lib/avatar';
 import { addTracks, createPeerConnection, getUserMedia } from '../lib/calls';
 import { conversationKeyFor, conversationKeyOfMessage, relayKeyFor } from '../lib/conversation';
 import { E2eeSession } from '../lib/e2ee-session';
@@ -595,6 +606,11 @@ function bodyOfPlaintext(
       isSystem: true,
     };
   }
+  if (parsed.kind === 'avatar') {
+    // Avatar envelopes are diverted before this ever runs; the branch keeps
+    // the mapping total so a stray one renders as an empty bubble, not JSON.
+    return { body: '', reply: null, media: null, poll: null, expiresAt: null, isSystem: false };
+  }
   return {
     body: parsed.text,
     reply: null,
@@ -761,6 +777,11 @@ export type ChatContextValue = {
     options: readonly string[],
   ) => Promise<boolean>;
   readonly mediaToken: string | null;
+  // ── E2EE avatars (item 10.1) ──
+  // Pipeline runs client-side (crop/resize/re-encode/encrypt/upload), then
+  // the key+fileId are announced to peers inside the encrypted path.
+  readonly setAvatar: (file: File) => Promise<void>;
+  readonly removeAvatar: () => Promise<void>;
   readonly addMember: (groupId: string, username: string) => void;
   readonly removeMember: (groupId: string, username: string) => void;
   readonly voteKick: (groupId: string, username: string) => void;
@@ -927,6 +948,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
         .decrypt(entry.decryptWith, entry.msg.ciphertext, entry.msg.iv)
         .then((plaintext) => {
           pending.delete(id);
+          if (ingestAvatarEnvelope(plaintext, entry.msg.fromUsername)) return;
           const built = buildDecryptedMessage(entry.msg, plaintext, false, entry.isOwn);
           if (!shouldStoreAtIngestion(built.expiresAt, Date.now())) return;
           dispatch({ type: 'REPLACE_DM_MESSAGE', payload: built });
@@ -938,8 +960,19 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     }
   }, []);
   // Rebind on every render so the current session (including the one
-  // recreated by logout) always holds the latest retry handler.
-  e2eeRef.current.onKeyReady = retryPendingDecrypts;
+  // recreated by logout) always holds the latest retry handler. Key-ready
+  // also pushes our current avatar to the fresh session (item 10.1); the
+  // refs are assigned by the avatar block further down.
+  const announceToPeerRef = useRef<((peerUsername: string) => void) | null>(null);
+  const announceToGroupRef = useRef<((group: GroupInfo) => void) | null>(null);
+  const handleKeyReady = useCallback(
+    (peerUsername: string) => {
+      retryPendingDecrypts(peerUsername);
+      announceToPeerRef.current?.(peerUsername);
+    },
+    [retryPendingDecrypts],
+  );
+  e2eeRef.current.onKeyReady = handleKeyReady;
   const pendingGuestRef = useRef<string | null>(null);
   // Kept in memory only — never persisted to storage.
   const credentialsRef = useRef<StoredCredentials | null>(null);
@@ -1123,6 +1156,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     pendingGuestRef.current = null;
     mediaTokenRef.current = null;
     clearMediaCache();
+    clearAvatarStore();
     if (errorTimerRef.current !== null) {
       clearTimeout(errorTimerRef.current);
       errorTimerRef.current = null;
@@ -1136,9 +1170,9 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     teardownGroupCall();
     socketRef.current.disconnect();
     e2eeRef.current = new E2eeSession();
-    e2eeRef.current.onKeyReady = retryPendingDecrypts;
+    e2eeRef.current.onKeyReady = handleKeyReady;
     dispatch({ type: 'LOGOUT' });
-  }, [clearTypingTimers, pendingOps, retryPendingDecrypts, stopTyping, teardownGroupCall]);
+  }, [clearTypingTimers, handleKeyReady, pendingOps, stopTyping, teardownGroupCall]);
 
   // Highest timestamp of a message received from this peer (C2 upTo).
   const computeUpTo = useCallback((peer: string): number | undefined => {
@@ -1818,9 +1852,11 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const sendGroupEncrypted = useCallback(
-    async (groupId: string, plaintext: string): Promise<boolean> => {
+    // `groupOverride` carries the freshest member list (a GROUP_CREATED
+    // event arrives before the reducer's state lands in stateRef).
+    async (groupId: string, plaintext: string, groupOverride?: GroupInfo): Promise<boolean> => {
       const currentUser = stateRef.current.user;
-      const group = stateRef.current.groups.find((g) => g.groupId === groupId);
+      const group = groupOverride ?? stateRef.current.groups.find((g) => g.groupId === groupId);
       if (currentUser === null || group === undefined) return false;
 
       try {
@@ -1946,6 +1982,104 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     },
     [sendGroupEncrypted, timerSecondsFor],
   );
+
+  // ── E2EE avatars (item 10.1) ────────────────────────────────────────
+  // Announce to every established DM peer and every group; the server only
+  // relays ciphertext. Also pushed on key-ready and group membership
+  // (spec: set/clear, key exchange completion, member join).
+  const announceAvatar = useCallback(
+    async (entry: AvatarEntry): Promise<void> => {
+      const snapshot = stateRef.current;
+      const me = snapshot.user?.username;
+      if (me === undefined) return;
+      const envelope = wrapAvatarEnvelope(entry);
+      const e2ee = e2eeRef.current;
+      const peers = new Set<string>();
+      for (const user of snapshot.users) {
+        if (user.username !== me) peers.add(user.username);
+      }
+      for (const name of snapshot.directory) {
+        if (name !== me) peers.add(name);
+      }
+      for (const peer of peers) {
+        // Only established sessions: users we never key-exchanged with
+        // keep the letter placeholder (documented limitation).
+        if (!e2ee.hasSharedKey(peer)) continue;
+        await sendEncrypted(peer, envelope);
+      }
+      for (const group of snapshot.groups) {
+        await sendGroupEncrypted(group.groupId, envelope);
+      }
+    },
+    [sendEncrypted, sendGroupEncrypted],
+  );
+
+  // The refs (declared with the key-ready handler above) are bound here so
+  // the early handlers can call the avatar pushes without a cycle.
+  const announceAvatarToPeer = useCallback(
+    (peerUsername: string): void => {
+      const me = stateRef.current.user?.username;
+      const entry = me !== undefined ? getAvatar(me) : undefined;
+      if (entry === undefined) return;
+      if (!e2eeRef.current.hasSharedKey(peerUsername)) return;
+      void sendEncrypted(peerUsername, wrapAvatarEnvelope(entry));
+    },
+    [sendEncrypted],
+  );
+
+  const announceAvatarToGroup = useCallback(
+    (group: GroupInfo): void => {
+      const me = stateRef.current.user?.username;
+      const entry = me !== undefined ? getAvatar(me) : undefined;
+      if (entry === undefined) return;
+      if (!group.members.some((member) => member.username === me)) return;
+      void sendGroupEncrypted(group.groupId, wrapAvatarEnvelope(entry), group);
+    },
+    [sendGroupEncrypted],
+  );
+  announceToPeerRef.current = announceAvatarToPeer;
+  announceToGroupRef.current = announceAvatarToGroup;
+
+  const setAvatar = useCallback(
+    async (file: File): Promise<void> => {
+      const me = stateRef.current.user?.username;
+      const token = mediaTokenRef.current;
+      if (me === undefined || token === null) {
+        showError('Not connected. Please try again.');
+        return;
+      }
+      try {
+        const bytes = await prepareAvatar(file);
+        const encrypted = await encryptAvatar(bytes);
+        const fileId = crypto.randomUUID();
+        await uploadAvatar(fileId, encrypted.ciphertext, token);
+        const entry: AvatarEntry = {
+          f: fileId,
+          k: encrypted.key,
+          i: encrypted.iv,
+          s: encrypted.sha256,
+          ts: Date.now(),
+        };
+        // Own mapping first so the avatar renders immediately; the server
+        // echo (step 7 of the spec) is idempotent, same ts.
+        putAvatar(me, entry);
+        await announceAvatar(entry);
+      } catch (error) {
+        showError(error instanceof MediaError ? error.message : 'Upload failed. Please try again.');
+      }
+    },
+    [announceAvatar, showError],
+  );
+
+  const removeAvatar = useCallback(async (): Promise<void> => {
+    const me = stateRef.current.user?.username;
+    if (me === undefined) return;
+    // f: '' is the clear announcement; peers drop their mapping (last-wins
+    // by ts still applies on their side).
+    const entry: AvatarEntry = { f: '', k: '', i: '', s: '', ts: Date.now() };
+    putAvatar(me, entry);
+    await announceAvatar(entry);
+  }, [announceAvatar]);
 
   useEffect(() => {
     const socket = socketRef.current;
@@ -2225,6 +2359,9 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       const decryptWith = isOwn ? msg.toUsername : msg.fromUsername;
       e2eeRef.current.decrypt(decryptWith, msg.ciphertext, msg.iv).then(
         (plaintext) => {
+          // Avatar envelopes are diverted into the local mapping: never a
+          // bubble, never unread, never a notification (item 10.1).
+          if (ingestAvatarEnvelope(plaintext, msg.fromUsername)) return;
           const built = buildDecryptedMessage(msg, plaintext, false, isOwn);
           // exp <= now at ingestion drops the message entirely (spec C).
           if (!shouldStoreAtIngestion(built.expiresAt, Date.now())) return;
@@ -2250,7 +2387,13 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     });
 
     socket.on(EVENTS.SERVER.GROUP_CREATED, (group) => {
+      // Membership changed (create or join): push our avatar once so fresh
+      // members receive it (item 10.1); every member does the same.
+      const previous = stateRef.current.groups.find((g) => g.groupId === group.groupId);
+      const membershipChanged =
+        previous === undefined || previous.members.length !== group.members.length;
       dispatch({ type: 'ADD_GROUP', payload: group });
+      if (membershipChanged) announceToGroupRef.current?.(group);
       const memberProfiles = group.members
         .filter((member) => member.displayName !== undefined || member.status !== undefined)
         .map((member) => ({
@@ -2305,6 +2448,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
 
       e2eeRef.current.decrypt(msg.fromUsername, myEntry.ciphertext, myEntry.iv).then(
         (plaintext) => {
+          if (ingestAvatarEnvelope(plaintext, msg.fromUsername)) return;
           const built = buildDecryptedGroupMessage(msg, plaintext, false, isOwn);
           if (!shouldStoreAtIngestion(built.expiresAt, Date.now())) return;
           dispatch({ type: 'ADD_GROUP_MESSAGE', payload: built });
@@ -2335,6 +2479,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
         }
         void e2eeRef.current.decrypt(msg.fromUsername, myEntry.ciphertext, myEntry.iv).then(
           (plaintext) => {
+            if (ingestAvatarEnvelope(plaintext, msg.fromUsername)) return;
             const built = buildDecryptedGroupMessage(msg, plaintext, false, isOwn);
             if (!shouldStoreAtIngestion(built.expiresAt, Date.now())) return;
             dispatch({ type: 'ADD_GROUP_MESSAGE', payload: built });
@@ -2436,7 +2581,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       e2eeRef.current.decrypt(payload.fromUsername, payload.ciphertext, payload.iv).then(
         (plaintext) => {
           const parsed = parseEnvelope(plaintext);
-          if (parsed.kind === 'media' || parsed.kind === 'poll') return;
+          if (parsed.kind === 'media' || parsed.kind === 'poll' || parsed.kind === 'avatar') return;
           const body = parsed.kind === 'text' ? parsed.body : parsed.text;
           const reply = parsed.kind === 'text' ? parsed.reply : null;
           dispatch({
@@ -2691,6 +2836,8 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     sendGroupMediaMessage,
     sendGroupPollMessage,
     mediaToken: mediaTokenRef.current,
+    setAvatar,
+    removeAvatar,
     addMember,
     removeMember,
     voteKick,

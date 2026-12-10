@@ -7,6 +7,7 @@ import type {
   PollEnvelope,
   ReplyRef,
 } from '../types';
+import { parseAvatarEnvelope } from './avatar';
 import { parseMediaEnvelope } from './media';
 
 const REPLY_EXCERPT_MAX = 140;
@@ -51,6 +52,15 @@ export function parseEnvelope(plaintext: string): ParsedEnvelope {
     // the plaintext instead of an empty attachment slot.
     return descriptor !== null
       ? { kind: 'media', descriptor, expiresAt }
+      : { kind: 'raw', text: plaintext, expiresAt };
+  }
+
+  if (parsed['t'] === 'avatar') {
+    // Diverted by every receive path before rendering; the variant exists
+    // so a stray avatar envelope can never fall through to raw text.
+    const entry = parseAvatarEnvelope(plaintext);
+    return entry !== null
+      ? { kind: 'avatar', entry, expiresAt: null }
       : { kind: 'raw', text: plaintext, expiresAt };
   }
 

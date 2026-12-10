@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../state/chat_controller.dart';
 import '../theme/app_theme.dart';
+import 'avatar_settings_panel.dart';
 
 /// Unified settings entry point for mobile (Discord-like).
 ///
@@ -71,6 +72,8 @@ class _MobileSettingsSheetState extends State<MobileSettingsSheet> {
               const SizedBox(height: 8),
               const Text('Use the profile editor to change your display name and status.',
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              const SizedBox(height: 16),
+              AvatarSettingsPanel(controller: widget.controller),
             ],
             if (_tab == 1) ...[
               Text('Bitrate: ${settings.bitrate.name}', style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),

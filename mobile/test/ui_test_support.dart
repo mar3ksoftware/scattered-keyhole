@@ -662,6 +662,14 @@ class FakeMediaClient implements MediaClient {
   final List<({String fileId, String token})> downloads =
       <({String fileId, String token})>[];
 
+  /// Every `uploadAvatar` call, in order (item 10.1).
+  final List<({String fileId, Uint8List ciphertext, String token})> avatarUploads =
+      <({String fileId, Uint8List ciphertext, String token})>[];
+
+  /// Every `downloadAvatar` call, in order (item 10.1).
+  final List<({String fileId, String token})> avatarDownloads =
+      <({String fileId, String token})>[];
+
   /// Returned by `upload` when [uploadError] is null.
   bool uploadOk = true;
 
@@ -689,6 +697,27 @@ class FakeMediaClient implements MediaClient {
     required String token,
   }) async {
     downloads.add((fileId: fileId, token: token));
+    return downloadResult;
+  }
+
+  @override
+  Future<bool> uploadAvatar({
+    required String fileId,
+    required Uint8List ciphertext,
+    required String token,
+  }) async {
+    avatarUploads.add((fileId: fileId, ciphertext: ciphertext, token: token));
+    final error = uploadError;
+    if (error != null) throw error;
+    return uploadOk;
+  }
+
+  @override
+  Future<MediaFetchResult> downloadAvatar({
+    required String fileId,
+    required String token,
+  }) async {
+    avatarDownloads.add((fileId: fileId, token: token));
     return downloadResult;
   }
 }

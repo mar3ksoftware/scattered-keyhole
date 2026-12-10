@@ -20,6 +20,7 @@ import { createServer } from './server';
 import { StarredStore } from './starred-store';
 import { TombstoneStore } from './tombstone-store';
 import type { ClientToServerEvents, ServerToClientEvents } from './types';
+import { CONSTANTS } from './types';
 import { UserDirectory } from './user-directory';
 import { UserRegistry } from './user-registry';
 
@@ -70,6 +71,34 @@ const mediaHttp = createMediaHttpHandler(
   logger,
 );
 
+// Avatars share the media auth token and rate limiters but get their own
+// store: 30-day TTL, 128 KiB per blob, derived disk dir (AVATAR_DISK_DIR or
+// <MEDIA_DISK_DIR>/avatars). Bytes stay opaque ciphertext; no envelope or
+// profile knowledge exists here (spec: item 10.1).
+const avatarDiskDir =
+  process.env['AVATAR_DISK_DIR'] ??
+  (mediaDiskDir === undefined ? undefined : `${mediaDiskDir}/avatars`);
+const avatarStore = new MediaStore({
+  ttlMs: CONSTANTS.AVATAR_TTL_MS,
+  maxFileBytes: CONSTANTS.MAX_AVATAR_BYTES + 16,
+  maxTotalBytes: CONSTANTS.AVATAR_TOTAL_BYTES,
+  maxFiles: CONSTANTS.AVATAR_FILES,
+  wipeOnStartup: process.env['MEDIA_WIPE_ON_STARTUP'] === '1',
+  ...(avatarDiskDir === undefined ? {} : { diskDir: avatarDiskDir }),
+});
+const avatarHttp = createMediaHttpHandler(
+  avatarStore,
+  mediaAuth,
+  mediaRateLimiters,
+  config.corsOrigins,
+  logger,
+  {
+    prefix: '/avatar/',
+    maxUploadBytes: CONSTANTS.MAX_AVATAR_BYTES + 16,
+    label: 'avatar',
+  },
+);
+
 createServer(
   io,
   userRegistry,
@@ -116,6 +145,9 @@ const server = Bun.serve({
     if (url.pathname.startsWith('/media')) {
       return mediaHttp(req);
     }
+    if (url.pathname.startsWith('/avatar')) {
+      return avatarHttp(req);
+    }
     return handler.fetch(req, srv);
   },
   websocket: handler.websocket,
@@ -132,6 +164,7 @@ function shutdown(): void {
   accountStore.destroy();
   groupStore.destroy();
   mediaStore.destroy();
+  avatarStore.destroy();
   mediaAuth.destroy();
   profileStore.destroy();
   dmSettingsStore.destroy();

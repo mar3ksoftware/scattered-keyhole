@@ -14,6 +14,7 @@ import type {
   ReplyRef,
 } from '../types';
 import { REACTION_EMOJIS } from '../types';
+import { Avatar } from './Avatar';
 import { LinkifiedText } from './LinkifiedText';
 import { MediaAttachment } from './MediaAttachment';
 import { MessageActionMenu } from './MessageActionMenu';
@@ -318,6 +319,7 @@ export function MessageBubble({
     >
       {!isOwn && (showSender === true || isGroup) && (
         <span className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 px-1">
+          <Avatar username={message.fromUsername} size={16} />
           {message.fromUsername}
           {isGroup &&
             'groupId' in message &&

@@ -11,6 +11,7 @@ import '../widgets/pinned_messages_sheet.dart';
 import '../widgets/profile_editor_sheet.dart';
 import '../widgets/profile_quick_view_sheet.dart';
 import '../widgets/starred_messages_sheet.dart';
+import '../widgets/user_avatar.dart';
 
 /// The master list: connection header, Users/Groups tabs, the roster and
 /// the identity footer. Used full-screen on phones and as the left pane in
@@ -329,7 +330,7 @@ class _ConversationListState extends State<ConversationList> {
         controller: controller,
         username: username,
       ),
-      leading: const _PresenceDot(active: false),
+      leading: _userLeading(username, active: false),
       title: displayName,
       subtitle: displayName == username ? null : username,
       badge: controller.unreadBadgeFor(target),
@@ -368,7 +369,7 @@ class _ConversationListState extends State<ConversationList> {
         controller: controller,
         username: user.username,
       ),
-      leading: _PresenceDot(active: isActive),
+      leading: _userLeading(user.username, active: isActive),
       title: displayName,
       subtitle: displayName == user.username ? null : user.username,
       badge: controller.unreadBadgeFor(target),
@@ -441,13 +442,75 @@ class _ConversationListState extends State<ConversationList> {
       key: ValueKey(group.groupId),
       selected: selectedGroup == group.groupId,
       onTap: () => widget.onSelectGroup(group.groupId),
-      leading: const _HashBadge(),
+      leading: _groupLeading(group),
       title: group.name,
       subtitle: group.members.length == 1
           ? '1 member'
           : '${group.members.length} members',
       badge: controller.unreadBadgeFor(target),
       mention: controller.hasMentionFor(target),
+    );
+  }
+
+  /// E2EE avatar (item 10.1) plus the presence dot in the corner. Preview
+  /// is off: the row tap opens the conversation instead.
+  Widget _userLeading(String username, {required bool active}) {
+    return SizedBox(
+      width: 30,
+      height: 30,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          UserAvatar(
+            source: widget.controller,
+            username: username,
+            size: 30,
+            previewEnabled: false,
+          ),
+          Positioned(
+            right: -1,
+            bottom: -1,
+            child: _PresenceDot(active: active),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Group rows show up to three member avatars (only members that have
+  /// one, mirroring the web group list); the `#` badge stays otherwise.
+  Widget _groupLeading(GroupInfo group) {
+    final controller = widget.controller;
+    final withAvatar = <String>[
+      for (final member in group.members)
+        if (controller.avatarOf(member.username) != null) member.username,
+    ];
+    if (withAvatar.isEmpty) return const _HashBadge();
+    final shown = withAvatar.take(3).toList();
+    return SizedBox(
+      width: 38,
+      height: 30,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          for (var i = 0; i < shown.length; i++)
+            Positioned(
+              left: i * 7.5,
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.surface, width: 1.5),
+                ),
+                child: UserAvatar(
+                  source: controller,
+                  username: shown[i],
+                  size: 20,
+                  previewEnabled: false,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 

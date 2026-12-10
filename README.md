@@ -67,6 +67,9 @@ persistence is allowed at all.
 
 ### Media & calls
 - Encrypted photo, video, and voice-note sharing (24-hour server TTL).
+- Opt-in end-to-end encrypted avatars: the image is re-encoded to 256 px on
+  your device (so no EXIF or other metadata leaves it), encrypted before
+  upload, and the key travels only inside E2EE messages to your contacts.
 - 1:1 voice/video calls over WebRTC with end-to-end encryption.
 - Group calls: mesh for up to 6 participants (strongest privacy) or SFU via
   LiveKit for larger rooms.
@@ -245,6 +248,7 @@ server {
     }
 
     location /media/  { proxy_pass http://127.0.0.1:3000; }
+    location /avatar/ { proxy_pass http://127.0.0.1:3000; }
     location /health  { proxy_pass http://127.0.0.1:3000; }
 }
 ```
@@ -312,6 +316,7 @@ minimum:
 | Group names/descriptions | Shown in group lists | Stored per group only; no other group content |
 | Disappearing-timer settings | All members must agree on expiry | One integer per conversation; nothing else |
 | Attachment ciphertext + descriptors | Fetching and decrypting media | Memory only, 24 h TTL, descriptor carries only id, key, iv and digest |
+| Avatar ciphertext | Profile pictures | Memory/disk blob, 30-day TTL, re-encoded to 256 px on device so no EXIF leaves it; the key travels only inside E2EE |
 | Offline DM ciphertext queue | Delivery to reconnecting peers | Ciphertext only, capped at 500 per recipient, 30-day TTL, deleted on delivery |
 | Persistent-room ciphertext | Opt-in history across restarts | Off by default; host-controlled per room |
 

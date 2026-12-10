@@ -15,6 +15,9 @@ export default defineConfig({
       '/media': {
         target: 'http://localhost:3000',
       },
+      '/avatar': {
+        target: 'http://localhost:3000',
+      },
     },
   },
 });

@@ -23,6 +23,7 @@ import '../widgets/message_bubble.dart';
 import '../widgets/message_composer.dart';
 import '../widgets/message_list.dart';
 import '../widgets/pin_banner.dart';
+import '../widgets/user_avatar.dart';
 
 /// The conversation detail: header, message history, typing line and composer.
 ///
@@ -409,6 +410,13 @@ class _ChatScreenState extends State<ChatScreen> {
                 _ChatHeader(
                   title: title,
                   subtitle: subtitle,
+                  avatar: group == null && peer != null
+                      ? UserAvatar(
+                          source: _controller,
+                          username: peer,
+                          size: 36,
+                        )
+                      : null,
                   status: _controller.connectionStatus,
                   showBack: widget.showBack,
                   showStatusLabel: !widget.showBack,
@@ -722,10 +730,15 @@ class _ChatHeader extends StatelessWidget {
     this.groupCallLabel,
     this.onLeaveGroupCall,
     this.isAdmin = false,
+    this.avatar,
   });
 
   final String title;
   final String? subtitle;
+
+  /// E2EE avatar (item 10.1) for the open DM; null in groups and without
+  /// a selected conversation.
+  final Widget? avatar;
   final ConnectionStatus status;
   final bool showBack;
   final bool showStatusLabel;
@@ -775,6 +788,10 @@ class _ChatHeader extends StatelessWidget {
                 ),
               ),
             const SizedBox(width: 4),
+            if (avatar != null) ...[
+              avatar!,
+              const SizedBox(width: 10),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

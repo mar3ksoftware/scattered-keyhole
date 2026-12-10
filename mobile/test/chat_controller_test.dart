@@ -16,6 +16,7 @@ import 'package:scattered_keyhole/src/net/chat_events.dart';
 import 'package:scattered_keyhole/src/net/media_client.dart';
 import 'package:scattered_keyhole/src/net/socket_service.dart';
 import 'package:scattered_keyhole/src/state/chat_controller.dart';
+import 'package:scattered_keyhole/src/utils/avatar.dart';
 import 'package:scattered_keyhole/src/utils/envelope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1751,6 +1752,360 @@ void main() {
       expect((await controller.loadMedia(tampered)).status, 'error');
       expect((await controller.loadMedia(tampered)).status, 'error');
       expect(media.downloads, hasLength(3));
+    });
+  });
+
+  group('e2ee avatars', () {
+    // 1×1 red PNG: a valid decode target for the dart:ui pipeline.
+    Uint8List avatarPng() => base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8'
+          'z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        );
+
+    /// Roster + key + token, the common setAvatar preconditions.
+    Future<E2eeSession> readyToAnnounce() async {
+      signInAs('u-alice', 'alice');
+      final bob = E2eeSession();
+      await establishKeyWith(bob, 'bob');
+      fake.fire(
+        ChatEvents.activeUsers,
+        const <UserInfo>[aliceInfo, bobInfo],
+      );
+      fake.fire(ChatEvents.usersDirectory, const <String>['alice', 'bob']);
+      fake.fire(
+        ChatEvents.mediaToken,
+        const MediaTokenPayload(token: 'tok-avatar'),
+      );
+      return bob;
+    }
+
+    test('setAvatar uploads the blob and announces to established peers',
+        () async {
+      final bob = await readyToAnnounce();
+
+      final ok = await controller.setAvatar(avatarPng());
+      expect(ok, isTrue);
+      expect(controller.error, isNull);
+
+      // Upload through the dedicated /avatar contract.
+      expect(media.avatarUploads, hasLength(1));
+      final upload = media.avatarUploads.single;
+      expect(upload.token, 'tok-avatar');
+
+      // Own mapping renders immediately (spec pipeline step 7).
+      final own = controller.avatarOf('alice');
+      expect(own, isNotNull);
+      expect(own!.f, upload.fileId);
+
+      // One DM announce; decrypts back to the exact entry, with `s` being
+      // the sha256 of the ciphertext (spec wire step 1).
+      await waitFor(() => fake.countOf(ChatEvents.messageSend) == 1);
+      final payload =
+          fake.payloadsOf(ChatEvents.messageSend).single as EncryptedMessagePayload;
+      expect(payload.to, 'bob');
+      final wire =
+          await bob.decrypt('alice', payload.ciphertext, payload.iv);
+      final entry = parseAvatarEnvelope(wire);
+      expect(entry, isNotNull);
+      expect(entry!.f, upload.fileId);
+      expect(entry.k, own.k);
+      expect(entry.s, sha256Base64(upload.ciphertext));
+      expect(entry.ts, own.ts);
+    });
+
+    test('peers without a shared key are skipped silently', () async {
+      signInAs('u-alice', 'alice');
+      fake.fire(
+        ChatEvents.activeUsers,
+        const <UserInfo>[aliceInfo, bobInfo],
+      );
+      fake.fire(ChatEvents.usersDirectory, const <String>['alice', 'bob']);
+      fake.fire(
+        ChatEvents.mediaToken,
+        const MediaTokenPayload(token: 'tok-avatar'),
+      );
+
+      final ok = await controller.setAvatar(avatarPng());
+      expect(ok, isTrue);
+      expect(fake.countOf(ChatEvents.messageSend), 0);
+      expect(controller.error, isNull);
+      // The mapping still renders locally.
+      expect(controller.avatarOf('alice'), isNotNull);
+    });
+
+    test('setAvatar fans out to group members, skipping keyless ones',
+        () async {
+      final bob = await readyToAnnounce();
+      const group = GroupInfo(
+        groupId: 'g-1',
+        name: 'Team',
+        members: <GroupMember>[
+          GroupMember(userId: 'u-alice', username: 'alice', isAdmin: true),
+          GroupMember(userId: 'u-bob', username: 'bob', isAdmin: false),
+          GroupMember(userId: 'u-carol', username: 'carol', isAdmin: false),
+        ],
+        createdBy: 'u-alice',
+        createdAt: 1,
+      );
+      fake.fire(ChatEvents.activeGroups, const <GroupInfo>[group]);
+
+      final ok = await controller.setAvatar(avatarPng());
+      expect(ok, isTrue);
+
+      await waitFor(() => fake.countOf(ChatEvents.groupMessageSend) == 1);
+      final send =
+          fake.payloadsOf(ChatEvents.groupMessageSend).single as GroupEncryptedPayload;
+      expect(send.groupId, 'g-1');
+      // Self + bob; carol has no shared key and is skipped.
+      expect(
+        send.ciphertexts.map((c) => c.to),
+        unorderedEquals(<String>['alice', 'bob']),
+      );
+      final forBob =
+          send.ciphertexts.singleWhere((c) => c.to == 'bob');
+      final wire =
+          await bob.decrypt('alice', forBob.ciphertext, forBob.iv);
+      final entry = parseAvatarEnvelope(wire);
+      expect(entry, isNotNull);
+      expect(entry!.f, controller.avatarOf('alice')!.f);
+    });
+
+    test('removeAvatar clears locally and announces the clear envelope',
+        () async {
+      final bob = await readyToAnnounce();
+      await controller.setAvatar(avatarPng());
+      expect(controller.avatarOf('alice'), isNotNull);
+      // Let the set-announce land so the clear envelope is unambiguous.
+      await waitFor(() => fake.countOf(ChatEvents.messageSend) == 1);
+
+      expect(await controller.removeAvatar(), isTrue);
+      expect(controller.avatarOf('alice'), isNull);
+
+      await waitFor(() => fake.countOf(ChatEvents.messageSend) == 2);
+      final payloads = fake.payloadsOf(ChatEvents.messageSend);
+      expect(payloads, hasLength(2));
+      final last = payloads.last as EncryptedMessagePayload;
+      final wire = await bob.decrypt('alice', last.ciphertext, last.iv);
+      final entry = parseAvatarEnvelope(wire);
+      expect(entry, isNotNull);
+      expect(entry!.isClear, isTrue);
+      expect(entry.ts, greaterThan(0));
+    });
+
+    test('an inbound avatar envelope never becomes a message', () async {
+      signInAs('u-alice', 'alice');
+      final bob = E2eeSession();
+      await establishKeyWith(bob, 'bob');
+      final payload = await bob.encrypt(
+        'alice',
+        wrapAvatarEnvelope(
+          AvatarEntry(f: 'their-file', k: 'QUJD', i: 'REVG', s: 'U0hB', ts: 500),
+        ),
+      );
+      fake.fire(
+        ChatEvents.privateMessage,
+        PrivateMessage(
+          id: 'av-1',
+          from: 'u-bob',
+          fromUsername: 'bob',
+          to: 'u-me',
+          toUsername: 'alice',
+          ciphertext: payload.ciphertext,
+          iv: payload.iv,
+          timestamp: 600,
+        ),
+      );
+
+      await waitFor(() => controller.avatarOf('bob') != null);
+      expect(controller.avatarOf('bob')!.f, 'their-file');
+      expect(controller.messagesForPeer('bob'), isEmpty);
+      expect(
+        controller.unreadFor(const ConversationTarget.dm('bob')).count,
+        0,
+      );
+    });
+
+    test('a stale avatar announcement never replaces a newer mapping',
+        () async {
+      signInAs('u-alice', 'alice');
+      final bob = E2eeSession();
+      await establishKeyWith(bob, 'bob');
+
+      Future<void> announce(int ts, String f) async {
+        final payload = await bob.encrypt(
+          'alice',
+          wrapAvatarEnvelope(
+            AvatarEntry(f: f, k: 'QUJD', i: 'REVG', s: 'U0hB', ts: ts),
+          ),
+        );
+        fake.fire(
+          ChatEvents.privateMessage,
+          PrivateMessage(
+            id: 'av-$ts',
+            from: 'u-bob',
+            fromUsername: 'bob',
+            to: 'u-me',
+            toUsername: 'alice',
+            ciphertext: payload.ciphertext,
+            iv: payload.iv,
+            timestamp: ts,
+          ),
+        );
+      }
+
+      await announce(1000, 'newer');
+      await waitFor(() => controller.avatarOf('bob')?.f == 'newer');
+      await announce(500, 'older');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(controller.avatarOf('bob')!.f, 'newer');
+    });
+
+    test('avatarImage fetches, verifies, decrypts and caches', () async {
+      signInAs('u-alice', 'alice');
+      final bob = E2eeSession();
+      await establishKeyWith(bob, 'bob');
+      final plain = avatarPng();
+      final sealed = encryptAvatar(plain);
+      final payload = await bob.encrypt(
+        'alice',
+        wrapAvatarEnvelope(
+          AvatarEntry(
+            f: 'file-av',
+            k: sealed.key,
+            i: sealed.iv,
+            s: sealed.sha256,
+            ts: 10,
+          ),
+        ),
+      );
+      fake.fire(
+        ChatEvents.privateMessage,
+        PrivateMessage(
+          id: 'av-fetch',
+          from: 'u-bob',
+          fromUsername: 'bob',
+          to: 'u-me',
+          toUsername: 'alice',
+          ciphertext: payload.ciphertext,
+          iv: payload.iv,
+          timestamp: 11,
+        ),
+      );
+      await waitFor(() => controller.avatarOf('bob') != null);
+      fake.fire(
+        ChatEvents.mediaToken,
+        const MediaTokenPayload(token: 'tok-fetch'),
+      );
+      media.downloadResult = MediaFetchResult.ready(sealed.ciphertext);
+
+      final bytes = await controller.avatarImage('bob');
+      expect(bytes, orderedEquals(plain));
+      expect(media.avatarDownloads, hasLength(1));
+      expect(media.avatarDownloads.single.token, 'tok-fetch');
+
+      // Session cache: no second download.
+      expect(await controller.avatarImage('bob'), orderedEquals(plain));
+      expect(media.avatarDownloads, hasLength(1));
+    });
+
+    test('a substituted blob fails the sha check and is not re-fetched',
+        () async {
+      signInAs('u-alice', 'alice');
+      final bob = E2eeSession();
+      await establishKeyWith(bob, 'bob');
+      final payload = await bob.encrypt(
+        'alice',
+        wrapAvatarEnvelope(
+          AvatarEntry(f: 'file-bad', k: 'QUJD', i: 'REVG', s: 'U0hB', ts: 10),
+        ),
+      );
+      fake.fire(
+        ChatEvents.privateMessage,
+        PrivateMessage(
+          id: 'av-bad',
+          from: 'u-bob',
+          fromUsername: 'bob',
+          to: 'u-me',
+          toUsername: 'alice',
+          ciphertext: payload.ciphertext,
+          iv: payload.iv,
+          timestamp: 11,
+        ),
+      );
+      await waitFor(() => controller.avatarOf('bob') != null);
+      fake.fire(
+        ChatEvents.mediaToken,
+        const MediaTokenPayload(token: 'tok-bad'),
+      );
+      media.downloadResult = MediaFetchResult.ready(
+        Uint8List.fromList(const <int>[1, 2, 3, 4, 5]),
+      );
+
+      expect(await controller.avatarImage('bob'), isNull);
+      expect(await controller.avatarImage('bob'), isNull);
+      expect(media.avatarDownloads, hasLength(1));
+    });
+
+    test('setAvatar fail-closed paths: no token, failed upload, bad image',
+        () async {
+      signInAs('u-alice', 'alice');
+
+      // No media token yet.
+      expect(await controller.setAvatar(avatarPng()), isFalse);
+      expect(controller.error, 'Not connected. Please try again.');
+      expect(media.avatarUploads, isEmpty);
+
+      // Upload rejected by the server.
+      fake.fire(
+        ChatEvents.mediaToken,
+        const MediaTokenPayload(token: 'tok-fail'),
+      );
+      media.uploadOk = false;
+      expect(await controller.setAvatar(avatarPng()), isFalse);
+      expect(controller.error, 'Avatar upload failed. Please try again.');
+      expect(controller.avatarOf('alice'), isNull);
+      expect(fake.countOf(ChatEvents.messageSend), 0);
+
+      // Undecodable input never reaches the upload step.
+      media.uploadOk = true;
+      expect(
+        await controller.setAvatar(Uint8List.fromList(const <int>[1, 2, 3])),
+        isFalse,
+      );
+      expect(
+        controller.error,
+        'Could not process that image. Please use a JPG or PNG.',
+      );
+      expect(media.avatarUploads, hasLength(1)); // only the failed attempt
+    });
+
+    test('logout drops the avatar mapping', () async {
+      signInAs('u-alice', 'alice');
+      final bob = E2eeSession();
+      await establishKeyWith(bob, 'bob');
+      final payload = await bob.encrypt(
+        'alice',
+        wrapAvatarEnvelope(
+          AvatarEntry(f: 'their-file', k: 'QUJD', i: 'REVG', s: 'U0hB', ts: 500),
+        ),
+      );
+      fake.fire(
+        ChatEvents.privateMessage,
+        PrivateMessage(
+          id: 'av-logout',
+          from: 'u-bob',
+          fromUsername: 'bob',
+          to: 'u-me',
+          toUsername: 'alice',
+          ciphertext: payload.ciphertext,
+          iv: payload.iv,
+          timestamp: 600,
+        ),
+      );
+      await waitFor(() => controller.avatarOf('bob') != null);
+
+      controller.logout();
+      expect(controller.avatarOf('bob'), isNull);
     });
   });
 }

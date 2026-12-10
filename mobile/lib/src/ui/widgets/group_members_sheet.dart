@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/models.dart';
 import '../../state/chat_controller.dart';
 import '../theme/app_theme.dart';
+import 'user_avatar.dart';
 
 /// Bottom sheet for a group's membership: roster, kick votes and — for
 /// admins — add/remove actions.
@@ -146,6 +147,11 @@ class _GroupMembersSheetState extends State<GroupMembersSheet> {
                   for (final member in group.members)
                     _MemberRow(
                       member: member,
+                      avatar: UserAvatar(
+                        source: controller,
+                        username: member.username,
+                        size: 28,
+                      ),
                       isOnline: online.contains(member.username),
                       showRemove:
                           isAdmin &&
@@ -318,6 +324,7 @@ class _MemberRow extends StatelessWidget {
     required this.onVote,
     this.promoteLabel,
     this.onPromoteDemote,
+    this.avatar,
   });
 
   final GroupMember member;
@@ -329,6 +336,9 @@ class _MemberRow extends StatelessWidget {
   final String? promoteLabel;
   final VoidCallback? onPromoteDemote;
 
+  /// E2EE avatar (item 10.1) leading the row.
+  final Widget? avatar;
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -336,6 +346,10 @@ class _MemberRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
       child: Row(
         children: [
+          if (avatar != null) ...[
+            avatar!,
+            const SizedBox(width: 8),
+          ],
           SizedBox(
             width: 46,
             child: isOnline

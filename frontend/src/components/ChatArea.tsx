@@ -305,6 +305,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
       <RemoteCallAudio stream={callRemoteStream} sinkId={audioSettings.outputDeviceId} />
       <ChatHeader
         username={displayName}
+        avatarUsername={selectedGroupInfo === undefined ? selectedUser : null}
         subtitle={subtitle}
         onLogout={logout}
         onBack={onBack}

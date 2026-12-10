@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useChat } from '../context/ChatContext';
 import type { GroupInfo } from '../types';
+import { Avatar } from './Avatar';
 
 type GroupMembersPanelProps = {
   readonly group: GroupInfo;
@@ -145,6 +146,7 @@ export function GroupMembersPanel({ group, onClose }: GroupMembersPanelProps) {
             className="flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-zinc-100/40 dark:bg-zinc-800/40"
           >
             <PresenceDot online={isOnline(member.username)} />
+            <Avatar username={member.username} size={24} />
             <span className="min-w-0 flex-1 truncate text-sm text-zinc-800 dark:text-zinc-200">
               {displayNameOf(member.username)}
               {displayNameOf(member.username) !== member.username && (

@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import 'media_attachment.dart';
 import 'poll_bubble.dart';
 import 'thread_view_sheet.dart';
+import 'user_avatar.dart';
 
 /// One render-ready message, normalized from either wire model so the
 /// bubble and list only deal with a single shape.
@@ -801,6 +802,14 @@ class MessageBubble extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (controller != null) ...[
+                        UserAvatar(
+                          source: controller!,
+                          username: sender!,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
                       Text(
                         sender!,
                         style: const TextStyle(

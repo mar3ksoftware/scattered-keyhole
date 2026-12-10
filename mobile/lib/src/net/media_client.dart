@@ -53,6 +53,20 @@ abstract interface class MediaClient {
     required String fileId,
     required String token,
   });
+
+  /// Sends the avatar ciphertext as `PUT /avatar/:id` (item 10.1). Same
+  /// auth and error contract as [upload].
+  Future<bool> uploadAvatar({
+    required String fileId,
+    required Uint8List ciphertext,
+    required String token,
+  });
+
+  /// Fetches the avatar ciphertext as `GET /avatar/:id`.
+  Future<MediaFetchResult> downloadAvatar({
+    required String fileId,
+    required String token,
+  });
 }
 
 /// [MediaClient] backed by `dart:io`'s [HttpClient].
@@ -72,9 +86,23 @@ class HttpMediaClient implements MediaClient {
     required String fileId,
     required Uint8List ciphertext,
     required String token,
+  }) => _put('media', fileId: fileId, ciphertext: ciphertext, token: token);
+
+  @override
+  Future<bool> uploadAvatar({
+    required String fileId,
+    required Uint8List ciphertext,
+    required String token,
+  }) => _put('avatar', fileId: fileId, ciphertext: ciphertext, token: token);
+
+  Future<bool> _put(
+    String segment, {
+    required String fileId,
+    required Uint8List ciphertext,
+    required String token,
   }) async {
     try {
-      final request = await _http.putUrl(Uri.parse('$_baseUrl/media/$fileId'));
+      final request = await _http.putUrl(Uri.parse('$_baseUrl/$segment/$fileId'));
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       request.headers.contentType = ContentType(
         'application',
@@ -98,9 +126,21 @@ class HttpMediaClient implements MediaClient {
   Future<MediaFetchResult> download({
     required String fileId,
     required String token,
+  }) => _get('media', fileId: fileId, token: token);
+
+  @override
+  Future<MediaFetchResult> downloadAvatar({
+    required String fileId,
+    required String token,
+  }) => _get('avatar', fileId: fileId, token: token);
+
+  Future<MediaFetchResult> _get(
+    String segment, {
+    required String fileId,
+    required String token,
   }) async {
     try {
-      final request = await _http.getUrl(Uri.parse('$_baseUrl/media/$fileId'));
+      final request = await _http.getUrl(Uri.parse('$_baseUrl/$segment/$fileId'));
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       final response = await request.close();
       final body = await _collect(response);

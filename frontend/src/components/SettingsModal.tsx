@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useChat } from '../context/ChatContext';
 import { AudioSettingsForm } from './AudioSettingsPanel';
+import { AvatarSettingsPanel } from './AvatarSettingsPanel';
 
 type Tab = 'account' | 'audio' | 'appearance' | 'privacy';
 
@@ -113,6 +114,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             {tab === 'account' && matches('account') && (
               <div className="flex flex-col gap-4">
                 <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Account</h3>
+                <AvatarSettingsPanel />
                 <label className="flex flex-col gap-1.5">
                   <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 uppercase tracking-wider">
                     Display name

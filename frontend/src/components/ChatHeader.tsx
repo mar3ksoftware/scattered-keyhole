@@ -1,9 +1,12 @@
 import { type ReactNode, useState } from 'react';
 import type { CallTopology } from '../types';
+import { Avatar } from './Avatar';
 import { ConversationSettingsMenu } from './ConversationSettingsMenu';
 
 type ChatHeaderProps = {
   readonly username: string | null;
+  // Raw username for the avatar lookup (DM peer); null shows no avatar.
+  readonly avatarUsername?: string | null | undefined;
   readonly subtitle?: string | undefined;
   // Group-call controls live in the header; DMs pass nothing and keep the
   // existing call row inside ChatArea untouched.
@@ -52,6 +55,7 @@ function SettingsIcon() {
 
 export function ChatHeader({
   username,
+  avatarUsername,
   subtitle,
   callControls,
   onLogout,
@@ -101,6 +105,9 @@ export function ChatHeader({
             <path d="m15 18-6-6 6-6" />
           </svg>
         </button>
+      )}
+      {typeof avatarUsername === 'string' && (
+        <Avatar username={avatarUsername} size={36} className="ml-1" />
       )}
       <div className="min-w-0 flex-1">
         <h1 className="truncate text-base font-semibold text-zinc-900 dark:text-zinc-100 sm:text-lg">

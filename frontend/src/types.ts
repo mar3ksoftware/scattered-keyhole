@@ -73,10 +73,23 @@ export type PollDefinition = {
 // Result of the ordered envelope parse (C3): media → text → poll → legacy raw.
 // `expiresAt` carries a valid `exp` (epoch ms) or null when absent/malformed —
 // a malformed field is dropped, never rejected (drop-never-reject, as with `d`).
+export type AvatarEntry = {
+  readonly f: string;
+  readonly k: string;
+  readonly i: string;
+  readonly s: string;
+  readonly ts: number;
+};
+
 export type ParsedEnvelope =
   | {
       readonly kind: 'media';
       readonly descriptor: MediaDescriptor;
+      readonly expiresAt: number | null;
+    }
+  | {
+      readonly kind: 'avatar';
+      readonly entry: AvatarEntry;
       readonly expiresAt: number | null;
     }
   | {
@@ -587,6 +600,9 @@ export const CONSTANTS = {
   MAX_PIN_LENGTH: 6,
   RATE_LIMIT_MAX: 10,
   MAX_MEDIA_BYTES: 16 * 1024 * 1024,
+  // Avatars: re-encoded to 256px JPEG q0.9 client-side (~15-40 KB), so the
+  // per-blob cap is far below media (mirrors backend MAX_AVATAR_BYTES).
+  MAX_AVATAR_BYTES: 128 * 1024,
   MAX_DISPLAY_NAME_LENGTH: 32,
   MAX_STATUS_LENGTH: 80,
   MAX_GROUP_NAME_LENGTH: 50,
