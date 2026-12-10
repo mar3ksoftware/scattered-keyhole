@@ -31,11 +31,13 @@ import '../models/models.dart';
 import '../net/media_client.dart';
 import '../net/secure_screen.dart';
 import './audio_settings.dart';
+import './avatar_store.dart';
 import './audio_devices.dart';
 import './quick_login.dart';
 import '../net/socket_service.dart';
 import '../utils/conversation_keys.dart';
 import '../utils/envelope.dart';
+import '../utils/avatar.dart';
 import '../utils/group_meta.dart';
 import '../utils/mentions.dart';
 import '../utils/pins.dart';
@@ -136,7 +138,7 @@ class _PendingGroup {
 // ── Controller ────────────────────────────────────────────────────────────
 
 /// Application-level chat state, mirroring the web `ChatContext`.
-class ChatController extends ChangeNotifier {
+class ChatController extends ChangeNotifier implements AvatarSource {
   ChatController({
     required this._socket,
     E2eeSession? e2ee,
@@ -155,6 +157,7 @@ class ChatController extends ChangeNotifier {
         _audioSettings = audioSettings ?? AudioSettings.defaults {
     _e2ee.onKeyReady = _handleE2eeKeyReady;
     unawaited(_loadPrivacyMode());
+    unawaited(_avatars.load());
     _listen();
     connect();
   }
@@ -262,6 +265,10 @@ class ChatController extends ChangeNotifier {
   final Map<String, MediaFetchResult> _mediaByFileId = <String, MediaFetchResult>{};
   final Map<String, Future<MediaFetchResult>> _mediaInFlight =
       <String, Future<MediaFetchResult>>{};
+
+  /// Local avatar mapping + decrypted-image cache (item 10.1). Client-only
+  /// state; the server never sees the map.
+  final AvatarStore _avatars = AvatarStore();
 
   final Map<String, List<_Entry<DecryptedMessage>>> _privateByPeer =
       <String, List<_Entry<DecryptedMessage>>>{};
@@ -421,6 +428,10 @@ class ChatController extends ChangeNotifier {
   /// sends `media:token`, cleared on logout).
   String? get mediaToken => _mediaToken;
 
+  /// Local mapping entry for [username] (null = letter placeholder).
+  @override
+  AvatarEntry? avatarOf(String username) => _avatars.get(username);
+
   E2eeSession get e2ee => _e2ee;
 
   /// Peer usernames that have at least one private message.
@@ -475,6 +486,7 @@ class ChatController extends ChangeNotifier {
   ProfileEntry? profileFor(String username) => _profiles[username];
 
   /// Display name for [username] with the username as fallback (C9).
+  @override
   String displayNameOf(String username) {
     final display = _profiles[username]?.displayName;
     return (display == null || display.isEmpty) ? username : display;
@@ -646,6 +658,7 @@ class ChatController extends ChangeNotifier {
     _mediaToken = null;
     _mediaByFileId.clear();
     _mediaInFlight.clear();
+    _avatars.clear();
     _me = null;
     _selectedPeer = null;
     _selectedGroup = null;
@@ -3182,6 +3195,9 @@ class ChatController extends ChangeNotifier {
   void _handleGroupCreated(GroupInfo group) {
     // Full group state — re-sent on create and every membership change; replace on same id.
     final index = _groups.indexWhere((g) => g.groupId == group.groupId);
+    final previous = index == -1 ? null : _groups[index];
+    final membershipChanged =
+        previous == null || previous.members.length != group.members.length;
     if (index == -1) {
       _groups.add(group);
     } else {
@@ -3189,6 +3205,9 @@ class ChatController extends ChangeNotifier {
     }
     _seedProfiles(_memberProfiles(<GroupInfo>[group]));
     _notify();
+    // Membership changed: each avatar-holding member pushes once so fresh
+    // members receive it (item 10.1).
+    if (membershipChanged) _announceAvatarToGroup(group);
   }
 
   /// Group members only carry a profile when one is set (web mirrors this
@@ -3381,6 +3400,13 @@ class ChatController extends ChangeNotifier {
         pending.wire.iv,
       );
       if (_disposed) return;
+      // Avatar envelopes divert into the local mapping: never a bubble,
+      // never unread, never a notification (item 10.1).
+      if (_ingestAvatar(plaintext, pending.wire.fromUsername)) {
+        _pendingPrivate.remove(pending.key);
+        _removePrivatePlaceholder(pending);
+        return;
+      }
       final built = _privateMessage(
         wire: pending.wire,
         isOwn: pending.isOwn,
@@ -3424,6 +3450,264 @@ class ChatController extends ChangeNotifier {
 
   void _upsertPrivate(_PendingPrivate pending, DecryptedMessage message) {
     _upsert(_privateByPeer, message.peerUsername, pending.key, message);
+  }
+
+  /// Diverts a decrypted avatar envelope into the local mapping (item 10.1).
+  /// Returns true when [plaintext] was an avatar envelope — callers must
+  /// then skip the message flow entirely.
+  bool _ingestAvatar(String plaintext, String sender) {
+    final entry = parseAvatarEnvelope(plaintext);
+    if (entry == null) return false;
+    _avatars.put(sender, entry);
+    _notify();
+    return true;
+  }
+
+  /// Drops the deferred `[Encrypted]` placeholder a divert replaced: the
+  /// avatar announcement is not a message and must not linger as a bubble.
+  void _removePrivatePlaceholder(_PendingPrivate pending) {
+    final bucket = pending.isOwn ? pending.wire.toUsername : pending.wire.fromUsername;
+    _removeFailedPlaceholder(_privateByPeer, bucket, pending.key);
+  }
+
+  void _removeGroupPlaceholder(_PendingGroup pending) {
+    _removeFailedPlaceholder(_groupByGroup, pending.wire.groupId, pending.key);
+  }
+
+  void _removeFailedPlaceholder<T>(
+    Map<String, List<_Entry<T>>> store,
+    String bucket,
+    String key,
+  ) {
+    final list = store[bucket];
+    if (list == null) return;
+    final index = list.indexWhere((entry) => entry.key == key);
+    if (index == -1) return;
+    final value = list[index].value;
+    final failed = switch (value) {
+      DecryptedMessage message => message.decryptionFailed,
+      DecryptedGroupMessage message => message.decryptionFailed,
+      _ => false,
+    };
+    if (!failed) return;
+    list.removeAt(index);
+    _notify();
+  }
+
+  // ── E2EE avatars (item 10.1) ───────────────────────────────────────────
+
+  /// Sets our own avatar: pipeline → encrypt → upload → local mapping →
+  /// announce to every established peer and group. Fail-closed: a failure
+  /// at any step surfaces an error and leaves the previous avatar intact.
+  Future<bool> setAvatar(Uint8List bytes) async {
+    final me = _me;
+    if (me == null) return false;
+    final prepared = await prepareAvatar(bytes);
+    if (prepared == null) {
+      _showError('Could not process that image. Please use a JPG or PNG.');
+      return false;
+    }
+    final sealed = encryptAvatar(prepared);
+    final client = _mediaClient;
+    final token = _mediaToken;
+    if (client == null || token == null) {
+      _showError('Not connected. Please try again.');
+      return false;
+    }
+    final fileId = generateMediaId();
+    try {
+      final uploaded = await client.uploadAvatar(
+        fileId: fileId,
+        ciphertext: sealed.ciphertext,
+        token: token,
+      );
+      if (!uploaded) {
+        _showError('Avatar upload failed. Please try again.');
+        return false;
+      }
+    } on MediaUploadException catch (error) {
+      _showError(error.message);
+      return false;
+    }
+    final entry = AvatarEntry(
+      f: fileId,
+      k: sealed.key,
+      i: sealed.iv,
+      s: sealed.sha256,
+      ts: DateTime.now().millisecondsSinceEpoch,
+    );
+    _avatars.put(me.username, entry);
+    _notify();
+    _announceAvatar(entry);
+    return true;
+  }
+
+  /// Removes our avatar: local clear plus a clear envelope so peers drop
+  /// their mapping too (spec wire step 1, empty `f`).
+  Future<bool> removeAvatar() async {
+    final me = _me;
+    if (me == null) return false;
+    final entry = AvatarEntry(
+      f: '',
+      k: '',
+      i: '',
+      s: '',
+      ts: DateTime.now().millisecondsSinceEpoch,
+    );
+    _avatars.put(me.username, entry);
+    _notify();
+    _announceAvatar(entry);
+    return true;
+  }
+
+  @override
+  Future<Uint8List?> avatarImage(String username) async {
+    final entry = _avatars.get(username);
+    if (entry == null || entry.isClear) return null;
+    final cached = _avatars.image(entry.f);
+    if (cached != null) return cached;
+    final inflight = _avatars.inFlight(entry.f);
+    if (inflight != null) return inflight;
+    final client = _mediaClient;
+    final token = _mediaToken;
+    if (client == null || token == null) return null;
+    if (!_avatars.shouldAttempt(
+      entry.f,
+      DateTime.now().millisecondsSinceEpoch,
+    )) {
+      return null;
+    }
+    final future = _fetchAvatar(entry, client, token);
+    _avatars.setInFlight(entry.f, future);
+    return future;
+  }
+
+  Future<Uint8List?> _fetchAvatar(
+    AvatarEntry entry,
+    MediaClient client,
+    String token,
+  ) async {
+    try {
+      final fetched = await client.downloadAvatar(
+        fileId: entry.f,
+        token: token,
+      );
+      if (fetched.status == 'expired') {
+        // 404 after the 30-day TTL: the blob is gone for good.
+        _avatars.markFailed(entry.f);
+        return null;
+      }
+      if (fetched.status != 'ready') return null;
+      final bytes = fetched.bytes;
+      if (bytes == null) return null;
+      // `s` is the sha256 of the ciphertext: a mismatch means a corrupt
+      // or substituted blob — fail closed, never render it.
+      if (sha256Base64(bytes) != entry.s) {
+        _avatars.markFailed(entry.f);
+        return null;
+      }
+      final plain = decryptBytes(
+        bytes,
+        base64Decode(entry.k),
+        base64Decode(entry.i),
+      );
+      _avatars.putImage(entry.f, plain);
+      return plain;
+    } catch (_) {
+      // Wrong key or corrupt entry: permanent for this fileId (the
+      // letter stays without hammering the server).
+      _avatars.markFailed(entry.f);
+      return null;
+    } finally {
+      _avatars.clearInFlight(entry.f);
+    }
+  }
+
+  /// Wire step: push [entry] (or our current mapping) to every
+  /// established DM peer and every group. Best-effort — peers without a
+  /// shared key are skipped silently and pick the avatar up on the next
+  /// key-ready announce.
+  void _announceAvatar(AvatarEntry entry) {
+    final me = _me;
+    if (me == null) return;
+    for (final username in _knownUsernames()) {
+      if (username == me.username) continue;
+      unawaited(_announceAvatarToPeer(username, entry: entry));
+    }
+    for (final group in List<GroupInfo>.of(_groups)) {
+      unawaited(_announceAvatarToGroup(group, entry: entry));
+    }
+  }
+
+  /// Single-peer push; also fired from key-ready with the current mapping.
+  Future<void> _announceAvatarToPeer(
+    String username, {
+    AvatarEntry? entry,
+  }) async {
+    final me = _me;
+    if (me == null || username == me.username) return;
+    final target = entry ?? _avatars.get(me.username);
+    if (target == null || !_e2ee.hasSharedKey(username)) return;
+    try {
+      final payload = await _e2ee.encrypt(
+        username,
+        wrapAvatarEnvelope(target),
+      );
+      _enqueueOp(_noopOp);
+      _socket.sendMessageSend(
+        EncryptedMessagePayload(
+          id: generateUuidV4(),
+          to: username,
+          ciphertext: payload.ciphertext,
+          iv: payload.iv,
+        ),
+      );
+    } catch (_) {
+      // Best-effort: the next key-ready / set / membership change retries.
+    }
+  }
+
+  /// Group fan-out: one ciphertext per member we share a key with,
+  /// skipped entirely when nobody qualifies.
+  Future<void> _announceAvatarToGroup(
+    GroupInfo group, {
+    AvatarEntry? entry,
+  }) async {
+    final me = _me;
+    if (me == null) return;
+    final target = entry ?? _avatars.get(me.username);
+    if (target == null) return;
+    try {
+      await _e2ee.ensureSelfKey(me.username);
+      final plaintext = wrapAvatarEnvelope(target);
+      final ciphertexts = <GroupCiphertext>[];
+      for (final member in group.members) {
+        if (!_e2ee.hasSharedKey(member.username)) continue;
+        try {
+          final payload = await _e2ee.encrypt(member.username, plaintext);
+          ciphertexts.add(
+            GroupCiphertext(
+              to: member.username,
+              ciphertext: payload.ciphertext,
+              iv: payload.iv,
+            ),
+          );
+        } catch (_) {
+          // Skip this member; the next announce retries for them.
+        }
+      }
+      if (ciphertexts.isEmpty) return;
+      _enqueueOp(_noopOp);
+      _socket.sendGroupMessage(
+        GroupEncryptedPayload(
+          id: generateUuidV4(),
+          groupId: group.groupId,
+          ciphertexts: ciphertexts,
+        ),
+      );
+    } catch (_) {
+      // Best-effort, as the peer push.
+    }
   }
 
   /// The mention-relevant body of a decrypted payload: null for media,
@@ -3576,6 +3860,13 @@ class ChatController extends ChangeNotifier {
         pending.myEntry.iv,
       );
       if (_disposed) return;
+      // Same divert as the DM path (item 10.1): group history replays
+      // funnel through here too, so old avatar envelopes never render.
+      if (_ingestAvatar(plaintext, pending.wire.fromUsername)) {
+        _pendingGroup.remove(pending.key);
+        _removeGroupPlaceholder(pending);
+        return;
+      }
       final built = _groupMessage(
         wire: pending.wire,
         isOwn: pending.isOwn,
@@ -3647,6 +3938,8 @@ class ChatController extends ChangeNotifier {
   /// offline messages) retry now.
   void _handleE2eeKeyReady(String peerUsername) {
     _retryPendingDecryptions();
+    // Freshly established session: push our current avatar (item 10.1).
+    _announceAvatarToPeer(peerUsername);
   }
 
   /// Re-runs decryption for every message still waiting on a shared key.

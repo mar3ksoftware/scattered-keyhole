@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../models/json_utils.dart';
 import '../models/media.dart';
 import '../models/poll.dart';
+import 'avatar.dart';
 
 /// Maximum length of a reply excerpt shown on a bubble.
 const int kReplyExcerptMax = 140;
@@ -15,6 +16,7 @@ class ParsedEnvelope {
   final String? raw;
   final Map<String, dynamic>? reply;
   final String? systemText;
+  final AvatarEntry? avatar;
 
   /// Disappearance deadline (spec C) parsed from the top-level `exp` field;
   /// null when absent or malformed (drop-never-reject).
@@ -28,6 +30,7 @@ class ParsedEnvelope {
     this.reply,
     this.expiresAt,
     this.systemText,
+    this.avatar,
   });
 
   bool get isText => text != null;
@@ -35,6 +38,7 @@ class ParsedEnvelope {
   bool get isPoll => poll != null;
   bool get isRaw => raw != null;
   bool get isSystem => systemText != null;
+  bool get isAvatar => avatar != null;
 }
 
 Map<String, dynamic>? _parseReplyRef(dynamic value) {
@@ -87,6 +91,15 @@ ParsedEnvelope parseEnvelope(String decrypted) {
     final descriptor = MediaDescriptor.tryParse(decrypted);
     return descriptor != null
         ? ParsedEnvelope(media: descriptor, expiresAt: expiresAt)
+        : ParsedEnvelope(raw: decrypted, expiresAt: expiresAt);
+  }
+
+  if (t == 'avatar') {
+    // Diverted by every receive path before rendering (item 10.1); the
+    // variant keeps the unwrap total so a stray one never shows JSON.
+    final entry = parseAvatarEnvelope(decrypted);
+    return entry != null
+        ? ParsedEnvelope(avatar: entry)
         : ParsedEnvelope(raw: decrypted, expiresAt: expiresAt);
   }
 
