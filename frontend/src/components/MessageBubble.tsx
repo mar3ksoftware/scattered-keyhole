@@ -388,7 +388,11 @@ export function MessageBubble({
             </div>
           </div>
         ) : isMedia ? (
-          <MediaAttachment descriptor={message.media} />
+          <MediaAttachment
+            descriptor={message.media}
+            album={message.mediaAlbum}
+            caption={message.mediaCap}
+          />
         ) : isPoll ? (
           <PollBubble message={message} target={target} />
         ) : (

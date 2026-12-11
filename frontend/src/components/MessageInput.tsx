@@ -1,6 +1,7 @@
 import type { ChangeEvent, KeyboardEvent } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '../context/ChatContext';
+import { formatBytes, PICKER_ACCEPT } from '../lib/media';
 import { formatVoiceTime } from '../lib/time';
 import type { ReplyRef } from '../types';
 import { CONSTANTS } from '../types';
@@ -8,7 +9,9 @@ import { EmojiPicker } from './EmojiPicker';
 
 type MessageInputProps = {
   readonly onSend: (text: string, reply: ReplyRef | null) => Promise<boolean>;
-  readonly onAttach: (file: File) => Promise<boolean>;
+  // Item 11.1: the composer stages 1–10 files plus an optional caption and
+  // hands the whole batch over in one call.
+  readonly onAttach: (files: readonly File[], caption: string) => Promise<boolean>;
   readonly onSendPoll: (question: string, options: readonly string[]) => Promise<boolean>;
   readonly onSendVoice: (file: File, durationSeconds: number) => Promise<boolean>;
   readonly disabled: boolean;
@@ -54,6 +57,12 @@ export function MessageInput({
   const [isSending, setIsSending] = useState(false);
   const [isAttaching, setIsAttaching] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  // Item 11.1 attachment tray: staged files + caption before the send.
+  // Each pick carries a stable id so re-picking the same file twice is fine.
+  const [pendingFiles, setPendingFiles] = useState<
+    readonly { readonly id: string; readonly file: File }[]
+  >([]);
+  const [attachmentCaption, setAttachmentCaption] = useState('');
   const [activeSuggestion, setActiveSuggestion] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -141,17 +150,19 @@ export function MessageInput({
   }, [text, disabled, isSending, onSend, reply, onClearReply, onStopTyping]);
 
   const handleAttach = useCallback(
-    async (file: File) => {
-      if (disabled || isSending) return;
+    async (files: readonly File[], caption: string) => {
+      if (disabled || isSending || files.length === 0) return;
 
       setIsSending(true);
       setIsAttaching(true);
       setSendError(null);
       try {
-        const sent = await onAttach(file);
+        const sent = await onAttach(files, caption);
         if (!sent) {
           setSendError('Message not sent. Please try again.');
         } else {
+          setPendingFiles([]);
+          setAttachmentCaption('');
           onStopTyping();
         }
       } catch {
@@ -164,18 +175,33 @@ export function MessageInput({
     [disabled, isSending, onAttach, onStopTyping],
   );
 
-  const handleFileChange = useCallback(
-    (event: ChangeEvent<HTMLInputElement>) => {
-      const input = event.target;
-      const file = input.files?.[0];
-      if (file === undefined) return;
-      // Reset after the attempt so picking the same file twice still fires.
-      void handleAttach(file).finally(() => {
-        input.value = '';
-      });
-    },
-    [handleAttach],
-  );
+  const handleFileChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.target;
+    const picked = Array.from(input.files ?? []);
+    if (picked.length === 0) return;
+    setSendError(null);
+    setPendingFiles((previous) => {
+      const staged = picked.map((file) => ({ id: crypto.randomUUID(), file }));
+      const next = [...previous, ...staged];
+      if (next.length > CONSTANTS.MAX_ALBUM_ATTACHMENTS) {
+        setSendError(`You can attach up to ${CONSTANTS.MAX_ALBUM_ATTACHMENTS} files.`);
+        return next.slice(0, CONSTANTS.MAX_ALBUM_ATTACHMENTS);
+      }
+      return next;
+    });
+    // Reset after the attempt so picking the same file twice still fires.
+    input.value = '';
+  }, []);
+
+  const removePendingFile = useCallback((index: number) => {
+    setPendingFiles((previous) => previous.filter((_, position) => position !== index));
+  }, []);
+
+  const closeAttachmentTray = useCallback(() => {
+    setPendingFiles([]);
+    setAttachmentCaption('');
+    setSendError(null);
+  }, []);
 
   // ── Poll composer ──
 
@@ -434,6 +460,88 @@ export function MessageInput({
           </button>
         </div>
       )}
+      {pendingFiles.length > 0 && (
+        <div className="rounded-xl border border-zinc-300/60 dark:border-zinc-700/60 bg-zinc-50/70 dark:bg-zinc-900/70 p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+              {pendingFiles.length === 1
+                ? '1 file attached'
+                : `${pendingFiles.length} files attached`}
+            </p>
+            <button
+              type="button"
+              onClick={closeAttachmentTray}
+              disabled={isSending}
+              className="text-xs text-zinc-500 dark:text-zinc-400 transition-colors hover:text-zinc-800 dark:text-zinc-200 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+          </div>
+          <ul className="mb-2 flex flex-col gap-1">
+            {pendingFiles.map((entry) => (
+              <li
+                key={entry.id}
+                className="flex items-center justify-between gap-2 rounded-lg bg-zinc-100/70 dark:bg-zinc-800/70 px-2 py-1.5"
+              >
+                <span className="truncate text-xs text-zinc-700 dark:text-zinc-300">
+                  {entry.file.name}
+                  <span className="text-zinc-500 dark:text-zinc-400">
+                    {' '}
+                    · {formatBytes(entry.file.size)}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${entry.file.name}`}
+                  onClick={() => removePendingFile(pendingFiles.indexOf(entry))}
+                  disabled={isSending}
+                  className="shrink-0 rounded p-1 text-zinc-500 dark:text-zinc-400 transition-colors hover:text-zinc-800 dark:text-zinc-200 disabled:opacity-50"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <input
+            type="text"
+            value={attachmentCaption}
+            onChange={(event) => setAttachmentCaption(event.target.value)}
+            placeholder="Add a caption (optional)"
+            maxLength={CONSTANTS.MAX_CAPTION_LENGTH}
+            disabled={isSending}
+            className="mb-2 w-full rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/60 dark:bg-zinc-800/60 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+          />
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() =>
+                void handleAttach(
+                  pendingFiles.map((entry) => entry.file),
+                  attachmentCaption,
+                )
+              }
+              disabled={isSending || isAttaching}
+              className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
+            >
+              {isAttaching ? 'Uploading…' : 'Send'}
+            </button>
+          </div>
+        </div>
+      )}
       {pollOpen && (
         <div className="rounded-xl border border-zinc-300/60 dark:border-zinc-700/60 bg-zinc-50/70 dark:bg-zinc-900/70 p-3">
           <p className="mb-2 text-sm font-semibold text-zinc-800 dark:text-zinc-200">Create poll</p>
@@ -588,7 +696,8 @@ export function MessageInput({
           <input
             ref={fileRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+            multiple
+            accept={PICKER_ACCEPT}
             className="hidden"
             onChange={handleFileChange}
             disabled={disabled || isSending}

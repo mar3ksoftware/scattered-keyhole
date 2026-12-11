@@ -85,6 +85,10 @@ export type ParsedEnvelope =
   | {
       readonly kind: 'media';
       readonly descriptor: MediaDescriptor;
+      // Item 11.1: optional caption and album extras. Old clients drop both
+      // keys and render only the primary descriptor.
+      readonly cap?: string;
+      readonly al?: readonly MediaDescriptor[];
       readonly expiresAt: number | null;
     }
   | {
@@ -119,6 +123,9 @@ export type DecryptedMessage = {
   readonly isOwn: boolean;
   readonly decryptionFailed: boolean;
   readonly media: MediaDescriptor | null;
+  // Item 11.1: caption + album extras for media envelopes (absent otherwise).
+  readonly mediaCap?: string;
+  readonly mediaAlbum?: readonly MediaDescriptor[];
   readonly poll: PollDefinition | null;
   // Tier-3 C: present only when the envelope carried a valid `exp`.
   readonly expiresAt?: number;
@@ -147,6 +154,11 @@ export type MediaDescriptor = {
   readonly name?: string;
   // Voice duration in seconds; present only when 0 < d <= 300 (B2).
   readonly d?: number;
+  // Chunked upload (item 11.1): present only when n > 1. The ciphertext on
+  // the server is n independently sealed parts; nonce = iv XOR the LE32
+  // chunk index in the first four bytes. `cs` is the plaintext chunk size.
+  readonly n?: number;
+  readonly cs?: number;
 };
 
 // ── Group types ──
@@ -229,6 +241,9 @@ export type DecryptedGroupMessage = {
   readonly isOwn: boolean;
   readonly decryptionFailed: boolean;
   readonly media: MediaDescriptor | null;
+  // Item 11.1: caption + album extras for media envelopes (absent otherwise).
+  readonly mediaCap?: string;
+  readonly mediaAlbum?: readonly MediaDescriptor[];
   readonly poll: PollDefinition | null;
   // Tier-3 C: present only when the envelope carried a valid `exp`.
   readonly expiresAt?: number;
@@ -600,6 +615,14 @@ export const CONSTANTS = {
   MAX_PIN_LENGTH: 6,
   RATE_LIMIT_MAX: 10,
   MAX_MEDIA_BYTES: 16 * 1024 * 1024,
+  // Item 11.1: documents/files ride the same pipeline with a higher cap
+  // (mirrors backend MAX_FILE_BYTES; rich media stays MAX_MEDIA_BYTES).
+  MAX_FILE_BYTES: 100 * 1024 * 1024,
+  // Payloads above this encrypt/upload in 4 MiB chunks (mirrors backend
+  // UPLOAD_CHUNK_SIZE; the wire chunk adds the 16-byte GCM tag).
+  UPLOAD_CHUNK_SIZE: 4 * 1024 * 1024,
+  MAX_CAPTION_LENGTH: 500,
+  MAX_ALBUM_ATTACHMENTS: 10,
   // Avatars: re-encoded to 256px JPEG q0.9 client-side (~15-40 KB), so the
   // per-blob cap is far below media (mirrors backend MAX_AVATAR_BYTES).
   MAX_AVATAR_BYTES: 128 * 1024,

@@ -17,6 +17,7 @@ import { EditGroupModal } from './EditGroupModal';
 import { GroupCallControls } from './GroupCallControls';
 import { GroupCallOverlay } from './GroupCallOverlay';
 import { GroupMembersPanel } from './GroupMembersPanel';
+import { type GalleryItem, MediaGallery } from './MediaGallery';
 import { MessageInput } from './MessageInput';
 import { MessageList } from './MessageList';
 import { PinBanner } from './PinBanner';
@@ -74,6 +75,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
     messages,
     sendMessage,
     sendMediaMessage,
+    sendMediaFiles,
     sendPollMessage,
     groupMessages,
     groups,
@@ -123,6 +125,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
     null,
   );
   const [showSearch, setShowSearch] = useState(false);
+  const [showMediaGallery, setShowMediaGallery] = useState(false);
   const [editingGroup, setEditingGroup] = useState(false);
   const [reply, setReply] = useState<ReplyRef | null>(null);
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
@@ -175,6 +178,18 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
     filteredMessages.filter((m) => m.reply !== null).map((m) => m.reply?.id),
   );
 
+  // Gallery (11.3): every attachment in this conversation, primary first
+  // then album extras — newest conversation message last (chronological).
+  const galleryItems: GalleryItem[] = [];
+  for (const message of baseMessages) {
+    if (message.media !== null && !message.decryptionFailed) {
+      galleryItems.push({ descriptor: message.media, caption: message.mediaCap });
+      for (const extra of message.mediaAlbum ?? []) {
+        galleryItems.push({ descriptor: extra });
+      }
+    }
+  }
+
   const conversationTarget: ConversationTarget | null =
     selectedUser !== null
       ? { kind: 'dm', username: selectedUser }
@@ -192,14 +207,9 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
     return Promise.resolve(false);
   };
 
-  const handleAttach = (file: File): Promise<boolean> => {
-    if (selectedUser !== null) {
-      return sendMediaMessage(selectedUser, file);
-    }
-    if (selectedGroup !== null) {
-      return sendGroupMediaMessage(selectedGroup, file);
-    }
-    return Promise.resolve(false);
+  const handleAttach = (files: readonly File[], caption: string): Promise<boolean> => {
+    if (conversationTarget === null) return Promise.resolve(false);
+    return sendMediaFiles(files, conversationTarget, caption);
   };
 
   const handlePollSend = (question: string, options: readonly string[]): Promise<boolean> => {
@@ -322,6 +332,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
             : undefined
         }
         canEditGroup={selectedGroupInfo !== undefined && canAdmin}
+        onOpenMedia={conversationTarget !== null ? () => setShowMediaGallery(true) : undefined}
         onEditGroup={
           selectedGroupInfo !== undefined && canAdmin ? () => setEditingGroup(true) : undefined
         }
@@ -517,6 +528,9 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
         />
       )}
       <CallDetailsModal isOpen={showCallDetails} onClose={() => setShowCallDetails(false)} />
+      {showMediaGallery && (
+        <MediaGallery items={galleryItems} onClose={() => setShowMediaGallery(false)} />
+      )}
       <ThreadPanel parent={threadParent} onClose={() => setThreadParent(null)} onReply={setReply} />
     </div>
   );

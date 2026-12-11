@@ -68,6 +68,7 @@ import type {
   GroupInfo,
   KickTally,
   LoginPayload,
+  MediaDescriptor,
   PollState,
   PrivateMessage,
   ProfileEntry,
@@ -76,7 +77,7 @@ import type {
   UnreadEntry,
   UserInfo,
 } from '../types';
-import { EVENTS } from '../types';
+import { CONSTANTS, EVENTS } from '../types';
 
 // Client re-sends typing:send at this cadence while a burst is live; the
 // backend debounces duplicates per (sender, target, active) within 3 s.
@@ -556,6 +557,8 @@ function bodyOfPlaintext(
   readonly body: string;
   readonly reply: ReplyRef | null;
   readonly media: DecryptedMessage['media'];
+  readonly mediaCap?: string;
+  readonly mediaAlbum?: readonly MediaDescriptor[];
   readonly poll: DecryptedMessage['poll'];
   readonly expiresAt: number | null;
   readonly isSystem: boolean;
@@ -571,6 +574,8 @@ function bodyOfPlaintext(
       body: '',
       reply: null,
       media: parsed.descriptor,
+      ...(parsed.cap !== undefined ? { mediaCap: parsed.cap } : {}),
+      ...(parsed.al !== undefined ? { mediaAlbum: parsed.al } : {}),
       poll: null,
       expiresAt: parsed.expiresAt,
       isSystem: false,
@@ -643,6 +648,8 @@ function buildDecryptedMessage(
     isOwn,
     decryptionFailed,
     media: unwrapped.media,
+    ...(unwrapped.mediaCap !== undefined ? { mediaCap: unwrapped.mediaCap } : {}),
+    ...(unwrapped.mediaAlbum !== undefined ? { mediaAlbum: unwrapped.mediaAlbum } : {}),
     poll: unwrapped.poll,
     // `expiresAt` is optional: absent when the envelope carried no valid `exp`.
     ...(unwrapped.expiresAt !== null ? { expiresAt: unwrapped.expiresAt } : {}),
@@ -677,6 +684,8 @@ function buildDecryptedGroupMessage(
     isOwn,
     decryptionFailed,
     media: unwrapped.media,
+    ...(unwrapped.mediaCap !== undefined ? { mediaCap: unwrapped.mediaCap } : {}),
+    ...(unwrapped.mediaAlbum !== undefined ? { mediaAlbum: unwrapped.mediaAlbum } : {}),
     poll: unwrapped.poll,
     // `expiresAt` is optional: absent when the envelope carried no valid `exp`.
     ...(unwrapped.expiresAt !== null ? { expiresAt: unwrapped.expiresAt } : {}),
@@ -745,6 +754,13 @@ export type ChatContextValue = {
     file: File,
     durationSeconds?: number,
   ) => Promise<boolean>;
+  // Item 11.1: composer path — one or many files with an optional caption;
+  // the target decides the room claim (groups only).
+  readonly sendMediaFiles: (
+    files: readonly File[],
+    target: ConversationTarget,
+    caption?: string,
+  ) => Promise<boolean>;
   readonly sendPollMessage: (
     toUsername: string,
     question: string,
@@ -777,6 +793,8 @@ export type ChatContextValue = {
     options: readonly string[],
   ) => Promise<boolean>;
   readonly mediaToken: string | null;
+  // Transient toast-style error (5 s); used by media save failures too.
+  readonly showError: (message: string) => void;
   // ── E2EE avatars (item 10.1) ──
   // Pipeline runs client-side (crop/resize/re-encode/encrypt/upload), then
   // the key+fileId are announced to peers inside the encrypted path.
@@ -1913,20 +1931,42 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
 
   // Media descriptors are serialized as-is, so `exp` rides along as one more
   // top-level field the parser reads (spec C: every wrap gains `exp`).
+  // Uploads every file (sequential — the server rate-limits writes) and
+  // assembles the envelope: the first descriptor is primary, the rest ride
+  // in `al`, the optional caption in `cap` — all inside the ciphertext.
+  // Group targets attach a `?room=` claim; DMs stay unattributed (11.4).
   const prepareMediaEnvelope = useCallback(
     async (
-      file: File,
+      files: readonly File[],
       target: ConversationTarget,
-      durationSeconds?: number,
+      options?: {
+        readonly durationSeconds?: number | undefined;
+        readonly caption?: string | undefined;
+      },
     ): Promise<string | null> => {
       try {
-        const descriptor = await prepareAndUpload(
-          file,
-          mediaTokenRef.current ?? '',
-          durationSeconds,
-        );
+        const room = target.kind === 'group' ? target.groupId : undefined;
+        const descriptors: MediaDescriptor[] = [];
+        for (const file of files) {
+          descriptors.push(
+            await prepareAndUpload(file, mediaTokenRef.current ?? '', {
+              durationSeconds: options?.durationSeconds,
+              room,
+            }),
+          );
+        }
+        const primary = descriptors[0];
+        if (primary === undefined) return null;
+        const extras = descriptors.slice(1);
+        const caption = options?.caption?.trim();
         const exp = expForTimer(timerSecondsFor(target), Date.now());
-        return JSON.stringify(exp !== undefined ? { ...descriptor, exp } : descriptor);
+        const envelope: Record<string, unknown> = { ...primary };
+        if (caption !== undefined && caption.length > 0) {
+          envelope['cap'] = caption.slice(0, CONSTANTS.MAX_CAPTION_LENGTH);
+        }
+        if (extras.length > 0) envelope['al'] = extras;
+        if (exp !== undefined) envelope['exp'] = exp;
+        return JSON.stringify(envelope);
       } catch (error) {
         showError(error instanceof MediaError ? error.message : 'Upload failed. Please try again.');
         return null;
@@ -1938,9 +1978,9 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   const sendMediaMessage = useCallback(
     async (toUsername: string, file: File, durationSeconds?: number): Promise<boolean> => {
       const envelope = await prepareMediaEnvelope(
-        file,
+        [file],
         { kind: 'dm', username: toUsername },
-        durationSeconds,
+        { durationSeconds },
       );
       if (envelope === null) return false;
       // Media descriptors stay unwrapped — the parser branches on t first.
@@ -1952,14 +1992,35 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   const sendGroupMediaMessage = useCallback(
     async (groupId: string, file: File, durationSeconds?: number): Promise<boolean> => {
       const envelope = await prepareMediaEnvelope(
-        file,
+        [file],
         { kind: 'group', groupId },
-        durationSeconds,
+        {
+          durationSeconds,
+        },
       );
       if (envelope === null) return false;
       return sendGroupEncrypted(groupId, envelope);
     },
     [prepareMediaEnvelope, sendGroupEncrypted],
+  );
+
+  // Composer path (item 11.1): 1–10 files with an optional caption.
+  const sendMediaFiles = useCallback(
+    async (
+      files: readonly File[],
+      target: ConversationTarget,
+      caption?: string,
+    ): Promise<boolean> => {
+      if (files.length === 0 || files.length > CONSTANTS.MAX_ALBUM_ATTACHMENTS) {
+        showError(`You can attach up to ${CONSTANTS.MAX_ALBUM_ATTACHMENTS} files.`);
+        return false;
+      }
+      const envelope = await prepareMediaEnvelope(files, target, { caption });
+      if (envelope === null) return false;
+      if (target.kind === 'dm') return sendEncrypted(target.username, envelope);
+      return sendGroupEncrypted(target.groupId, envelope);
+    },
+    [prepareMediaEnvelope, sendEncrypted, sendGroupEncrypted, showError],
   );
 
   // Polls ride the normal message:send path; only the envelope shape differs.
@@ -2826,6 +2887,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     messages: state.messages,
     sendMessage,
     sendMediaMessage,
+    sendMediaFiles,
     sendPollMessage,
     groups: state.groups,
     groupMessages: state.groupMessages,
@@ -2836,6 +2898,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     sendGroupMediaMessage,
     sendGroupPollMessage,
     mediaToken: mediaTokenRef.current,
+    showError,
     setAvatar,
     removeAvatar,
     addMember,

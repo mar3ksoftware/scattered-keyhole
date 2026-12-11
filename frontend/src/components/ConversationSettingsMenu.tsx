@@ -18,6 +18,9 @@ type ConversationSettingsMenuProps = {
   // Admin-only persistence toggle (Item 7); absent outside groups / non-admins.
   readonly persistent?: boolean | undefined;
   readonly onSelectPersistent?: ((persistent: boolean) => void) | undefined;
+  // Item 11.3: opens the conversation gallery; provided for every
+  // conversation with a target (DM or group).
+  readonly onOpenMedia?: (() => void) | undefined;
 };
 
 const TOPOLOGY_CHOICES: readonly { readonly value: CallTopology; readonly label: string }[] = [
@@ -39,6 +42,7 @@ export function ConversationSettingsMenu({
   onSelectTopology,
   persistent,
   onSelectPersistent,
+  onOpenMedia,
 }: ConversationSettingsMenuProps) {
   return (
     <div
@@ -112,11 +116,23 @@ export function ConversationSettingsMenu({
           )}
         </button>
       )}
+      {onOpenMedia !== undefined && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={onOpenMedia}
+          className="mt-1 w-full rounded-md border-t border-zinc-200 dark:border-zinc-800 px-2 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70"
+        >
+          Media &amp; files
+        </button>
+      )}
       {canEditGroup === true && onEditGroup !== undefined && (
         <button
           type="button"
           onClick={onEditGroup}
-          className="mt-1 w-full rounded-md border-t border-zinc-200 dark:border-zinc-800 px-2 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70"
+          className={`mt-1 w-full rounded-md px-2 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70${
+            onOpenMedia === undefined ? ' border-t border-zinc-200 dark:border-zinc-800' : ''
+          }`}
         >
           Edit group
         </button>
