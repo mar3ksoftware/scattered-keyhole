@@ -611,6 +611,19 @@ export const CONSTANTS = {
   MAX_MEDIA_BYTES: 16 * 1024 * 1024,
   MAX_MEDIA_TOTAL_BYTES: 512 * 1024 * 1024,
   MAX_MEDIA_FILES: 1000,
+  // Item 11: documents/files ride the same opaque-blob path with a higher
+  // env-capped ceiling (rich media stays MAX_MEDIA_BYTES, client-enforced —
+  // the server never parses types, so this is the global upload bound).
+  MAX_FILE_BYTES: 100 * 1024 * 1024,
+  // Per-room blob quota; rooms without a claim count to the global bucket.
+  MAX_ROOM_MEDIA_BYTES: 256 * 1024 * 1024,
+  // Chunked upload sessions (files > 4 MiB): bounds + lifecycle.
+  UPLOAD_CHUNK_SIZE: 4 * 1024 * 1024,
+  MAX_UPLOAD_CHUNK_BYTES: 8 * 1024 * 1024,
+  MAX_UPLOAD_CHUNKS: 512,
+  UPLOAD_SESSION_IDLE_MS: 60 * 60 * 1000,
+  MAX_UPLOAD_SESSIONS_PER_USER: 2,
+  MAX_PENDING_UPLOAD_BYTES: 512 * 1024 * 1024,
   MEDIA_TTL_MS: 24 * 60 * 60 * 1000,
   MEDIA_SWEEP_INTERVAL_MS: 30_000,
   MEDIA_TOKEN_TTL_MS: 24 * 60 * 60 * 1000,

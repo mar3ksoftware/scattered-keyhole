@@ -37,7 +37,14 @@ function createEnv(opts?: {
   let storeNow = 0;
   const authNow = 0;
   const rateNow = 0;
-  const store = new MediaStore({ sweepIntervalMs: 0, now: () => storeNow, ...opts?.store });
+  // Mirrors the production avatar store: full quota rejects instead of
+  // evicting (avatars are re-announced, media is not).
+  const store = new MediaStore({
+    sweepIntervalMs: 0,
+    now: () => storeNow,
+    evictOnPressure: false,
+    ...opts?.store,
+  });
   const auth = new MediaAuth(undefined, () => authNow);
   const rateLimiters = new RateLimiterRegistry(undefined, undefined, () => rateNow);
   const logger = pino({ level: 'silent' });
@@ -188,7 +195,7 @@ describe('createAvatarHttpHandler', () => {
     expect(env.store.fileCount).toBe(0);
   });
 
-  test('exceeding the total-byte quota returns 429 quota_exceeded', async () => {
+  test('exceeding the total-byte quota returns 507 storage_full', async () => {
     const env = createEnv({ store: { maxTotalBytes: 8 } });
 
     const first = await env.handler(putRequest(`/avatar/${FILE_ID}`, env.token, new Uint8Array(4)));
@@ -197,8 +204,8 @@ describe('createAvatarHttpHandler', () => {
     const second = await env.handler(
       putRequest(`/avatar/${OTHER_ID}`, env.token, new Uint8Array(5)),
     );
-    expect(second.status).toBe(429);
-    expect(await second.json()).toEqual({ error: 'quota_exceeded' });
+    expect(second.status).toBe(507);
+    expect(await second.json()).toEqual({ error: 'storage_full' });
     expect(env.store.totalBytes).toBe(4);
   });
 

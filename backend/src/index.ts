@@ -20,7 +20,8 @@ import { createServer } from './server';
 import { StarredStore } from './starred-store';
 import { TombstoneStore } from './tombstone-store';
 import type { ClientToServerEvents, ServerToClientEvents } from './types';
-import { CONSTANTS } from './types';
+import { CONSTANTS, GroupId, UserId } from './types';
+import { UploadSessionStore } from './upload-session-store';
 import { UserDirectory } from './user-directory';
 import { UserRegistry } from './user-registry';
 
@@ -46,12 +47,15 @@ const userDirectory = new UserDirectory(db);
 const groupStore = new GroupStore();
 const kickVoteStore = new KickVoteStore();
 const mediaDiskDir = process.env['MEDIA_DISK_DIR'];
-const mediaStore = new MediaStore(
-  mediaDiskDir === undefined
-    ? { wipeOnStartup: process.env['MEDIA_WIPE_ON_STARTUP'] === '1' }
-    : { diskDir: mediaDiskDir, wipeOnStartup: process.env['MEDIA_WIPE_ON_STARTUP'] === '1' },
-);
+const mediaStore = new MediaStore({
+  maxFileBytes: config.maxFileBytes + 16,
+  maxTotalBytes: config.maxMediaBytesTotal,
+  maxRoomBytes: config.maxRoomMediaBytes,
+  wipeOnStartup: process.env['MEDIA_WIPE_ON_STARTUP'] === '1',
+  ...(mediaDiskDir === undefined ? {} : { diskDir: mediaDiskDir }),
+});
 const mediaAuth = new MediaAuth();
+const uploadSessions = new UploadSessionStore();
 const profileStore = new ProfileStore();
 const dmSettingsStore = new DmSettingsStore();
 const messageStore = new MessageStore(db);
@@ -63,12 +67,27 @@ const persistentMessageStore = config.persistenceEnabled
   : null;
 const tombstoneStore = new TombstoneStore();
 const mediaRateLimiters = new RateLimiterRegistry();
+// Room claims (item 11.4): the socket layer owns membership + persistence,
+// the HTTP layer only asks. Unverified claims fail closed (403).
+const resolveRoom = (
+  room: string,
+  userId: string,
+): { ok: true; persistent: boolean } | { ok: false } =>
+  groupStore.isMember(GroupId(room), UserId(userId))
+    ? { ok: true, persistent: persistentMessageStore?.isPersistent(room) ?? false }
+    : { ok: false };
 const mediaHttp = createMediaHttpHandler(
   mediaStore,
   mediaAuth,
   mediaRateLimiters,
   config.corsOrigins,
   logger,
+  {
+    maxUploadBytes: config.maxFileBytes,
+    chunked: true,
+    sessions: uploadSessions,
+    resolveRoom,
+  },
 );
 
 // Avatars share the media auth token and rate limiters but get their own
@@ -83,6 +102,7 @@ const avatarStore = new MediaStore({
   maxFileBytes: CONSTANTS.MAX_AVATAR_BYTES + 16,
   maxTotalBytes: CONSTANTS.AVATAR_TOTAL_BYTES,
   maxFiles: CONSTANTS.AVATAR_FILES,
+  evictOnPressure: false,
   wipeOnStartup: process.env['MEDIA_WIPE_ON_STARTUP'] === '1',
   ...(avatarDiskDir === undefined ? {} : { diskDir: avatarDiskDir }),
 });
@@ -165,6 +185,7 @@ function shutdown(): void {
   groupStore.destroy();
   mediaStore.destroy();
   avatarStore.destroy();
+  uploadSessions.destroy();
   mediaAuth.destroy();
   profileStore.destroy();
   dmSettingsStore.destroy();

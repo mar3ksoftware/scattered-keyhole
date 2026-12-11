@@ -14,6 +14,7 @@ type StoreOverrides = {
   readonly ttlMs?: number;
   readonly maxFileBytes?: number;
   readonly maxTotalBytes?: number;
+  readonly evictOnPressure?: boolean;
 };
 
 type Env = {
@@ -160,8 +161,24 @@ describe('createMediaHttpHandler', () => {
     expect(env.store.fileCount).toBe(0);
   });
 
-  test('exceeding the total-byte quota returns 429 quota_exceeded', async () => {
+  test('total-byte quota LRU-evicts the oldest blob to make room', async () => {
     const env = createEnv({ store: { maxTotalBytes: 8 } });
+
+    const first = await env.handler(putRequest(`/media/${FILE_ID}`, env.token, new Uint8Array(4)));
+    expect(first.status).toBe(201);
+
+    // 4 + 5 > 8 → the oldest blob (FILE_ID) is evicted, then the upload fits.
+    const second = await env.handler(
+      putRequest(`/media/${OTHER_ID}`, env.token, new Uint8Array(5)),
+    );
+    expect(second.status).toBe(201);
+    expect(env.store.totalBytes).toBe(5);
+    expect((await env.handler(getRequest(`/media/${FILE_ID}`, env.token))).status).toBe(404);
+    expect((await env.handler(getRequest(`/media/${OTHER_ID}`, env.token))).status).toBe(200);
+  });
+
+  test('total-byte quota with nothing evictable returns 507 storage_full', async () => {
+    const env = createEnv({ store: { maxTotalBytes: 8, evictOnPressure: false } });
 
     const first = await env.handler(putRequest(`/media/${FILE_ID}`, env.token, new Uint8Array(4)));
     expect(first.status).toBe(201);
@@ -169,8 +186,8 @@ describe('createMediaHttpHandler', () => {
     const second = await env.handler(
       putRequest(`/media/${OTHER_ID}`, env.token, new Uint8Array(5)),
     );
-    expect(second.status).toBe(429);
-    expect(await second.json()).toEqual({ error: 'quota_exceeded' });
+    expect(second.status).toBe(507);
+    expect(await second.json()).toEqual({ error: 'storage_full' });
     expect(env.store.totalBytes).toBe(4);
   });
 

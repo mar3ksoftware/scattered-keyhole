@@ -1,3 +1,5 @@
+import { CONSTANTS } from './types';
+
 type LivekitConfig = {
   readonly livekitUrl: string | null;
   readonly livekitApiKey: string | null;
@@ -11,6 +13,8 @@ type PersistenceConfig = {
   readonly allowGroupPersistence: boolean;
   readonly maxMessagesPerRoom: number;
   readonly maxMediaBytesTotal: number;
+  readonly maxFileBytes: number;
+  readonly maxRoomMediaBytes: number;
   readonly mediaDir: string;
   readonly wipeOnStartup: boolean;
   readonly persistentMedia: boolean;
@@ -117,6 +121,8 @@ function createConfig(env: typeof process.env = process.env): Config {
   const allowGroupPersistenceRaw = env['ALLOW_GROUP_PERSISTENCE'];
   const maxMessagesPerRoomRaw = env['MAX_MESSAGES_PER_ROOM'];
   const maxMediaBytesTotalRaw = env['MAX_MEDIA_BYTES_TOTAL'];
+  const maxFileBytesRaw = env['MAX_FILE_BYTES'];
+  const maxRoomMediaBytesRaw = env['MAX_ROOM_MEDIA_BYTES'];
   const mediaDirRaw = env['MEDIA_DIR'];
   const wipeOnStartupRaw = env['WIPE_ON_STARTUP'];
   const persistentMediaRaw = env['PERSISTENT_MEDIA'];
@@ -136,7 +142,11 @@ function createConfig(env: typeof process.env = process.env): Config {
   const maxMessagesPerRoom = maxMessagesPerRoomRaw ? parseInt(maxMessagesPerRoomRaw, 10) : 10000;
   const maxMediaBytesTotal = maxMediaBytesTotalRaw
     ? parseInt(maxMediaBytesTotalRaw, 10)
-    : 1073741824;
+    : CONSTANTS.MAX_MEDIA_TOTAL_BYTES;
+  const maxFileBytes = maxFileBytesRaw ? parseInt(maxFileBytesRaw, 10) : CONSTANTS.MAX_FILE_BYTES;
+  const maxRoomMediaBytes = maxRoomMediaBytesRaw
+    ? parseInt(maxRoomMediaBytesRaw, 10)
+    : CONSTANTS.MAX_ROOM_MEDIA_BYTES;
   const mediaDir = (mediaDirRaw ?? '').trim() || './media';
   const wipeOnStartup = parseBool(wipeOnStartupRaw, false);
   const persistentMedia = parseBool(persistentMediaRaw, persistenceEnabled);
@@ -159,6 +169,8 @@ function createConfig(env: typeof process.env = process.env): Config {
     allowGroupPersistence,
     maxMessagesPerRoom,
     maxMediaBytesTotal,
+    maxFileBytes,
+    maxRoomMediaBytes,
     mediaDir,
     wipeOnStartup,
     persistentMedia,
