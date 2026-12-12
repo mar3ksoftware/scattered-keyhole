@@ -1,7 +1,11 @@
 // Envelope v2 (C3) and reply refs (C4): the parse matrix, the send-side
 // wrapper and excerpt construction — pure utils, no controller involved.
+// Item 11.1 adds the best-effort `cap`/`al` media keys (drop-never-reject).
+
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scattered_keyhole/src/models/models.dart';
 import 'package:scattered_keyhole/src/utils/envelope.dart';
 
 void main() {
@@ -139,6 +143,79 @@ void main() {
     test('an unnamed media target quotes "Attachment"', () {
       expect(replyExcerptFor('body', mediaName: ''), 'Attachment');
       expect(replyExcerptFor('body', mediaName: null), 'body');
+    });
+  });
+
+  group('media captions and albums (item 11.1)', () {
+    /// Valid primary descriptor as a decoded map (image/png, 12 bytes).
+    Map<String, Object?> primaryDescriptor() => <String, Object?>{
+      't': 'media',
+      'v': 1,
+      'fileId': '123e4567-e89b-42d3-a456-426614174000',
+      'key': 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+      'iv': 'AAAAAAAAAAAAAAAA',
+      'sha256': 'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=',
+      'mime': 'image/png',
+      'size': 12,
+    };
+
+    Map<String, Object?> extraDescriptor() => <String, Object?>{
+      ...primaryDescriptor(),
+      'fileId': '223e4567-e89b-42d3-a456-426614174000',
+      'name': 'second.png',
+    };
+
+    ParsedEnvelope parseWith(Map<String, Object?> extra) {
+      final merged = <String, Object?>{...primaryDescriptor(), ...extra};
+      return parseEnvelope(jsonEncode(merged));
+    }
+
+    test('a valid caption and album ride the media envelope', () {
+      final parsed = parseWith(<String, Object?>{
+        'cap': 'hello',
+        'al': <Object?>[extraDescriptor()],
+      });
+      expect(parsed.isMedia, isTrue);
+      expect(parsed.mediaCap, 'hello');
+      expect(parsed.mediaAlbum, hasLength(1));
+      expect(parsed.mediaAlbum!.single.name, 'second.png');
+      // A caption at the exact limit still parses.
+      expect(
+        parseWith(<String, Object?>{'cap': 'x' * maxCaptionLength}).mediaCap,
+        'x' * maxCaptionLength,
+      );
+    });
+
+    test('an oversized or non-string caption drops only that key', () {
+      final tooLong = parseWith(
+        <String, Object?>{'cap': 'x' * (maxCaptionLength + 1)},
+      );
+      expect(tooLong.mediaCap, isNull);
+      expect(tooLong.media, isNotNull);
+
+      final wrongType = parseWith(<String, Object?>{'cap': 42});
+      expect(wrongType.mediaCap, isNull);
+      expect(wrongType.media, isNotNull);
+    });
+
+    test('an empty or oversized album drops the key', () {
+      expect(parseWith(<String, Object?>{'al': <Object?>[]}).mediaAlbum, isNull);
+      final ten = parseWith(<String, Object?>{
+        'al': List<Object?>.generate(
+          maxAlbumAttachments,
+          (_) => extraDescriptor(),
+        ),
+      });
+      expect(ten.mediaAlbum, isNull);
+      expect(ten.media, isNotNull);
+    });
+
+    test('one bad album entry drops the album but keeps the primary', () {
+      final parsed = parseWith(<String, Object?>{
+        'al': <Object?>[extraDescriptor(), <String, Object?>{'t': 'media'}],
+      });
+      expect(parsed.mediaAlbum, isNull);
+      expect(parsed.media, isNotNull);
     });
   });
 }

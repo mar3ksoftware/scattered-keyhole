@@ -31,6 +31,8 @@ type ChatHeaderProps = {
   readonly onSelectTopology?: ((topology: CallTopology) => void) | undefined;
   readonly groupPersistent?: boolean | undefined;
   readonly onSelectPersistent?: ((persistent: boolean) => void) | undefined;
+  // Item 11.3: opens the conversation gallery (settings menu entry).
+  readonly onOpenMedia?: (() => void) | undefined;
 };
 
 function SettingsIcon() {
@@ -72,6 +74,7 @@ export function ChatHeader({
   onSelectTopology,
   groupPersistent,
   onSelectPersistent,
+  onOpenMedia,
 }: ChatHeaderProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const showSettings = onSelectTimer !== undefined;
@@ -174,6 +177,14 @@ export function ChatHeader({
                   ? () => {
                       setSettingsOpen(false);
                       onEditGroup();
+                    }
+                  : undefined
+              }
+              onOpenMedia={
+                onOpenMedia !== undefined
+                  ? () => {
+                      setSettingsOpen(false);
+                      onOpenMedia();
                     }
                   : undefined
               }

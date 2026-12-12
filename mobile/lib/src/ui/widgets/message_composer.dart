@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../models/media.dart';
+import '../../state/chat_controller.dart';
 import '../../state/voice_recorder.dart';
 import '../../utils/mentions.dart';
 import '../../utils/time.dart';
@@ -31,10 +33,30 @@ class MessageComposer extends StatefulWidget {
     this.onTyping,
     this.onStopTyping,
     this.mentionCandidates,
+    this.stagedFiles = const <StagedAttachment>[],
+    this.onRemoveStaged,
+    this.onCancelStaged,
+    this.onSendFiles,
   });
 
   /// Attempts to send the trimmed text; returns false when it did not go out.
   final Future<bool> Function(String text) onSend;
+
+  // ── Item 11.1: staged attachment tray ────────────────────────────────
+
+  /// Files picked but not yet sent — the composer renders them in a tray
+  /// with a caption field; nothing uploads until the user hits Send.
+  final List<StagedAttachment> stagedFiles;
+
+  /// Drops one staged file (chip delete); index is the render-time slot.
+  final void Function(int index)? onRemoveStaged;
+
+  /// Discards the whole tray (caption is cleared locally too).
+  final VoidCallback? onCancelStaged;
+
+  /// Sends the staged files with the trimmed caption; the host clears
+  /// [stagedFiles] itself once this resolves true.
+  final Future<bool> Function(String caption)? onSendFiles;
 
   /// False while the socket is disconnected: input and button are disabled.
   final bool enabled;
@@ -92,6 +114,10 @@ class _MessageComposerState extends State<MessageComposer> {
   static const int _maxPollOption = 60;
 
   final TextEditingController _textController = TextEditingController();
+
+  /// Caption for the staged attachment tray (item 11.1); cleared on send.
+  final TextEditingController _captionController = TextEditingController();
+
   bool _sending = false;
   bool _attaching = false;
   String? _localError;
@@ -138,14 +164,18 @@ class _MessageComposerState extends State<MessageComposer> {
   @override
   void dispose() {
     _textController.dispose();
+    _captionController.dispose();
     super.dispose();
   }
+
+  bool get _hasStaged => widget.stagedFiles.isNotEmpty;
 
   bool get _canSend =>
       widget.enabled &&
       !_sending &&
       !_attaching &&
-      _textController.text.trim().isNotEmpty;
+      (!_hasStaged || widget.onSendFiles != null) &&
+      (_hasStaged || _textController.text.trim().isNotEmpty);
 
   bool get _busy => _sending || _attaching;
 
@@ -214,15 +244,19 @@ class _MessageComposerState extends State<MessageComposer> {
       _applySuggestion(_suggestions.first);
       return;
     }
+    final sendFiles = _hasStaged ? widget.onSendFiles : null;
     final text = _textController.text.trim();
-    if (text.isEmpty || _busy || !widget.enabled) return;
+    if (_busy || !widget.enabled) return;
+    if (sendFiles == null && text.isEmpty) return;
     setState(() {
       _sending = true;
       _localError = null;
     });
     var sent = false;
     try {
-      sent = await widget.onSend(text);
+      sent = sendFiles != null
+          ? await sendFiles(_captionController.text.trim())
+          : await widget.onSend(text);
     } catch (_) {
       sent = false;
     }
@@ -230,7 +264,13 @@ class _MessageComposerState extends State<MessageComposer> {
     setState(() {
       _sending = false;
       if (sent) {
-        _textController.clear();
+        if (sendFiles != null) {
+          // The tray's caption goes with the files; a typed draft in the
+          // main input stays put (the user may still want to send it).
+          _captionController.clear();
+        } else {
+          _textController.clear();
+        }
         _localError = null;
         _suggestions = const <String>[];
       } else {
@@ -251,6 +291,111 @@ class _MessageComposerState extends State<MessageComposer> {
     }
     if (!mounted) return;
     setState(() => _attaching = false);
+  }
+
+  // ── Staged attachment tray (item 11.1) ──────────────────────────────
+
+  /// File chips + caption field shown while files wait for an explicit
+  /// Send; discarding or deleting chips never touches the network.
+  Widget _stagedTray() {
+    final files = widget.stagedFiles;
+    if (files.isEmpty) return const SizedBox.shrink();
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: const BorderSide(color: AppColors.border),
+    );
+    return Container(
+      key: const Key('staged-files-tray'),
+      margin: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(
+                files.length == 1 ? '1 file' : '${files.length} files',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const Spacer(),
+              IconButton(
+                key: const Key('staged-files-discard'),
+                tooltip: 'Discard attachments',
+                onPressed: _busy ? null : () => widget.onCancelStaged?.call(),
+                icon: const Icon(Icons.close, size: 16),
+                color: AppColors.textMuted,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                padding: EdgeInsets.zero,
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (var index = 0; index < files.length; index++)
+                InputChip(
+                  key: ValueKey<String>('staged-file-$index'),
+                  avatar: const Icon(Icons.attach_file, size: 14),
+                  label: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 150),
+                    child: Text(
+                      files[index].name ?? 'File',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  deleteIcon: const Icon(Icons.cancel, size: 16),
+                  onDeleted: _busy
+                      ? null
+                      : () => widget.onRemoveStaged?.call(index),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('media-caption-field'),
+            controller: _captionController,
+            enabled: !_busy,
+            maxLength: maxCaptionLength,
+            style: const TextStyle(fontSize: 14, color: AppColors.textBody),
+            decoration: InputDecoration(
+              counterText: '',
+              hintText: 'Add a caption (optional)',
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              border: border,
+              enabledBorder: border,
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(
+                  color: AppColors.accent,
+                  width: 1.5,
+                ),
+              ),
+              hintStyle: const TextStyle(
+                fontSize: 14,
+                color: AppColors.textMuted,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   // ── Poll composer (C1) ─────────────────────────────────────────────
@@ -713,6 +858,7 @@ class _MessageComposerState extends State<MessageComposer> {
             ),
           _replyBar(),
           _editBar(),
+          _stagedTray(),
           if (_pollOpen && widget.onSendPoll != null) _pollPanel(),
           _autocomplete(),
           if (_recording && voice != null)

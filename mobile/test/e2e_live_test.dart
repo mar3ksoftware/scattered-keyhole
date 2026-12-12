@@ -216,10 +216,10 @@ void main() {
       await _waitFor(() => alice.mediaToken != null, 'alice media token');
       await _waitFor(() => bob.mediaToken != null, 'bob media token');
 
-      // Video mime skips the EXIF path, so no image fixture is needed here.
-      final original = Uint8List.fromList(
-        List<int>.generate(1024, (index) => index % 251),
-      );
+      // Video mime skips the EXIF path, so no image fixture is needed here;
+      // the bytes still have to be a parseable ISO-BMFF box sequence
+      // (item 11.2 rejects files the scrub cannot parse).
+      final original = _tinyMp4();
       expect(
         await alice.sendMediaMessage(
           bName,
@@ -248,6 +248,86 @@ void main() {
       expect(fetched.bytes, orderedEquals(original));
     },
     timeout: const Timeout(Duration(seconds: 30)),
+    skip: !live,
+  );
+
+  test(
+    'chunked file upload with caption and album through live backend',
+    () async {
+      final suffix = DateTime.now().millisecondsSinceEpoch % 100000;
+      final aName = 'alice_$suffix';
+      final bName = 'bob_$suffix';
+      final alice = ChatController.forServer(serverUrl: url);
+      final bob = ChatController.forServer(serverUrl: url);
+      addTearDown(alice.dispose);
+      addTearDown(bob.dispose);
+
+      alice.joinAsGuest(aName);
+      bob.joinAsGuest(bName);
+
+      await _waitFor(() => alice.me != null && bob.me != null, 'both joined');
+      await _waitFor(
+        () =>
+            alice.e2ee.hasSharedKey(bName) && bob.e2ee.hasSharedKey(aName),
+        'shared keys derived on both sides',
+      );
+      await _waitFor(() => alice.mediaToken != null, 'alice media token');
+      await _waitFor(() => bob.mediaToken != null, 'bob media token');
+
+      // Larger than one 4 MiB chunk: exercises PUT /part/:i + commit for
+      // real, plus the caption/album envelope end to end.
+      const chunk = 4 * 1024 * 1024;
+      final big = Uint8List(chunk + 123);
+      for (var i = 0; i < big.length; i++) {
+        big[i] = i & 0xFF;
+      }
+      final small = Uint8List.fromList(const <int>[9, 8, 7, 6]);
+
+      expect(
+        await alice.sendMediaFiles(
+          <StagedAttachment>[
+            (
+              bytes: big,
+              mime: 'application/pdf',
+              name: 'report.pdf',
+              duration: null,
+            ),
+            (
+              bytes: small,
+              mime: 'application/pdf',
+              name: 'note.pdf',
+              duration: null,
+            ),
+          ],
+          ConversationTarget.dm(bName),
+          caption: 'quarterly report',
+        ),
+        isTrue,
+        reason: 'alice send failed: ${alice.error}',
+      );
+
+      await _waitFor(
+        () => bob.messagesForPeer(aName).any((message) => message.media != null),
+        'bob received the media message',
+      );
+      final received =
+          bob.messagesForPeer(aName).lastWhere((message) => message.media != null);
+      expect(received.mediaCap, 'quarterly report');
+      expect(received.mediaAlbum, hasLength(1));
+      expect(received.mediaAlbum!.single.name, 'note.pdf');
+      expect(received.media!.n, 2, reason: 'descriptor should be chunked');
+      expect(received.media!.cs, chunk);
+      expect(received.media!.size, chunk + 123);
+
+      final primary = await bob.loadMedia(received.media!);
+      expect(primary.status, 'ready', reason: 'primary fetch failed');
+      expect(primary.bytes, orderedEquals(big));
+
+      final extra = await bob.loadMedia(received.mediaAlbum!.single);
+      expect(extra.status, 'ready', reason: 'album fetch failed');
+      expect(extra.bytes, orderedEquals(small));
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
     skip: !live,
   );
 
@@ -461,10 +541,9 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 300));
       expect(alice.pollTalliesFor(pollId), <String, int>{bName: 0});
 
-      // Synthetic voice note: audio descriptor with duration, bytes intact.
-      final audio = Uint8List.fromList(
-        List<int>.generate(2048, (index) => (index * 7) % 251),
-      );
+      // Synthetic voice note: audio descriptor with duration. The bytes
+      // must be parseable ISO-BMFF — the scrub (item 11.2) rejects fakes.
+      final audio = _tinyMp4();
       expect(
         await alice.sendMediaMessage(
           bName,
@@ -633,7 +712,102 @@ void main() {
     skip: !live,
   );
 
+  // Cross checks (item 11): web <-> mobile through one live backend. The
+  // web side is driven by Playwright (`.slim/notes` live-check script), so
+  // these two tests run around it: X first (message queued for the offline
+  // account), then Y in the background while the browser sends its file.
+  test(
+    'mobile guest sends media to a registered web user through live backend',
+    () async {
+      final alice = ChatController.forServer(serverUrl: url);
+      addTearDown(alice.dispose);
+      alice.joinAsGuest('mxto_web');
+
+      await _waitFor(() => alice.me != null, 'mxto_web joined');
+      await _waitFor(() => alice.mediaToken != null, 'mxto_web media token');
+
+      // The DM is end-to-end encrypted: wait for walice's browser session
+      // to come online and derive the shared key before sending.
+      final keyDeadline = DateTime.now().add(const Duration(seconds: 75));
+      while (DateTime.now().isBefore(keyDeadline) &&
+          !alice.e2ee.hasSharedKey('walice')) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      expect(
+        alice.e2ee.hasSharedKey('walice'),
+        isTrue,
+        reason: 'walice never came online to derive the shared key',
+      );
+
+      final payload = Uint8List.fromList(const <int>[1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(
+        await alice.sendMediaFiles(
+          <StagedAttachment>[
+            (
+              bytes: payload,
+              mime: 'application/pdf',
+              name: 'mobile-note.pdf',
+              duration: null,
+            ),
+          ],
+          ConversationTarget.dm('walice'),
+          caption: 'hello from mobile',
+        ),
+        isTrue,
+        reason: 'mxto_web send failed: ${alice.error}',
+      );
+      await _waitFor(
+        () => alice
+            .messagesForPeer('walice')
+            .any((message) => message.media != null),
+        'sender echo with media',
+      );
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+    skip: !live,
+  );
+
+  test(
+    'mobile guest receives media sent by the web client through live backend',
+    () async {
+      final bob = ChatController.forServer(serverUrl: url);
+      addTearDown(bob.dispose);
+      bob.joinAsGuest('mxfrom_web');
+
+      await _waitFor(() => bob.me != null, 'mxfrom_web joined');
+      await _waitFor(() => bob.mediaToken != null, 'mxfrom_web media token');
+
+      // The browser sends while this client is online; allow the whole
+      // Playwright script time to reach step 4.
+      final deadline = DateTime.now().add(const Duration(seconds: 75));
+      while (DateTime.now().isBefore(deadline) &&
+          !bob.messagesForPeer('walice').any((message) => message.media != null)) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      expect(
+        bob.messagesForPeer('walice').any((message) => message.media != null),
+        isTrue,
+        reason: 'media from the web client never arrived',
+      );
+      final received = bob
+          .messagesForPeer('walice')
+          .lastWhere((message) => message.media != null);
+      expect(received.mediaCap, 'sent from web');
+      final fetched = await bob.loadMedia(received.media!);
+      expect(fetched.status, 'ready', reason: 'web-sent media fetch failed');
+      expect(fetched.bytes, isNotEmpty);
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+    skip: !live,
+  );
 }
+
+/// Minimal valid ISO-BMFF fixture (`ftyp` + `free`) that survives the
+/// mandatory metadata scrub (item 11.2); fake bytes are rejected on send.
+Uint8List _tinyMp4() => Uint8List.fromList(const <int>[
+  0, 0, 0, 16, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0,
+  0, 0, 0, 12, 0x66, 0x72, 0x65, 0x65, 1, 2, 3, 4,
+]);
 
 Future<void> _waitFor(bool Function() cond, String what) async {
   final deadline = DateTime.now().add(const Duration(seconds: 10));

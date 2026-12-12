@@ -68,7 +68,18 @@ decyduje, czy trwalosc jest w ogole dozwolona.
 - Wiadomosci glosowe do 5 minut, szyfrowane jak kazdy zalacznik.
 
 ### Media i polaczenia
-- Szyfrowane udostepnianie zdjec, filmow i notatek glosowych (TTL serwera 24h).
+- Szyfrowane udostepnianie zdjec, filmow, notatek glosowych i plikow:
+  multimedia do 16 MB, dokumenty do 100 MB, z TTL serwera 24h. Duze
+  przesylania sa dzielone na czesci i wznawiane - przerwany transfer
+  kontynuuje od miejsca przerwania.
+- Obowiazkowe czyszczenie metadanych przed szyfrowaniem: EXIF/GPS ze
+  zdjec, boxy udta/meta z MP4/MOV, tagi z WebM i tagi ID3 z MP3 sa
+  usuwane na twoim urzadzeniu. Jesli czyszczenie nie potrafi odczytac
+  pliku, plik nie zostanie wyslany.
+- Podpisy i albumy: do 10 plikow na wiadomosc z opcjonalnym podpisem.
+- Galeria rozmowy ("Media i pliki") zbudowana wylacznie z historii juz
+  znajdujacej sie na urzadzeniu - bez serwerowego indeksu mediow. Zapis
+  jest zawsze jawnym krokiem i jest blokowany w trybie prywatnosci.
 - Opcjonalne avatary szyfrowane end-to-end: obraz jest re-kodowany do 256 px
   na twoim urzadzeniu (zadne EXIF ani inne metadane go nie opuszczaja),
   szyfrowany przed wyslaniem, a klucz wedruje wylacznie w wiadomosciach E2EE
@@ -191,6 +202,8 @@ Wszystkie ustawienia backendu w `backend/.env` (szablon: `backend/.env.example`)
 | `ALLOW_GROUP_PERSISTENCE` | `true` | Pozwala grupom byc trwalymi |
 | `MAX_MESSAGES_PER_ROOM` | `10000` | Limit wiadomosci per pokoj |
 | `MAX_MEDIA_BYTES_TOTAL` | `1073741824` | Limit dyskowy na bloby mediow |
+| `MAX_FILE_BYTES` | `104857600` | Limit pliku dla dokumentow (100 MB) |
+| `MAX_ROOM_MEDIA_BYTES` | `268435456` | Limit mediow na pokoj (usuwanie LRU) |
 | `MEDIA_DIR` | `./media` | Katalog blobow |
 | `WIPE_ON_STARTUP` | `false` | Kasowanie historii przy starcie |
 | `PERSISTENT_MEDIA` | `true` | Trwalosc blobow mediow |
@@ -313,7 +326,8 @@ Wszystko, co serwer moze zobaczyc, po co to istnieje i jak jest ograniczane:
 | Czlonkostwo grup | Routowanie szyfrogramu grupowego | Widoczne dla czlonkow; brak ukrytych list czlonkow |
 | Nazwy i opisy grup | Pokazywane na listach grup | Zapisywane per grupa; nic wiecej z tresci grup |
 | Ustawienia timerow znikajacych | Wszyscy czlonkowie musza zgadzac sie na wygasanie | Jeden integer per rozmowa; nic wiecej |
-| Szyfrogram zalacznikow + deskryptory | Pobieranie i odszyfrowywanie mediow | Tylko pamiec, TTL 24h; deskryptor niesie wylacznie id, klucz, iv i skrot |
+| Szyfrogram zalacznikow + deskryptory | Pobieranie i odszyfrowywanie mediow | Blok w pamieci/dysku, TTL 24h, usuwany przez LRU pod limitami per pokoj i dla calego serwera; deskryptor (id, klucz, iv, skrot, uklad czesci) wedruje wylacznie w E2EE |
+| Zastrzezenie pokoju mediow | Limity pamieci na pokoj i usuwanie LRU | Przesylania grupowe podaja `?room=` tylko dla pokoju, do ktorego nadawca juz nalezy; DM pozostaja bez przypisania, a serwer widzi tylko nieprzejrzyste liczniki bajtow - nigdy nazw plikow, typow ani tresci |
 | Szyfrogram avatarow | Zdjecia profilowe | Blok w pamieci/dysku, TTL 30 dni, re-kodowany do 256 px na urzadzeniu wiec zadne EXIF go nie opuszcza; klucz wedruje wylacznie w E2EE |
 | Kolejka szyfrogramu wiadomosci prywatnych | Dostarczenie po polaczeniu odbiorcy | Tylko szyfrogram, limit 500 na odbiorce, TTL 30 dni, kasowany przy dostarczeniu |
 | Szyfrogram pokojow trwalych | Opcjonalna historia przez restarty | Domyslne wylaczone; kontrola hosta per pokoj |
@@ -327,6 +341,9 @@ Wszystko, co serwer moze zobaczyc, po co to istnieje i jak jest ograniczane:
 - Restart serwera kasuje stan w pamieci (obecnosc, timery DM, szyfrogramy
   zalacznikow); kolejkowane wiadomosci prywatne przetrwaja w SQLite w formie
   szyfrogramu.
+- Czyszczenie metadanych obejmuje zdjecia, MP4/MOV, WebM i MP3. Wewnetrzne
+  metadane dokumentow (PDF, Office, ZIP, ...) nie sa przepisywane - takie
+  pliki sa wysylane dokladnie tak, jak je wybrales.
 
 ## Jak dziala E2EE
 

@@ -92,3 +92,34 @@ test('expForTimer: timer > 0 stamps now + seconds, timer 0 stamps nothing', () =
 function future(): number {
   return Date.now() + 60_000;
 }
+
+// ── Item 11.1: caption (`cap`) + album (`al`) on media envelopes ───────
+
+function mediaBase(): Record<string, unknown> {
+  return JSON.parse(mediaEnvelope()) as Record<string, unknown>;
+}
+
+test('media envelope: valid cap and al are parsed onto the envelope', () => {
+  const extra = { ...mediaBase(), fileId: '123e4567-e89b-42d3-a456-426614174001' };
+  const parsed = parseEnvelope(JSON.stringify({ ...mediaBase(), cap: 'sunset', al: [extra] }));
+  assert.equal(parsed.kind, 'media');
+  if (parsed.kind !== 'media') return;
+  assert.equal(parsed.cap, 'sunset');
+  assert.equal(parsed.al?.length, 1);
+  assert.equal(parsed.al?.[0]?.fileId, '123e4567-e89b-42d3-a456-426614174001');
+});
+
+test('media envelope: a bad cap/al drops the key but keeps the message', () => {
+  const badAlbum = parseEnvelope(
+    JSON.stringify({ ...mediaBase(), cap: 'ok', al: [{ fileId: 'nope' }] }),
+  );
+  assert.equal(badAlbum.kind, 'media');
+  if (badAlbum.kind !== 'media') return;
+  assert.equal(badAlbum.cap, 'ok');
+  assert.equal(badAlbum.al, undefined);
+
+  const badCap = parseEnvelope(JSON.stringify({ ...mediaBase(), cap: 'x'.repeat(501) }));
+  assert.equal(badCap.kind, 'media');
+  if (badCap.kind !== 'media') return;
+  assert.equal(badCap.cap, undefined);
+});

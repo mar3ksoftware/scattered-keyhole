@@ -19,6 +19,7 @@ import '../widgets/conversation_settings_sheet.dart';
 import '../widgets/edit_group_modal.dart';
 import '../widgets/group_call_overlay.dart';
 import '../widgets/group_members_sheet.dart';
+import '../widgets/media_gallery_sheet.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/message_composer.dart';
 import '../widgets/message_list.dart';
@@ -67,6 +68,10 @@ class _ChatScreenState extends State<ChatScreen> {
   String? get _groupId => widget.groupId;
 
   bool _callMinimized = false;
+
+  /// Files staged in the composer tray (item 11.1) awaiting an explicit
+  /// Send; they live here so the tray survives composer rebuilds.
+  List<StagedAttachment> _stagedFiles = const <StagedAttachment>[];
 
   ConversationTarget? get _target {
     final peer = _peer;
@@ -272,11 +277,14 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  /// Picks an attachment and hands it to the active conversation; a cancelled
-  /// picker returns true (nothing to do, no error to show).
+  /// Picks one or more files and stages them in the composer tray (item
+  /// 11.1). Nothing uploads here — the envelope goes out only when the
+  /// user hits Send with the caption. A cancelled picker returns true
+  /// (nothing to do, no error to show).
   Future<bool> _attach() async {
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
+      allowMultiple: true,
       allowedExtensions: const <String>[
         'jpg',
         'jpeg',
@@ -286,34 +294,75 @@ class _ChatScreenState extends State<ChatScreen> {
         'mp4',
         'webm',
         'mov',
+        'm4a',
+        'mp3',
+        'pdf',
+        'txt',
+        'md',
+        'csv',
+        'json',
+        'docx',
+        'xlsx',
+        'pptx',
+        'odt',
+        'zip',
       ],
       withData: true,
     );
     if (picked == null || picked.files.isEmpty) return true;
-    final file = picked.files.first;
-    final bytes = file.bytes;
-    if (bytes == null) return false;
+    final additions = <StagedAttachment>[];
+    for (final file in picked.files) {
+      final bytes = file.bytes;
+      if (bytes == null) return false;
+      additions.add((
+        bytes: bytes,
+        mime: mimeForFileName(file.name) ?? '',
+        name: file.name,
+        duration: null,
+      ));
+    }
+    // The album cap (10) is enforced on send with a visible error; staging
+    // more than the cap just means the user trims the tray first.
+    setState(() => _stagedFiles = <StagedAttachment>[..._stagedFiles, ...additions]);
+    return true;
+  }
 
-    final mime = mimeForFileName(file.name) ?? '';
-    final peer = _peer;
-    if (peer != null) {
-      return _controller.sendMediaMessage(
-        peer,
-        bytes,
-        mime: mime,
-        name: file.name,
-      );
+  void _removeStaged(int index) {
+    if (index < 0 || index >= _stagedFiles.length) return;
+    setState(() {
+      final next = [..._stagedFiles]..removeAt(index);
+      _stagedFiles = next;
+    });
+  }
+
+  void _cancelStaged() => setState(() => _stagedFiles = const <StagedAttachment>[]);
+
+  /// Item 11.3: opens the gallery over this conversation's loaded history
+  /// (client-only — no server media index).
+  void _openMediaGallery() {
+    final entries = galleryEntriesFrom(_messages());
+    showMediaGallerySheet(
+      context,
+      controller: _controller,
+      entries: entries,
+    );
+  }
+
+  /// Sends the tray through the item-11.1 pipeline; the tray clears only
+  /// after the controller confirms every file landed and the envelope went
+  /// out (failures keep the staged bytes so the user can retry).
+  Future<bool> _sendStaged(String caption) async {
+    final target = _target;
+    if (target == null || _stagedFiles.isEmpty) return false;
+    final ok = await _controller.sendMediaFiles(
+      _stagedFiles,
+      target,
+      caption: caption,
+    );
+    if (ok && mounted) {
+      setState(() => _stagedFiles = const <StagedAttachment>[]);
     }
-    final id = _groupId;
-    if (id != null) {
-      return _controller.sendGroupMediaMessage(
-        id,
-        bytes,
-        mime: mime,
-        name: file.name,
-      );
-    }
-    return false;
+    return ok;
   }
 
   /// `{displayName} is typing…` label for the open conversation, or null
@@ -460,6 +509,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                       ),
                                     )
                                 : null,
+                            onOpenMedia: _openMediaGallery,
                             topology: group?.topology,
                             onTopology: group != null &&
                                     (group.isAdmin(_controller.me?.username))
@@ -648,6 +698,10 @@ class _ChatScreenState extends State<ChatScreen> {
                             onTyping: _handleTyping,
                             onStopTyping: _controller.stopTyping,
                             mentionCandidates: _mentionCandidates(),
+                            stagedFiles: _stagedFiles,
+                            onRemoveStaged: _removeStaged,
+                            onCancelStaged: _cancelStaged,
+                            onSendFiles: _sendStaged,
                           ),
                         ],
                       ),

@@ -8,7 +8,7 @@ import type {
   ReplyRef,
 } from '../types';
 import { parseAvatarEnvelope } from './avatar';
-import { parseMediaEnvelope } from './media';
+import { parseMediaMessage } from './media';
 
 const REPLY_EXCERPT_MAX = 140;
 
@@ -47,11 +47,18 @@ export function parseEnvelope(plaintext: string): ParsedEnvelope {
   const expiresAt = parseExpiresAt(parsed);
 
   if (parsed['t'] === 'media') {
-    const descriptor = parseMediaEnvelope(plaintext);
+    const message = parseMediaMessage(plaintext);
     // A malformed descriptor falls back to raw so the bubble keeps showing
-    // the plaintext instead of an empty attachment slot.
-    return descriptor !== null
-      ? { kind: 'media', descriptor, expiresAt }
+    // the plaintext instead of an empty attachment slot. Caption (`cap`)
+    // and album (`al`) ride along when valid; a bad one drops just that key.
+    return message !== null
+      ? {
+          kind: 'media',
+          descriptor: message.descriptor,
+          ...(message.cap !== undefined ? { cap: message.cap } : {}),
+          ...(message.al !== undefined ? { al: message.al } : {}),
+          expiresAt,
+        }
       : { kind: 'raw', text: plaintext, expiresAt };
   }
 
