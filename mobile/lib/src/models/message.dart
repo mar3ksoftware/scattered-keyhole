@@ -134,6 +134,8 @@ class DecryptedMessage {
     required this.isOwn,
     required this.decryptionFailed,
     this.media,
+    this.mediaCap,
+    this.mediaAlbum,
     this.poll,
     this.expiresAt,
     this.isSystem = false,
@@ -155,6 +157,13 @@ class DecryptedMessage {
       isOwn: readBool(json['isOwn']),
       decryptionFailed: readBool(json['decryptionFailed']),
       media: MediaDescriptor.tryFromJson(json['media']),
+      mediaCap: json['mediaCap'] is String ? json['mediaCap'] as String : null,
+      mediaAlbum: json['mediaAlbum'] is List
+          ? (json['mediaAlbum'] as List)
+                .map(MediaDescriptor.tryFromJson)
+                .whereType<MediaDescriptor>()
+                .toList(growable: false)
+          : null,
       poll: PollDefinition.tryFromJson(json['poll']),
       expiresAt: json['expiresAt'] is int ? json['expiresAt'] as int : null,
     );
@@ -185,6 +194,10 @@ class DecryptedMessage {
   /// Attachment descriptor parsed from the plaintext, or null for text.
   final MediaDescriptor? media;
 
+  /// Item 11.1: caption + album extras for media envelopes (absent otherwise).
+  final String? mediaCap;
+  final List<MediaDescriptor>? mediaAlbum;
+
   /// Poll definition parsed from the plaintext, or null for anything else.
   /// Poll questions stay out of [body] so unread/mention parsing never
   /// sees them (C5).
@@ -213,6 +226,9 @@ class DecryptedMessage {
     'isOwn': isOwn,
     'decryptionFailed': decryptionFailed,
     if (media != null) 'media': media!.toJson(),
+    if (mediaCap != null) 'mediaCap': mediaCap,
+    if (mediaAlbum != null && mediaAlbum!.isNotEmpty)
+      'mediaAlbum': mediaAlbum!.map((d) => d.toJson()).toList(growable: false),
     if (poll != null) 'poll': poll!.toJson(),
     if (expiresAt != null) 'expiresAt': expiresAt,
   };
@@ -226,6 +242,8 @@ class DecryptedMessage {
     bool? deleted,
     bool? decryptionFailed,
     MediaDescriptor? media,
+    String? mediaCap,
+    List<MediaDescriptor>? mediaAlbum,
     PollDefinition? poll,
     int? expiresAt,
     bool? isSystem,
@@ -245,6 +263,8 @@ class DecryptedMessage {
       isOwn: isOwn,
       decryptionFailed: decryptionFailed ?? this.decryptionFailed,
       media: media ?? this.media,
+      mediaCap: mediaCap ?? this.mediaCap,
+      mediaAlbum: mediaAlbum ?? this.mediaAlbum,
       poll: poll ?? this.poll,
       expiresAt: expiresAt ?? this.expiresAt,
       isSystem: isSystem ?? this.isSystem,
@@ -344,6 +364,8 @@ class DecryptedGroupMessage {
     required this.isOwn,
     required this.decryptionFailed,
     this.media,
+    this.mediaCap,
+    this.mediaAlbum,
     this.poll,
     this.expiresAt,
     this.isSystem = false,
@@ -364,6 +386,13 @@ class DecryptedGroupMessage {
       isOwn: readBool(json['isOwn']),
       decryptionFailed: readBool(json['decryptionFailed']),
       media: MediaDescriptor.tryFromJson(json['media']),
+      mediaCap: json['mediaCap'] is String ? json['mediaCap'] as String : null,
+      mediaAlbum: json['mediaAlbum'] is List
+          ? (json['mediaAlbum'] as List)
+                .map(MediaDescriptor.tryFromJson)
+                .whereType<MediaDescriptor>()
+                .toList(growable: false)
+          : null,
       poll: PollDefinition.tryFromJson(json['poll']),
       expiresAt: json['expiresAt'] is int ? json['expiresAt'] as int : null,
     );
@@ -393,6 +422,10 @@ class DecryptedGroupMessage {
   /// Attachment descriptor parsed from the plaintext, or null for text.
   final MediaDescriptor? media;
 
+  /// Item 11.1: caption + album extras for media envelopes (absent otherwise).
+  final String? mediaCap;
+  final List<MediaDescriptor>? mediaAlbum;
+
   /// Poll definition parsed from the plaintext, or null for anything else.
   /// Poll questions stay out of [body] so unread/mention parsing never
   /// sees them (C5).
@@ -417,6 +450,9 @@ class DecryptedGroupMessage {
     'isOwn': isOwn,
     'decryptionFailed': decryptionFailed,
     if (media != null) 'media': media!.toJson(),
+    if (mediaCap != null) 'mediaCap': mediaCap,
+    if (mediaAlbum != null && mediaAlbum!.isNotEmpty)
+      'mediaAlbum': mediaAlbum!.map((d) => d.toJson()).toList(growable: false),
     if (poll != null) 'poll': poll!.toJson(),
     if (expiresAt != null) 'expiresAt': expiresAt,
   };
@@ -430,6 +466,8 @@ class DecryptedGroupMessage {
     bool? deleted,
     bool? decryptionFailed,
     MediaDescriptor? media,
+    String? mediaCap,
+    List<MediaDescriptor>? mediaAlbum,
     PollDefinition? poll,
     int? expiresAt,
     bool? isSystem,
@@ -448,6 +486,8 @@ class DecryptedGroupMessage {
       isOwn: isOwn,
       decryptionFailed: decryptionFailed ?? this.decryptionFailed,
       media: media ?? this.media,
+      mediaCap: mediaCap ?? this.mediaCap,
+      mediaAlbum: mediaAlbum ?? this.mediaAlbum,
       poll: poll ?? this.poll,
       expiresAt: expiresAt ?? this.expiresAt,
       isSystem: isSystem ?? this.isSystem,

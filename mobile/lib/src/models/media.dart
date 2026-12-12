@@ -7,8 +7,37 @@ final RegExp _fileIdPattern = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
 );
 
-/// Largest plaintext file the backend accepts (16 MiB).
+/// Largest plaintext file the backend accepts for rich media (16 MiB).
 const int maxMediaBytes = 16 * 1024 * 1024;
+
+/// Item 11.1: documents/files ride the same pipeline with a higher cap
+/// (mirrors backend `MAX_FILE_BYTES`).
+const int maxFileBytes = 100 * 1024 * 1024;
+
+/// Caption + album limits (item 11.1), mirrored from the web client.
+const int maxCaptionLength = 500;
+const int maxAlbumAttachments = 10;
+
+/// Document/file MIME allowlist — the client-side gate for the file path
+/// (the server never parses types).
+const Set<String> fileMimeAllowlist = <String>{
+  'application/pdf',
+  'text/plain',
+  'text/markdown',
+  'text/csv',
+  'application/json',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.oasis.opendocument.text',
+  'application/zip',
+};
+
+bool isFileMime(String mime) => fileMimeAllowlist.contains(mime);
+
+/// Size cap by category: files up to [maxFileBytes], rich media up to
+/// [maxMediaBytes].
+int sizeCapForMime(String mime) => isFileMime(mime) ? maxFileBytes : maxMediaBytes;
 
 /// The `t === 'media'` plaintext envelope carried inside an E2EE message.
 ///
@@ -27,6 +56,8 @@ class MediaDescriptor {
     this.h,
     this.name,
     this.d,
+    this.n,
+    this.cs,
   });
 
   /// Parses a decoded envelope object, throwing [FormatException] when any
@@ -54,8 +85,34 @@ class MediaDescriptor {
     }
 
     final size = _readPositiveInt(json['size']);
-    if (size == null || size > maxMediaBytes) {
+    if (size == null || size > sizeCapForMime(mime)) {
       throw const FormatException('size');
+    }
+
+    // Chunked upload (item 11.1): `n`/`cs` are a matched pair; a
+    // present-but-malformed value rejects the envelope (the ciphertext
+    // cannot be decrypted without it), n <= 1 normalizes away.
+    final rawN = json['n'];
+    final rawCs = json['cs'];
+    int? n;
+    int? cs;
+    if (rawN != null) {
+      final nValue = _readPositiveInt(rawN);
+      final csValue = _readPositiveInt(rawCs);
+      if (nValue == 1 && (rawCs == null || rawCs == 1)) {
+        // Single chunk — equivalent to an absent pair.
+      } else if (nValue != null && nValue > 1 && nValue <= 512 && csValue != null && csValue <= 8 * 1024 * 1024) {
+        final lastPlain = size - (nValue - 1) * csValue;
+        if (lastPlain <= 0 || lastPlain > csValue) {
+          throw const FormatException('chunk layout');
+        }
+        n = nValue;
+        cs = csValue;
+      } else {
+        throw const FormatException('n/cs');
+      }
+    } else if (rawCs != null) {
+      throw const FormatException('cs without n');
     }
 
     final hasW = json.containsKey('w');
@@ -99,6 +156,8 @@ class MediaDescriptor {
       h: h,
       name: normalizedName,
       d: duration,
+      n: n,
+      cs: cs,
     );
   }
 
@@ -138,6 +197,13 @@ class MediaDescriptor {
   /// Voice duration in seconds (B2): only kept when `0 < d <= 300`.
   final double? d;
 
+  /// Chunked upload (item 11.1): present only when `n > 1`. The ciphertext
+  /// on the server is `n` independently sealed parts; nonce = iv XOR the
+  /// LE32 chunk index in the first four bytes. `cs` is the plaintext chunk
+  /// size.
+  final int? n;
+  final int? cs;
+
   Map<String, dynamic> toJson() => <String, dynamic>{
     't': 'media',
     'v': 1,
@@ -151,6 +217,8 @@ class MediaDescriptor {
     if (h != null) 'h': h,
     if (name != null) 'name': name,
     if (d != null) 'd': d,
+    if (n != null) 'n': n,
+    if (cs != null) 'cs': cs,
   };
 
   static String _readSizedBase64(Object? value, int expectedLength) {

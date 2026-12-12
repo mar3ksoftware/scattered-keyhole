@@ -86,6 +86,22 @@ Uint8List decryptBytes(Uint8List cipher, List<int> key, List<int> iv) {
 String sha256Base64(Uint8List bytes) =>
     base64Encode(SHA256Digest().process(bytes));
 
+/// Per-chunk nonce (item 11.1): the base IV with the chunk index XORed
+/// little-endian into the first four bytes. Chunk 0 equals the plain IV;
+/// every later chunk differs, so one key/IV pair never seals two chunks
+/// of the same file. The web client derives the identical sequence.
+Uint8List chunkNonce(Uint8List iv, int index) {
+  final nonce = Uint8List.fromList(iv);
+  if (nonce.length < 4) {
+    throw ArgumentError.value(iv.length, 'iv', 'IV must be at least 4 bytes');
+  }
+  nonce[0] = (nonce[0] ^ (index & 0xFF)) & 0xFF;
+  nonce[1] = (nonce[1] ^ ((index >> 8) & 0xFF)) & 0xFF;
+  nonce[2] = (nonce[2] ^ ((index >> 16) & 0xFF)) & 0xFF;
+  nonce[3] = (nonce[3] ^ ((index >> 24) & 0xFF)) & 0xFF;
+  return nonce;
+}
+
 const List<int> _pngSignature = <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
 const Set<String> _pngDroppedChunks = <String>{'eXIf', 'tEXt', 'iTXt', 'zTXt', 'tIME'};
@@ -256,6 +272,18 @@ String? mimeForFileName(String name) {
     'mp4' => 'video/mp4',
     'webm' => 'video/webm',
     'mov' => 'video/quicktime',
+    'm4a' => 'audio/mp4',
+    'mp3' => 'audio/mpeg',
+    'pdf' => 'application/pdf',
+    'txt' => 'text/plain',
+    'md' => 'text/markdown',
+    'csv' => 'text/csv',
+    'json' => 'application/json',
+    'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'odt' => 'application/vnd.oasis.opendocument.text',
+    'zip' => 'application/zip',
     _ => null,
   };
 }

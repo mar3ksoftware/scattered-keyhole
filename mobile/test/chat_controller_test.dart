@@ -20,7 +20,7 @@ import 'package:scattered_keyhole/src/utils/avatar.dart';
 import 'package:scattered_keyhole/src/utils/envelope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'ui_test_support.dart' show FakeMediaClient;
+import 'ui_test_support.dart' show FakeMediaClient, groupInfo;
 
 /// In-memory [SocketService] that records emits and lets tests fire inbound
 /// events directly at the registered listeners.
@@ -678,6 +678,13 @@ const UserInfo bobInfo = UserInfo(
   socketId: 's-bob',
   joinedAt: 2,
 );
+
+/// Minimal valid ISO-BMFF fixture (`ftyp` + `free`) that survives the
+/// mandatory metadata scrub (item 11.2); fake bytes are rejected now.
+Uint8List _tinyMp4() => Uint8List.fromList(const <int>[
+  0, 0, 0, 16, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0,
+  0, 0, 0, 12, 0x66, 0x72, 0x65, 0x65, 1, 2, 3, 4,
+]);
 
 void main() {
   late FakeSocketService fake;
@@ -1562,9 +1569,7 @@ void main() {
       await establishKeyWith(bob, 'bob');
       fake.fire(ChatEvents.mediaToken, const MediaTokenPayload(token: 'tok-happy'));
 
-      final bytes = Uint8List.fromList(
-        List<int>.generate(64, (index) => index),
-      );
+      final bytes = _tinyMp4();
       final sent = await controller.sendMediaMessage(
         'bob',
         bytes,
@@ -1615,7 +1620,7 @@ void main() {
 
       final sent = await controller.sendMediaMessage(
         'bob',
-        Uint8List.fromList(const <int>[1, 2, 3]),
+        _tinyMp4(),
         mime: 'video/mp4',
       );
       expect(sent, isFalse);
@@ -1637,7 +1642,7 @@ void main() {
         await controller.sendMediaMessage(
           'bob',
           Uint8List.fromList(const <int>[1, 2, 3]),
-          mime: 'text/plain',
+          mime: 'image/tiff',
         ),
         isFalse,
       );
@@ -1752,6 +1757,205 @@ void main() {
       expect((await controller.loadMedia(tampered)).status, 'error');
       expect((await controller.loadMedia(tampered)).status, 'error');
       expect(media.downloads, hasLength(3));
+    });
+
+    test('large files upload chunked with plan headers and a chunked descriptor', () async {
+      signInAs('u-alice', 'alice');
+      final bob = E2eeSession();
+      await establishKeyWith(bob, 'bob');
+      fake.fire(ChatEvents.mediaToken, const MediaTokenPayload(token: 'tok-big'));
+
+      const chunk = 4 * 1024 * 1024;
+      final plain = Uint8List(chunk + 100);
+      for (var i = 0; i < plain.length; i++) {
+        plain[i] = i & 0xFF;
+      }
+
+      final sent = await controller.sendMediaMessage(
+        'bob',
+        plain,
+        mime: 'application/pdf',
+        name: 'big.pdf',
+      );
+      expect(sent, isTrue);
+      expect(controller.error, isNull);
+
+      // Two sealed parts on the part endpoint — no single-shot PUT.
+      expect(media.uploads, isEmpty);
+      expect(media.parts, hasLength(2));
+      expect(media.commits, hasLength(1));
+      expect(media.commits.single.room, isNull); // DMs stay unattributed (11.4)
+
+      final wireTotal = (chunk + 16) + (100 + 16);
+      final first = media.parts[0];
+      final second = media.parts[1];
+      expect(first.part.length, chunk + 16);
+      expect(second.part.length, 100 + 16);
+      // Plan headers ride the first part only (wire contract).
+      expect(first.planHeaders, <String, String>{
+        'X-Upload-Total': '$wireTotal',
+        'X-Upload-Chunks': '2',
+        'X-Upload-Chunk-Size': '${chunk + 16}',
+      });
+      expect(second.planHeaders, isEmpty);
+
+      final payload =
+          fake.payloadsOf(ChatEvents.messageSend).single as EncryptedMessagePayload;
+      final wire = await bob.decrypt('alice', payload.ciphertext, payload.iv);
+      final envelope = jsonDecode(wire) as Map<String, dynamic>;
+      expect(envelope['n'], 2);
+      expect(envelope['cs'], chunk);
+      expect(envelope['size'], chunk + 100);
+      expect(envelope['mime'], 'application/pdf');
+      expect(envelope['name'], 'big.pdf');
+      // The anti-swap hash covers the concatenated ciphertext on the wire.
+      final concatenated = Uint8List.fromList(<int>[...first.part, ...second.part]);
+      expect(envelope['sha256'], sha256Base64(concatenated));
+    });
+
+    test('an interrupted chunked upload resumes with only the missing part', () async {
+      signInAs('u-alice', 'alice');
+      final bob = E2eeSession();
+      await establishKeyWith(bob, 'bob');
+      fake.fire(
+        ChatEvents.mediaToken,
+        const MediaTokenPayload(token: 'tok-resume'),
+      );
+
+      const chunk = 4 * 1024 * 1024;
+      final plain = Uint8List(chunk + 50);
+      media.putPartQueue.add('network'); // the first PUT dies mid-flight
+      media.partsLanded = <int>[0]; // the server already holds part 0
+
+      final sent = await controller.sendMediaMessage(
+        'bob',
+        plain,
+        mime: 'application/pdf',
+      );
+      expect(sent, isTrue);
+      // Part 0 was landed, so only the gap is re-sent — never the landed part.
+      expect(
+        media.parts.map((part) => part.index),
+        orderedEquals(<int>[0, 1]),
+      );
+      expect(media.parts[1].part.length, 50 + 16);
+      expect(media.commits, hasLength(1));
+    });
+
+    test('group uploads claim the room on parts and commit (11.4)', () async {
+      signInAs('u-alice', 'alice');
+      final bob = E2eeSession();
+      await establishKeyWith(bob, 'bob');
+      fake.fire(ChatEvents.mediaToken, const MediaTokenPayload(token: 'tok-room'));
+      fake.fire(ChatEvents.activeGroups, <GroupInfo>[groupInfo()]);
+
+      const chunk = 4 * 1024 * 1024;
+      final plain = Uint8List(chunk + 10);
+      final sent = await controller.sendGroupMediaMessage(
+        'g-team',
+        plain,
+        mime: 'application/pdf',
+        name: 'room.pdf',
+      );
+      expect(sent, isTrue);
+      expect(media.parts, hasLength(2));
+      expect(media.parts.every((part) => part.room == 'g-team'), isTrue);
+      expect(media.commits.single.room, 'g-team');
+      expect(media.uploads, isEmpty);
+    });
+
+    test('sendMediaFiles sends the caption and album extras inside the envelope', () async {
+      signInAs('u-alice', 'alice');
+      final bob = E2eeSession();
+      await establishKeyWith(bob, 'bob');
+      fake.fire(ChatEvents.mediaToken, const MediaTokenPayload(token: 'tok-album'));
+
+      final sent = await controller.sendMediaFiles(
+        <StagedAttachment>[
+          (
+            bytes: Uint8List.fromList(const <int>[1, 2, 3]),
+            mime: 'application/pdf',
+            name: 'a.pdf',
+            duration: null,
+          ),
+          (
+            bytes: Uint8List.fromList(const <int>[4, 5, 6]),
+            mime: 'application/pdf',
+            name: 'b.pdf',
+            duration: null,
+          ),
+        ],
+        const ConversationTarget.dm('bob'),
+        caption: '  hello there  ',
+      );
+      expect(sent, isTrue);
+      expect(controller.error, isNull);
+
+      // Both files are tiny → single-shot PUTs, each recorded.
+      expect(media.uploads, hasLength(2));
+      expect(media.parts, isEmpty);
+
+      final payload =
+          fake.payloadsOf(ChatEvents.messageSend).single as EncryptedMessagePayload;
+      final wire = await bob.decrypt('alice', payload.ciphertext, payload.iv);
+      final envelope = jsonDecode(wire) as Map<String, dynamic>;
+      expect(envelope['cap'], 'hello there');
+      expect(envelope['name'], 'a.pdf');
+      final album = envelope['al'] as List;
+      expect(album, hasLength(1));
+      expect((album.single as Map<String, dynamic>)['name'], 'b.pdf');
+    });
+
+    test('loadMedia reassembles chunked ciphertext with derived nonces', () async {
+      fake.fire(
+        ChatEvents.mediaToken,
+        const MediaTokenPayload(token: 'tok-reassemble'),
+      );
+
+      final key = randomBytes32();
+      final iv = randomIv12();
+      const cs = 1000;
+      final plain = Uint8List(2500);
+      for (var i = 0; i < plain.length; i++) {
+        plain[i] = (i * 7) & 0xFF;
+      }
+
+      final builder = BytesBuilder();
+      final cuts = <int>[0, 1000, 2000, 2500];
+      for (var index = 0; index < 3; index++) {
+        final part = Uint8List.sublistView(plain, cuts[index], cuts[index + 1]);
+        builder.add(encryptBytes(part, key, chunkNonce(iv, index)));
+      }
+      final blob = builder.toBytes();
+
+      final descriptor = MediaDescriptor(
+        fileId: generateMediaId(),
+        key: base64Encode(key),
+        iv: base64Encode(iv),
+        sha256: sha256Base64(blob),
+        mime: 'application/pdf',
+        size: plain.length,
+        n: 3,
+        cs: cs,
+      );
+      media.downloadResult = MediaFetchResult.ready(blob);
+      final result = await controller.loadMedia(descriptor);
+      expect(result.status, 'ready');
+      expect(result.bytes, orderedEquals(plain));
+
+      // A descriptor whose layout disagrees with the blob fails closed.
+      final mismatched = MediaDescriptor(
+        fileId: generateMediaId(),
+        key: base64Encode(key),
+        iv: base64Encode(iv),
+        sha256: sha256Base64(blob),
+        mime: 'application/pdf',
+        size: plain.length,
+        n: 3,
+        cs: 900,
+      );
+      media.downloadResult = MediaFetchResult.ready(blob);
+      expect((await controller.loadMedia(mismatched)).status, 'error');
     });
   });
 

@@ -16,6 +16,7 @@ class ConversationSettingsMenu extends StatelessWidget {
     this.onSelectTimer,
     this.canEditGroup = false,
     this.onEditGroup,
+    this.onOpenMedia,
     this.topology,
     this.onTopology,
     this.persistent,
@@ -32,6 +33,9 @@ class ConversationSettingsMenu extends StatelessWidget {
   final void Function(int seconds)? onSelectTimer;
   final bool canEditGroup;
   final VoidCallback? onEditGroup;
+
+  /// Item 11.3: opens the conversation's media gallery; null hides it.
+  final VoidCallback? onOpenMedia;
 
   /// Current call topology for group conversations; null hides the section.
   final String? topology;
@@ -90,6 +94,12 @@ class ConversationSettingsMenu extends StatelessWidget {
                 if (timerSeconds == option.seconds) const Text('✓'),
               ],
             ),
+          ),
+        if (onOpenMedia != null)
+          TextButton(
+            key: const Key('media-gallery-button'),
+            onPressed: onOpenMedia,
+            child: const Text('Media & files'),
           ),
         if (canEditGroup)
           TextButton(

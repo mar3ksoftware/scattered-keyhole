@@ -18,6 +18,11 @@ class ParsedEnvelope {
   final String? systemText;
   final AvatarEntry? avatar;
 
+  /// Item 11.1: optional caption and album extras riding a media envelope.
+  /// A malformed one drops just that key (drop-never-reject).
+  final String? mediaCap;
+  final List<MediaDescriptor>? mediaAlbum;
+
   /// Disappearance deadline (spec C) parsed from the top-level `exp` field;
   /// null when absent or malformed (drop-never-reject).
   final int? expiresAt;
@@ -31,6 +36,8 @@ class ParsedEnvelope {
     this.expiresAt,
     this.systemText,
     this.avatar,
+    this.mediaCap,
+    this.mediaAlbum,
   });
 
   bool get isText => text != null;
@@ -88,10 +95,36 @@ ParsedEnvelope parseEnvelope(String decrypted) {
   final t = envelope['t'];
 
   if (t == 'media') {
-    final descriptor = MediaDescriptor.tryParse(decrypted);
-    return descriptor != null
-        ? ParsedEnvelope(media: descriptor, expiresAt: expiresAt)
-        : ParsedEnvelope(raw: decrypted, expiresAt: expiresAt);
+    final descriptor = MediaDescriptor.tryFromJson(envelope);
+    if (descriptor == null) {
+      return ParsedEnvelope(raw: decrypted, expiresAt: expiresAt);
+    }
+    // Item 11.1: `cap`/`al` are best-effort — a bad key drops that key only.
+    final rawCap = envelope['cap'];
+    final mediaCap = rawCap is String && rawCap.length <= maxCaptionLength
+        ? rawCap
+        : null;
+    List<MediaDescriptor>? mediaAlbum;
+    final rawAlbum = envelope['al'];
+    if (rawAlbum is List && rawAlbum.isNotEmpty && rawAlbum.length < maxAlbumAttachments) {
+      final items = <MediaDescriptor>[];
+      var valid = true;
+      for (final item in rawAlbum) {
+        final parsedItem = MediaDescriptor.tryFromJson(item);
+        if (parsedItem == null) {
+          valid = false;
+          break;
+        }
+        items.add(parsedItem);
+      }
+      if (valid) mediaAlbum = items;
+    }
+    return ParsedEnvelope(
+      media: descriptor,
+      mediaCap: mediaCap,
+      mediaAlbum: mediaAlbum,
+      expiresAt: expiresAt,
+    );
   }
 
   if (t == 'avatar') {

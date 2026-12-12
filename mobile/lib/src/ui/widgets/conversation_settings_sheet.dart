@@ -16,6 +16,7 @@ Future<int?> showConversationSettingsSheet(
   bool privacyOnly = false,
   bool canEditGroup = false,
   VoidCallback? onEditGroup,
+  VoidCallback? onOpenMedia,
   String? topology,
   void Function(String topology)? onTopology,
   bool? persistent,
@@ -29,6 +30,7 @@ Future<int?> showConversationSettingsSheet(
   bool resolvedPrivacyOnly = privacyOnly;
   bool resolvedCanEdit = canEditGroup;
   VoidCallback? resolvedEdit = onEditGroup;
+  VoidCallback? resolvedMedia = onOpenMedia;
 
   if (controller != null && target != null) {
     resolvedTimer = controller.timerSecondsFor(target);
@@ -59,6 +61,12 @@ Future<int?> showConversationSettingsSheet(
               : () {
                   Navigator.of(sheetContext).pop();
                   resolvedEdit();
+                },
+          onOpenMedia: resolvedMedia == null
+              ? null
+              : () {
+                  Navigator.of(sheetContext).pop();
+                  resolvedMedia();
                 },
           topology: topology,
           onTopology: onTopology,

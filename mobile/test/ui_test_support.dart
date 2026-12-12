@@ -655,8 +655,41 @@ class FakeSocketService implements SocketService {
 /// backend.
 class FakeMediaClient implements MediaClient {
   /// Every `upload` call, in order.
-  final List<({String fileId, Uint8List ciphertext, String token})> uploads =
-      <({String fileId, Uint8List ciphertext, String token})>[];
+  final List<({String fileId, Uint8List ciphertext, String token, String? room})> uploads =
+      <({String fileId, Uint8List ciphertext, String token, String? room})>[];
+
+  /// Every `putPart` call, in order (item 11.1).
+  final List<({
+    String fileId,
+    int index,
+    Uint8List part,
+    String? room,
+    Map<String, String> planHeaders,
+  })>
+      parts = <({
+        String fileId,
+        int index,
+        Uint8List part,
+        String? room,
+        Map<String, String> planHeaders,
+      })>[];
+
+  /// Every `commit` call, in order (item 11.1).
+  final List<({String fileId, String? room})> commits =
+      <({String fileId, String? room})>[];
+
+  /// Served by `fetchParts` when non-null (the landed part indices).
+  List<int>? partsLanded;
+
+  /// Served by `putPart`: `'stored'` (default) or `'network'`.
+  String putPartResult = 'stored';
+
+  /// One-shot overrides popped before [putPartResult] — lets a test script
+  /// "fail the first part, then succeed" without racing the controller.
+  final List<String> putPartQueue = <String>[];
+
+  /// Served by `commit`: `'ok'` (default), `'incomplete'` or `'network'`.
+  String commitResult = 'ok';
 
   /// Every `download` call, in order.
   final List<({String fileId, String token})> downloads =
@@ -684,11 +717,47 @@ class FakeMediaClient implements MediaClient {
     required String fileId,
     required Uint8List ciphertext,
     required String token,
+    String? room,
   }) async {
-    uploads.add((fileId: fileId, ciphertext: ciphertext, token: token));
+    uploads.add((fileId: fileId, ciphertext: ciphertext, token: token, room: room));
     final error = uploadError;
     if (error != null) throw error;
     return uploadOk;
+  }
+
+  @override
+  Future<String> putPart({
+    required String fileId,
+    required int index,
+    required Uint8List part,
+    required String token,
+    required Map<String, String> planHeaders,
+    String? room,
+  }) async {
+    parts.add((
+      fileId: fileId,
+      index: index,
+      part: part,
+      room: room,
+      planHeaders: planHeaders,
+    ));
+    final error = uploadError;
+    if (error != null) throw error;
+    if (putPartQueue.isNotEmpty) return putPartQueue.removeAt(0);
+    return putPartResult;
+  }
+
+  @override
+  Future<List<int>?> fetchParts({required String fileId, required String token}) async {
+    return partsLanded;
+  }
+
+  @override
+  Future<String> commit({required String fileId, required String token, String? room}) async {
+    commits.add((fileId: fileId, room: room));
+    final error = uploadError;
+    if (error != null) throw error;
+    return commitResult;
   }
 
   @override

@@ -17,6 +17,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as webrtc;
@@ -27,6 +28,7 @@ import '../calls/sfu_transport.dart';
 import '../crypto/e2ee.dart';
 import '../crypto/e2ee_session.dart';
 import '../crypto/media_crypto.dart';
+import '../crypto/media_scrub.dart';
 import '../models/models.dart';
 import '../net/media_client.dart';
 import '../net/secure_screen.dart';
@@ -136,6 +138,16 @@ class _PendingGroup {
 }
 
 // ── Controller ────────────────────────────────────────────────────────────
+
+/// One staged attachment handed to [ChatController.sendMediaFiles]
+/// (item 11.1): bytes already read from disk, their MIME, display name
+/// and optional voice duration.
+typedef StagedAttachment = ({
+  Uint8List bytes,
+  String mime,
+  String? name,
+  num? duration,
+});
 
 /// Application-level chat state, mirroring the web `ChatContext`.
 class ChatController extends ChangeNotifier implements AvatarSource {
@@ -972,7 +984,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
 
   // ── Media ──────────────────────────────────────────────────────────────
 
-  static const int _maxMediaBytes = 16 * 1024 * 1024;
+  /// Plaintext chunk size for large uploads (mirrors backend
+  /// `UPLOAD_CHUNK_SIZE`; the wire chunk adds the 16-byte GCM tag).
+  static const int uploadChunkSize = 4 * 1024 * 1024;
 
   static const Set<String> _mediaMimeAllowlist = <String>{
     'image/jpeg',
@@ -993,8 +1007,8 @@ class ChatController extends ChangeNotifier implements AvatarSource {
   }
 
   /// Prepares and uploads a private attachment, then sends the descriptor
-  /// envelope through the low-level send path (contract order:
-  /// validate → strip → size → encrypt → upload → envelope → send).
+  /// envelope through the low-level send path. Single-file convenience
+  /// wrapper around [sendMediaFiles] (item 11.1).
   Future<bool> sendMediaMessage(
     String toUsername,
     Uint8List bytes, {
@@ -1002,13 +1016,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     String? name,
     num? duration,
   }) {
-    return _sendMedia(
-      bytes: bytes,
-      mime: mime,
-      name: name,
-      duration: duration,
-      target: ConversationTarget.dm(toUsername),
-      send: (envelope) => _sendEncrypted(toUsername, envelope),
+    return sendMediaFiles(
+      <StagedAttachment>[(bytes: bytes, mime: mime, name: name, duration: duration)],
+      ConversationTarget.dm(toUsername),
     );
   }
 
@@ -1021,31 +1031,46 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     String? name,
     num? duration,
   }) {
-    return _sendMedia(
-      bytes: bytes,
-      mime: mime,
-      name: name,
-      duration: duration,
-      target: ConversationTarget.group(groupId),
-      send: (envelope) => _sendGroupEncrypted(groupId, envelope),
+    return sendMediaFiles(
+      <StagedAttachment>[(bytes: bytes, mime: mime, name: name, duration: duration)],
+      ConversationTarget.group(groupId),
     );
   }
 
-  Future<bool> _sendMedia({
-    required Uint8List bytes,
-    required String mime,
-    required String? name,
-    required Future<bool> Function(String envelope) send,
-    required ConversationTarget target,
-    num? duration,
+  /// Item 11.1: uploads 1–10 staged attachments (validated, scrubbed,
+  /// encrypted, chunked when large) and sends one envelope — the first
+  /// descriptor is primary, the rest ride in `al`, the optional caption in
+  /// `cap`, all inside the ciphertext. Group targets attach the `?room=`
+  /// claim; DMs stay unattributed (11.4). Contract order per file:
+  /// validate → scrub → size → encrypt → upload → envelope → send.
+  Future<bool> sendMediaFiles(
+    List<StagedAttachment> files,
+    ConversationTarget target, {
+    String? caption,
   }) async {
-    if (bytes.length > _maxMediaBytes) {
-      _showError('File is too large (16 MB max).');
+    if (files.isEmpty || files.length > maxAlbumAttachments) {
+      _showError('You can attach up to $maxAlbumAttachments files.');
       return false;
     }
-    if (!_mediaMimeAllowlist.contains(mime)) {
-      _showError('Unsupported file type.');
-      return false;
+    // Contract order: validate every file first (mime/size errors win over
+    // transport errors), then connect, then scrub + encrypt + upload.
+    for (final file in files) {
+      final isFile = isFileMime(file.mime);
+      if (!isFile && !_mediaMimeAllowlist.contains(file.mime)) {
+        _showError('Unsupported file type.');
+        return false;
+      }
+      if (file.bytes.isEmpty) {
+        _showError('Could not process that file.');
+        return false;
+      }
+      final sizeCap = sizeCapForMime(file.mime);
+      if (file.bytes.length > sizeCap) {
+        _showError(
+          isFile ? 'File is too large (100 MB max).' : 'File is too large (16 MB max).',
+        );
+        return false;
+      }
     }
     final mediaClient = _mediaClient;
     final token = _mediaToken;
@@ -1053,74 +1078,192 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       _showError('Not connected. Please try again.');
       return false;
     }
+    final room = target.isGroup ? target.groupId : null;
 
-    var content = bytes;
-    int? width;
-    int? height;
-    if (mime.startsWith('image/')) {
-      final stripped = stripImageMetadata(bytes, mime);
-      if (stripped == null) {
-        _showError('Could not process that file.');
-        return false;
+    final descriptors = <Map<String, Object?>>[];
+    for (final file in files) {
+      final mime = file.mime;
+
+      Uint8List content;
+      int? width;
+      int? height;
+      if (mime.startsWith('image/')) {
+        final stripped = stripImageMetadata(file.bytes, mime);
+        if (stripped == null) {
+          _showError('Could not process that file.');
+          return false;
+        }
+        content = stripped;
+        final dimensions = await readImageSize(content);
+        if (dimensions == null) {
+          _showError('Could not process that file.');
+          return false;
+        }
+        width = dimensions.w;
+        height = dimensions.h;
+      } else {
+        // Item 11.2: scrub before encrypt — failure rejects the send.
+        final scrubbed = scrubPayload(file.bytes, mime);
+        if (scrubbed == null) {
+          _showError('Could not remove metadata from this file. Please try another file.');
+          return false;
+        }
+        content = scrubbed;
       }
-      content = stripped;
-      final dimensions = await readImageSize(content);
-      if (dimensions == null) {
-        _showError('Could not process that file.');
+
+      final fileId = generateMediaId();
+      final key = randomBytes32();
+      final iv = randomIv12();
+      final sealed = _sealForUpload(content, key, iv);
+      try {
+        await _uploadCiphertext(
+          mediaClient,
+          fileId: fileId,
+          sealed: sealed,
+          token: token,
+          room: room,
+        );
+      } on MediaUploadException catch (error) {
+        _showError(error.message);
         return false;
-      }
-      width = dimensions.w;
-      height = dimensions.h;
-    }
-
-    final fileId = generateMediaId();
-    final key = randomBytes32();
-    final iv = randomIv12();
-    final ciphertext = encryptBytes(content, key, iv);
-    final sha256 = sha256Base64(ciphertext);
-
-    try {
-      final uploaded = await mediaClient.upload(
-        fileId: fileId,
-        ciphertext: ciphertext,
-        token: token,
-      );
-      if (!uploaded) {
+      } catch (_) {
         _showError('Upload failed. Please try again.');
         return false;
       }
-    } on MediaUploadException catch (error) {
-      _showError(error.message);
-      return false;
-    } catch (_) {
-      _showError('Upload failed. Please try again.');
-      return false;
+
+      final descriptor = <String, Object?>{
+        't': 'media',
+        'v': 1,
+        'fileId': fileId,
+        'key': base64Encode(key),
+        'iv': base64Encode(iv),
+        'sha256': sha256Base64(sealed.ciphertext),
+        'mime': mime,
+        'size': content.length,
+      };
+      if (width != null) descriptor['w'] = width;
+      if (height != null) descriptor['h'] = height;
+      final duration = file.duration;
+      if (duration != null && duration > 0 && duration <= 300) {
+        // Voice notes carry their length in seconds (spec B2 `d`).
+        descriptor['d'] = duration.toDouble();
+      }
+      if (sealed.n != null) descriptor['n'] = sealed.n;
+      if (sealed.cs != null) descriptor['cs'] = sealed.cs;
+      final normalizedName = _normalizeMediaName(file.name);
+      if (normalizedName != null) descriptor['name'] = normalizedName;
+      descriptors.add(descriptor);
     }
 
-    final normalizedName = _normalizeMediaName(name);
-    final envelopeParts = <String, Object?>{
-      't': 'media',
-      'v': 1,
-      'fileId': fileId,
-      'key': base64Encode(key),
-      'iv': base64Encode(iv),
-      'sha256': sha256,
-      'mime': mime,
-      'size': content.length,
-    };
-    if (width != null) envelopeParts['w'] = width;
-    if (height != null) envelopeParts['h'] = height;
-    if (duration != null && duration > 0 && duration <= 300) {
-      // Voice notes carry their length in seconds (spec B2 `d`).
-      envelopeParts['d'] = duration.toDouble();
+    final envelope = <String, Object?>{...descriptors.first};
+    final trimmedCaption = caption?.trim();
+    if (trimmedCaption != null && trimmedCaption.isNotEmpty) {
+      envelope['cap'] = trimmedCaption.length > maxCaptionLength
+          ? trimmedCaption.substring(0, maxCaptionLength)
+          : trimmedCaption;
     }
-    if (normalizedName != null) envelopeParts['name'] = normalizedName;
+    if (descriptors.length > 1) {
+      envelope['al'] = descriptors.skip(1).toList(growable: false);
+    }
     final exp = expForTimer(
       _effectiveTimerFor(target),
       DateTime.now().millisecondsSinceEpoch,
     );
-    if (exp != null) envelopeParts['exp'] = exp;
-    return send(jsonEncode(envelopeParts));
+    if (exp != null) envelope['exp'] = exp;
+    final encoded = jsonEncode(envelope);
+    return target.isGroup
+        ? await _sendGroupEncrypted(target.groupId!, encoded)
+        : await _sendEncrypted(target.username!, encoded);
+  }
+
+  /// Encrypts [content] for upload: single-shot when it fits one chunk,
+  /// otherwise `n` independently sealed parts (nonce = iv XOR the LE32
+  /// chunk index — the exact sequence the web client derives).
+  static ({Uint8List ciphertext, int? n, int? cs}) _sealForUpload(
+    Uint8List content,
+    Uint8List key,
+    Uint8List iv,
+  ) {
+    if (content.length <= uploadChunkSize) {
+      return (ciphertext: encryptBytes(content, key, iv), n: null, cs: null);
+    }
+    const cs = uploadChunkSize;
+    final n = (content.length + cs - 1) ~/ cs;
+    final out = BytesBuilder();
+    for (var index = 0; index < n; index++) {
+      final start = index * cs;
+      final end = math.min(content.length, start + cs);
+      out.add(
+        encryptBytes(Uint8List.sublistView(content, start, end), key, chunkNonce(iv, index)),
+      );
+    }
+    return (ciphertext: out.toBytes(), n: n, cs: cs);
+  }
+
+  /// Uploads every ciphertext part with resume: on any interruption the
+  /// client asks `status` what the server holds and re-sends only the
+  /// gaps. The server never sees plaintext; parts are reusable ciphertext.
+  Future<void> _uploadCiphertext(
+    MediaClient client, {
+    required String fileId,
+    required ({Uint8List ciphertext, int? n, int? cs}) sealed,
+    required String token,
+    required String? room,
+  }) async {
+    final n = sealed.n;
+    final cs = sealed.cs;
+    if (n == null || cs == null || n <= 1) {
+      final ok = await client.upload(
+        fileId: fileId,
+        ciphertext: sealed.ciphertext,
+        token: token,
+        room: room,
+      );
+      if (!ok) throw const MediaUploadException('Upload failed. Please try again.');
+      return;
+    }
+    final wireChunk = cs + 16; // per-part GCM tag
+    final plan = <String, String>{
+      'X-Upload-Total': '${sealed.ciphertext.length}',
+      'X-Upload-Chunks': '$n',
+      'X-Upload-Chunk-Size': '$wireChunk',
+    };
+    final all = List<int>.generate(n, (index) => index);
+    // Server-reported gaps: only parts the server does NOT hold are sent
+    // (an inverted computation here would re-send landed parts forever).
+    List<int> gaps(List<int>? landed) => landed == null
+        ? all
+        : <int>[for (final i in all) if (!landed.contains(i)) i];
+    var missing = all;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      var interrupted = false;
+      for (final index in missing) {
+        final start = index * wireChunk;
+        final end = index == n - 1 ? sealed.ciphertext.length : start + wireChunk;
+        final stored = await client.putPart(
+          fileId: fileId,
+          index: index,
+          part: Uint8List.sublistView(sealed.ciphertext, start, end),
+          token: token,
+          // Contract: the plan headers ride the first part only.
+          planHeaders: index == 0 ? plan : const <String, String>{},
+          room: room,
+        );
+        if (stored != 'stored') {
+          interrupted = true;
+          break;
+        }
+      }
+      if (!interrupted) {
+        final commit = await client.commit(fileId: fileId, token: token, room: room);
+        if (commit == 'ok') return;
+        // `'incomplete'` and `'network'` both fall through to a status
+        // re-check below before anything is re-sent.
+      }
+      await Future<void>.delayed(Duration(milliseconds: 150 * (attempt + 1)));
+      missing = gaps(await client.fetchParts(fileId: fileId, token: token));
+    }
+    throw const MediaUploadException('Upload failed. Please try again.');
   }
 
   /// Basename with control characters removed, truncated to 120 chars;
@@ -1195,17 +1338,55 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       return _cacheFailure(descriptor.fileId);
     }
     try {
-      final plain = decryptBytes(
-        ciphertext,
-        base64Decode(descriptor.key),
-        base64Decode(descriptor.iv),
-      );
+      // Chunked descriptors (n > 1) were sealed part-by-part with derived
+      // nonces; single-shot descriptors decrypt whole with the base iv.
+      final key = base64Decode(descriptor.key);
+      final iv = base64Decode(descriptor.iv);
+      final plain = descriptor.n != null &&
+              descriptor.cs != null &&
+              descriptor.n! > 1
+          ? _decryptChunked(ciphertext, descriptor, key, iv)
+          : decryptBytes(ciphertext, key, iv);
       final result = MediaFetchResult.ready(plain);
       _mediaByFileId[descriptor.fileId] = result;
       return result;
     } catch (_) {
       return _cacheFailure(descriptor.fileId);
     }
+  }
+
+  /// Reassembles + decrypts the `n` independently sealed parts. The
+  /// whole-blob sha256 was already verified above, so structure errors
+  /// here mean a malformed descriptor — fail closed.
+  static Uint8List _decryptChunked(
+    Uint8List ciphertext,
+    MediaDescriptor descriptor,
+    Uint8List key,
+    Uint8List iv,
+  ) {
+    final n = descriptor.n!;
+    final cs = descriptor.cs!;
+    final wireChunk = cs + 16;
+    final lastPlain = descriptor.size - (n - 1) * cs;
+    final expectedTotal = (n - 1) * wireChunk + lastPlain + 16;
+    if (lastPlain <= 0 || lastPlain > cs || ciphertext.length != expectedTotal) {
+      throw StateError('bad chunk layout');
+    }
+    final out = BytesBuilder();
+    for (var index = 0; index < n; index++) {
+      final start = index * wireChunk;
+      final end = index == n - 1 ? ciphertext.length : start + wireChunk;
+      out.add(
+        decryptBytes(
+          Uint8List.sublistView(ciphertext, start, end),
+          key,
+          chunkNonce(iv, index),
+        ),
+      );
+    }
+    final plain = out.toBytes();
+    if (plain.length != descriptor.size) throw StateError('assembled size mismatch');
+    return plain;
   }
 
   MediaFetchResult _cacheFailure(String fileId) {
@@ -3741,6 +3922,8 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       isOwn: isOwn,
       decryptionFailed: decryptionFailed,
       media: unwrapped.media,
+      mediaCap: unwrapped.mediaCap,
+      mediaAlbum: unwrapped.mediaAlbum,
       poll: unwrapped.poll,
       expiresAt: unwrapped.expiresAt,
       isSystem: unwrapped.isSystem,
@@ -3754,28 +3937,84 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     String? body,
     Map<String, dynamic>? reply,
     MediaDescriptor? media,
+    String? mediaCap,
+    List<MediaDescriptor>? mediaAlbum,
     PollDefinition? poll,
     int? expiresAt,
     bool isSystem,
   })
   _unwrapPlaintext(String plaintext, bool decryptionFailed) {
     if (decryptionFailed) {
-      return (body: null, reply: null, media: null, poll: null, expiresAt: null, isSystem: false);
+      return (
+        body: null,
+        reply: null,
+        media: null,
+        mediaCap: null,
+        mediaAlbum: null,
+        poll: null,
+        expiresAt: null,
+        isSystem: false,
+      );
     }
     final parsed = parseEnvelope(plaintext);
     if (parsed.isMedia) {
-      return (body: null, reply: null, media: parsed.media, poll: null, expiresAt: parsed.expiresAt, isSystem: false);
+      return (
+        body: null,
+        reply: null,
+        media: parsed.media,
+        mediaCap: parsed.mediaCap,
+        mediaAlbum: parsed.mediaAlbum,
+        poll: null,
+        expiresAt: parsed.expiresAt,
+        isSystem: false,
+      );
     }
     if (parsed.isPoll) {
-      return (body: null, reply: parsed.reply, media: null, poll: parsed.poll, expiresAt: parsed.expiresAt, isSystem: false);
+      return (
+        body: null,
+        reply: parsed.reply,
+        media: null,
+        mediaCap: null,
+        mediaAlbum: null,
+        poll: parsed.poll,
+        expiresAt: parsed.expiresAt,
+        isSystem: false,
+      );
     }
     if (parsed.isText) {
-      return (body: parsed.text, reply: parsed.reply, media: null, poll: null, expiresAt: parsed.expiresAt, isSystem: false);
+      return (
+        body: parsed.text,
+        reply: parsed.reply,
+        media: null,
+        mediaCap: null,
+        mediaAlbum: null,
+        poll: null,
+        expiresAt: parsed.expiresAt,
+        isSystem: false,
+      );
     }
     if (parsed.isSystem) {
-      return (body: parsed.systemText, reply: null, media: null, poll: null, expiresAt: parsed.expiresAt, isSystem: true);
+      return (
+        body: parsed.systemText,
+        reply: null,
+        media: null,
+        mediaCap: null,
+        mediaAlbum: null,
+        poll: null,
+        expiresAt: parsed.expiresAt,
+        isSystem: true,
+      );
     }
-    return (body: plaintext, reply: null, media: null, poll: null, expiresAt: parsed.expiresAt, isSystem: false);
+    return (
+      body: plaintext,
+      reply: null,
+      media: null,
+      mediaCap: null,
+      mediaAlbum: null,
+      poll: null,
+      expiresAt: parsed.expiresAt,
+      isSystem: false,
+    );
   }
 
   // ── Group message handling ─────────────────────────────────────────────
@@ -3927,6 +4166,8 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       isOwn: isOwn,
       decryptionFailed: decryptionFailed,
       media: unwrapped.media,
+      mediaCap: unwrapped.mediaCap,
+      mediaAlbum: unwrapped.mediaAlbum,
       poll: unwrapped.poll,
       expiresAt: unwrapped.expiresAt,
       isSystem: unwrapped.isSystem,

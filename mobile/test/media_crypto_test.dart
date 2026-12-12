@@ -47,6 +47,23 @@ void main() {
     );
   });
 
+  test('chunkNonce XORs the LE32 index into the first four IV bytes (11.1)', () {
+    final iv = Uint8List.fromList(List<int>.generate(12, (index) => index));
+    // Chunk 0 is the plain IV — index 0 XORs to nothing.
+    expect(chunkNonce(iv, 0), orderedEquals(iv));
+    final one = chunkNonce(iv, 1);
+    expect(one[0], iv[0] ^ 1);
+    expect(one.sublist(4), iv.sublist(4));
+    // Little-endian across the first four bytes for a wide index.
+    final wide = chunkNonce(iv, 0x01020304);
+    expect(wide[0], iv[0] ^ 0x04);
+    expect(wide[1], iv[1] ^ 0x03);
+    expect(wide[2], iv[2] ^ 0x02);
+    expect(wide[3], iv[3] ^ 0x01);
+    // The caller's IV is never mutated (it is copied first).
+    expect(iv, orderedEquals(List<int>.generate(12, (index) => index)));
+  });
+
   test('stripImageMetadata drops JPEG APP1 and PNG metadata chunks only', () {
     // JPEG: SOI + APP1(Exif) + APP2(ICC) + scan + EOI. The length fields
     // cover the 2 length bytes plus the payload, as JPEG segments require.
@@ -179,5 +196,93 @@ void main() {
       isNull,
     );
     expect(MediaDescriptor.tryParse(withoutField('h')), isNull);
+  });
+
+  test('chunked descriptors (n/cs) validate as a matched pair (11.1)', () {
+    const chunk = 4 * 1024 * 1024;
+    final size = chunk + 100;
+
+    String enc({Object? n, Object? csValue, int? overrideSize}) {
+      final map = <String, Object?>{
+        't': 'media',
+        'v': 1,
+        'fileId': generateMediaId(),
+        'key': base64Encode(randomBytes32()),
+        'iv': base64Encode(randomIv12()),
+        'sha256': base64Encode(List<int>.filled(32, 7)),
+        'mime': 'application/pdf',
+        'size': overrideSize ?? size,
+      };
+      if (n != null) map['n'] = n;
+      if (csValue != null) map['cs'] = csValue;
+      return jsonEncode(map);
+    }
+
+    final ok = MediaDescriptor.tryParse(enc(n: 2, csValue: chunk));
+    expect(ok, isNotNull);
+    expect(ok!.n, 2);
+    expect(ok.cs, chunk);
+    // The pair survives the JSON round trip.
+    expect(MediaDescriptor.tryParse(jsonEncode(ok.toJson()))!.n, 2);
+
+    // n == 1 with cs == 1 normalizes to an absent pair.
+    final normalized = MediaDescriptor.tryParse(
+      enc(n: 1, csValue: 1, overrideSize: 12),
+    );
+    expect(normalized, isNotNull);
+    expect(normalized!.n, isNull);
+    expect(normalized.cs, isNull);
+
+    // Half a pair, a non-integer and n == 1 with a real cs all reject.
+    expect(MediaDescriptor.tryParse(enc(csValue: chunk)), isNull);
+    expect(MediaDescriptor.tryParse(enc(n: 2)), isNull);
+    expect(MediaDescriptor.tryParse(enc(n: '2', csValue: chunk)), isNull);
+    expect(
+      MediaDescriptor.tryParse(enc(n: 1, csValue: chunk, overrideSize: 12)),
+      isNull,
+    );
+
+    // Layout: three chunks cannot cover this size.
+    expect(MediaDescriptor.tryParse(enc(n: 3, csValue: chunk)), isNull);
+
+    // Bounds: n <= 512, cs <= 8 MiB.
+    expect(MediaDescriptor.tryParse(enc(n: 513, csValue: chunk)), isNull);
+    expect(
+      MediaDescriptor.tryParse(
+        enc(
+          n: 2,
+          csValue: 9 * 1024 * 1024,
+          overrideSize: 9 * 1024 * 1024 + 10,
+        ),
+      ),
+      isNull,
+    );
+  });
+
+  test('size caps and the file allowlist split files from rich media (11.1)', () {
+    expect(isFileMime('application/pdf'), isTrue);
+    expect(isFileMime('application/zip'), isTrue);
+    expect(isFileMime('image/png'), isFalse);
+    expect(sizeCapForMime('application/zip'), maxFileBytes);
+    expect(sizeCapForMime('video/mp4'), maxMediaBytes);
+
+    String enc({required String mime, required int size}) => jsonEncode(
+      <String, Object?>{
+        't': 'media',
+        'v': 1,
+        'fileId': generateMediaId(),
+        'key': base64Encode(randomBytes32()),
+        'iv': base64Encode(randomIv12()),
+        'sha256': base64Encode(List<int>.filled(32, 7)),
+        'mime': mime,
+        'size': size,
+      },
+    );
+
+    expect(MediaDescriptor.tryParse(enc(mime: 'image/png', size: maxMediaBytes)), isNotNull);
+    expect(MediaDescriptor.tryParse(enc(mime: 'image/png', size: maxMediaBytes + 1)), isNull);
+    // Files ride the higher cap; rich media stays at 16 MiB.
+    expect(MediaDescriptor.tryParse(enc(mime: 'application/pdf', size: 50 * 1024 * 1024)), isNotNull);
+    expect(MediaDescriptor.tryParse(enc(mime: 'application/pdf', size: maxFileBytes + 1)), isNull);
   });
 }

@@ -20,6 +20,8 @@ class MessageView {
     this.author,
     this.decryptionFailed = false,
     this.media,
+    this.mediaCap,
+    this.mediaAlbum,
     this.poll,
     this.id,
     this.body,
@@ -37,6 +39,8 @@ class MessageView {
       author: message.fromUsername,
       decryptionFailed: message.decryptionFailed,
       media: message.media,
+      mediaCap: message.mediaCap,
+      mediaAlbum: message.mediaAlbum,
       poll: message.poll,
       id: message.id,
       body: message.body,
@@ -56,6 +60,8 @@ class MessageView {
       author: message.fromUsername,
       decryptionFailed: message.decryptionFailed,
       media: message.media,
+      mediaCap: message.mediaCap,
+      mediaAlbum: message.mediaAlbum,
       poll: message.poll,
       id: message.id,
       body: message.body,
@@ -86,6 +92,10 @@ class MessageView {
 
   /// Attachment descriptor for media messages, null for plain text.
   final MediaDescriptor? media;
+
+  /// Item 11.1: caption + album extras for media envelopes (absent otherwise).
+  final String? mediaCap;
+  final List<MediaDescriptor>? mediaAlbum;
 
   /// Poll definition for poll messages, null for anything else (B1).
   final PollDefinition? poll;
@@ -136,6 +146,8 @@ class MessageBubble extends StatelessWidget {
     this.sender,
     this.decryptionFailed = false,
     this.media,
+    this.mediaCap,
+    this.mediaAlbum,
     this.poll,
     this.controller,
     this.id,
@@ -178,6 +190,8 @@ class MessageBubble extends StatelessWidget {
       author: view.author,
       decryptionFailed: view.decryptionFailed,
       media: view.media,
+      mediaCap: view.mediaCap,
+      mediaAlbum: view.mediaAlbum,
       poll: view.poll,
       controller: controller,
       id: view.id,
@@ -206,6 +220,11 @@ class MessageBubble extends StatelessWidget {
   final String? author;
   final bool decryptionFailed;
   final MediaDescriptor? media;
+
+  /// Item 11.1: caption + album extras for media envelopes (absent otherwise).
+  final String? mediaCap;
+  final List<MediaDescriptor>? mediaAlbum;
+
   final PollDefinition? poll;
   final ChatController? controller;
 
@@ -419,7 +438,12 @@ class MessageBubble extends StatelessWidget {
 
   Widget _content() {
     if (media != null && !decryptionFailed && controller != null) {
-      return MediaAttachment(descriptor: media!, controller: controller!);
+      return MediaAttachment(
+        descriptor: media!,
+        album: mediaAlbum,
+        caption: mediaCap,
+        controller: controller!,
+      );
     }
     final pollDefinition = poll;
     if (pollDefinition != null && !decryptionFailed) {
