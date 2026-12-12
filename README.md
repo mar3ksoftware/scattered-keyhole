@@ -66,7 +66,18 @@ persistence is allowed at all.
 - Voice messages up to 5 minutes, encrypted like any attachment.
 
 ### Media & calls
-- Encrypted photo, video, and voice-note sharing (24-hour server TTL).
+- Encrypted photo, video, voice-note and file sharing: rich media up to
+  16 MB, documents up to 100 MB, with a 24-hour server TTL. Large uploads
+  are chunked and resumable — an interrupted transfer picks up where it
+  stopped.
+- Mandatory metadata scrub before encryption: EXIF/GPS from photos,
+  `udta`/`meta` boxes from MP4/MOV, tags from WebM and ID3 tags from MP3
+  are stripped on your device. If the scrub cannot parse the file, the
+  file is not sent.
+- Captions and albums: up to 10 files per message with an optional caption.
+- Conversation gallery ("Media & files") built only from the history
+  already on the device — no server-side media index. Saving is always an
+  explicit action and is blocked in privacy mode.
 - Opt-in end-to-end encrypted avatars: the image is re-encoded to 256 px on
   your device (so no EXIF or other metadata leaves it), encrypted before
   upload, and the key travels only inside E2EE messages to your contacts.
@@ -195,6 +206,8 @@ All backend settings live in `backend/.env` (see `backend/.env.example`).
 | `ALLOW_GROUP_PERSISTENCE` | `true` | Allow groups to persist |
 | `MAX_MESSAGES_PER_ROOM` | `10000` | Per-room message cap |
 | `MAX_MEDIA_BYTES_TOTAL` | `1073741824` | Server-wide disk quota for media |
+| `MAX_FILE_BYTES` | `104857600` | Per-file upload cap for documents (100 MB) |
+| `MAX_ROOM_MEDIA_BYTES` | `268435456` | Per-room media quota (LRU-evicted) |
 | `MEDIA_DIR` | `./media` | Blob storage path |
 | `WIPE_ON_STARTUP` | `false` | Delete history on boot |
 | `PERSISTENT_MEDIA` | `true` | Persist media blobs |
@@ -315,7 +328,8 @@ minimum:
 | Group membership | Routing group ciphertext | Visible to members; no hidden membership lists |
 | Group names/descriptions | Shown in group lists | Stored per group only; no other group content |
 | Disappearing-timer settings | All members must agree on expiry | One integer per conversation; nothing else |
-| Attachment ciphertext + descriptors | Fetching and decrypting media | Memory only, 24 h TTL, descriptor carries only id, key, iv and digest |
+| Attachment ciphertext + descriptors | Fetching and decrypting media | Memory/disk blob, 24 h TTL, LRU-evicted under per-room and server-wide quotas; the descriptor (id, key, iv, digest, chunk layout) travels only inside E2EE |
+| Media room claim | Per-room storage quotas and LRU eviction | Group uploads pass `?room=` for a room the sender already belongs to; DMs stay unattributed, and the server sees only opaque ciphertext byte counts — never file names, types or content |
 | Avatar ciphertext | Profile pictures | Memory/disk blob, 30-day TTL, re-encoded to 256 px on device so no EXIF leaves it; the key travels only inside E2EE |
 | Offline DM ciphertext queue | Delivery to reconnecting peers | Ciphertext only, capped at 500 per recipient, 30-day TTL, deleted on delivery |
 | Persistent-room ciphertext | Opt-in history across restarts | Off by default; host-controlled per room |
@@ -328,6 +342,9 @@ minimum:
 - Forward secrecy applies only to ephemeral rooms.
 - A server restart clears in-memory state (presence, DM timers, attachment
   ciphertext); queued direct messages survive in SQLite as ciphertext only.
+- The metadata scrub covers photos, MP4/MOV, WebM and MP3. Inner metadata
+  of documents (PDF, Office, ZIP, ...) is not rewritten — those files are
+  sent exactly as you picked them.
 
 ## How E2EE works
 
