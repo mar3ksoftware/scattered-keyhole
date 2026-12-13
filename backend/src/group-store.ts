@@ -21,6 +21,7 @@ export class GroupStore {
       userId: creator.userId,
       username: creator.username,
       isAdmin: true,
+      role: 'owner',
     };
     const group: GroupInfo = {
       groupId,
@@ -29,6 +30,7 @@ export class GroupStore {
       disappearing: 0,
       persistent,
       topology,
+      announceOnly: false,
       members: [creatorMember],
       createdBy: creator.userId,
       createdAt: Date.now(),
@@ -45,6 +47,7 @@ export class GroupStore {
       readonly description?: string | undefined;
       readonly topology?: CallTopology | undefined;
       readonly persistent?: boolean | undefined;
+      readonly announceOnly?: boolean | undefined;
     },
   ): GroupInfo | undefined {
     const group = this.#groups.get(groupId);
@@ -56,6 +59,7 @@ export class GroupStore {
       description: patch.description ?? group.description,
       topology: patch.topology ?? group.topology,
       persistent: patch.persistent ?? group.persistent,
+      announceOnly: patch.announceOnly ?? group.announceOnly,
     };
     this.#groups.set(groupId, updated);
     return updated;
@@ -85,7 +89,7 @@ export class GroupStore {
     if (group === undefined) return false;
     if (group.members.some((m) => m.userId === userId)) return false;
 
-    const newMember: GroupMember = { userId, username, isAdmin: false };
+    const newMember: GroupMember = { userId, username, isAdmin: false, role: 'member' };
     const updated: GroupInfo = { ...group, members: [...group.members, newMember] };
     this.#groups.set(groupId, updated);
     return true;
@@ -121,7 +125,32 @@ export class GroupStore {
 
     const updated: GroupInfo = {
       ...group,
-      members: group.members.map((m) => (m.username === username ? { ...m, isAdmin } : m)),
+      members: group.members.map((m) =>
+        m.username === username ? { ...m, isAdmin, role: isAdmin ? 'admin' : 'member' } : m,
+      ),
+    };
+    this.#groups.set(groupId, updated);
+    return updated;
+  }
+
+  // Item 12.2: fixed roles. 'admin' and 'moderator' flip isAdmin for wire
+  // compat; the owner role is immutable and not settable here.
+  setMemberRole(
+    groupId: GroupId,
+    username: string,
+    role: 'admin' | 'moderator' | 'member',
+  ): GroupInfo | undefined {
+    const group = this.#groups.get(groupId);
+    if (group === undefined) return undefined;
+    const target = group.members.find((m) => m.username === username);
+    if (target === undefined) return undefined;
+    if (target.userId === group.createdBy) return undefined;
+
+    const updated: GroupInfo = {
+      ...group,
+      members: group.members.map((m) =>
+        m.username === username ? { ...m, isAdmin: role === 'admin', role } : m,
+      ),
     };
     this.#groups.set(groupId, updated);
     return updated;

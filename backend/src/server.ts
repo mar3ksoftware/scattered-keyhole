@@ -1,23 +1,28 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { AccessToken } from 'livekit-server-sdk';
 import type { Logger } from 'pino';
 import type { Server as IoServer, Socket } from 'socket.io';
 
+import type { AbuseReportStore } from './abuse-report-store';
 import type { AccountStore } from './account-store';
 import type { LivekitConfig } from './config';
 import type { DmSettingsStore } from './dm-settings-store';
 import { GroupCallRoster } from './group-call-roster';
+import type { GroupInvite, GroupInviteStore } from './group-invite-store';
 import type { GroupStore } from './group-store';
 import type { KickVoteStore } from './kick-vote-store';
 import type { MediaAuth } from './media-auth';
 import type { MessageStore } from './message-store';
 import type { OfflineMessageStore } from './offline-message-store';
 import type { ProfileStore } from './profile-store';
-import type { RateLimiterRegistry } from './rate-limiter';
+import { RateLimiterRegistry } from './rate-limiter';
 import type { TombstoneStore } from './tombstone-store';
 import type {
   ClientToServerEvents,
   GroupInfo,
+  GroupInviteDto,
   GroupMember,
+  GroupRole,
   KickTallyPayload,
   ServerToClientEvents,
   UserId,
@@ -34,6 +39,7 @@ import {
   validateCallRejectPayload,
   validateDisappearingSetPayload,
   validateE2eePublicKeyPayload,
+  validateGroupAnnounceSetPayload,
   validateGroupCallAnswerPayload,
   validateGroupCallIcePayload,
   validateGroupCallJoinPayload,
@@ -42,9 +48,16 @@ import {
   validateGroupCallSfuTokenPayload,
   validateGroupCreatePayload,
   validateGroupHistoryPayload,
+  validateGroupInviteCreatePayload,
+  validateGroupInviteListPayload,
+  validateGroupInviteRevokePayload,
+  validateGroupJoinDecidePayload,
+  validateGroupJoinPayload,
+  validateGroupJoinRequestsPayload,
   validateGroupKickResetPayload,
   validateGroupMemberDemotePayload,
   validateGroupMemberPromotePayload,
+  validateGroupMemberRolePayload,
   validateGroupMessagePayload,
   validateGroupPersistentPayload,
   validateGroupTargetPayload,
@@ -66,6 +79,7 @@ import {
   validateProfileUpdatePayload,
   validateReceiptReadPayload,
   validateRegisterPayload,
+  validateReportSendPayload,
   validateTypingSendPayload,
   validateUserJoinPayload,
 } from './validators';
@@ -94,6 +108,17 @@ function disconnectPreviousSocket(
   io.sockets.sockets.get(String(previous.socketId))?.disconnect(true);
 }
 
+// Invite metadata on the wire — never echoes key material back.
+const inviteDto = (invite: GroupInvite): GroupInviteDto => ({
+  inviteId: invite.inviteId,
+  createdAt: invite.createdAt,
+  expiresAt: invite.expiresAt,
+  maxUses: invite.maxUses,
+  uses: invite.uses,
+  revoked: invite.revoked,
+  approval: invite.approval,
+});
+
 export function createServer(
   io: TypedServer,
   userRegistry: UserRegistry,
@@ -111,10 +136,45 @@ export function createServer(
   persistentMessageStore: import('./persistent-message-store.js').PersistentMessageStore | null,
   starredStore: import('./starred-store.js').StarredStore | null,
   notificationPrefsStore: import('./notification-prefs-store.js').NotificationPrefsStore | null,
+  groupInviteStore: GroupInviteStore,
+  abuseReportStore: AbuseReportStore,
   logger: Logger,
   livekit: LivekitConfig = { livekitUrl: null, livekitApiKey: null, livekitApiSecret: null },
 ): void {
   const pendingRegistrations = new Set<string>();
+
+  // Item 12 dedicated limiters, layered on the global per-socket bucket:
+  // invite creates, joins (keyed per IP — the invite-bruteforce gate), and
+  // reports (5/hour).
+  const inviteCreateLimiters = new RateLimiterRegistry(10, 60_000);
+  const joinLimiters = new RateLimiterRegistry(10, 60_000);
+  const reportLimiters = new RateLimiterRegistry(5, 3_600_000);
+  // Per-boot salt for abuse-report hashes: rows are unlinkable across
+  // restarts and useless outside this process.
+  const abuseSalt = randomBytes(16).toString('base64url');
+
+  // Ground truth for group message authorship (item 12.2): the relay sees
+  // every id it delivers, so a plain member's delete of their own message
+  // stays possible while a false declared-author claim cannot touch a
+  // message the server remembers. Size-capped, oldest evicted first.
+  const groupMessageAuthors = new Map<string, UserId>();
+  const noteGroupMessageAuthor = (groupId: GroupId, targetId: string, author: UserId): void => {
+    groupMessageAuthors.set(`${String(groupId)}|${targetId}`, author);
+    if (groupMessageAuthors.size > 8000) {
+      for (const key of groupMessageAuthors.keys()) {
+        groupMessageAuthors.delete(key);
+        if (groupMessageAuthors.size <= 4000) break;
+      }
+    }
+  };
+
+  const memberRole = (group: GroupInfo, userId: UserId): GroupRole | undefined =>
+    group.members.find((m) => m.userId === userId)?.role;
+  const roleAtLeast = (role: GroupRole | undefined, min: GroupRole): boolean => {
+    if (role === undefined) return false;
+    const rank: Record<GroupRole, number> = { member: 0, moderator: 1, admin: 2, owner: 3 };
+    return rank[role] >= rank[min];
+  };
 
   // Who is currently in a mesh call, per room. SFU rooms track membership on
   // the media server, so nothing is recorded for them here.
@@ -875,8 +935,8 @@ export function createServer(
       }
 
       const senderMember = group.members.find((m) => m.userId === sender.userId);
-      if (senderMember?.isAdmin !== true) {
-        socket.emit(EVENTS.SERVER.ERROR, { message: 'Only admins can add members' });
+      if (!roleAtLeast(senderMember?.role, 'moderator')) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Only moderators can add members' });
         return;
       }
 
@@ -1128,6 +1188,17 @@ export function createServer(
         return;
       }
 
+      // Item 12.3: announce channel — only owner/admin may post.
+      if (group.announceOnly) {
+        const role = memberRole(group, sender.userId);
+        if (role !== 'owner' && role !== 'admin') {
+          socket.emit(EVENTS.SERVER.MESSAGE_REJECTED, {
+            reason: 'Only admins can post announcements',
+          });
+          return;
+        }
+      }
+
       const message = {
         groupId: valResult.data.groupId,
         from: sender.userId,
@@ -1136,6 +1207,7 @@ export function createServer(
         ciphertexts: valResult.data.ciphertexts,
         timestamp: Date.now(),
       };
+      noteGroupMessageAuthor(groupId, message.id, sender.userId);
 
       // Persistent rooms: store the ciphertext payload server-side so it can
       // be replayed to members who rejoin (Tier-7). E2EE preserved — the
@@ -1329,6 +1401,28 @@ export function createServer(
         return;
       }
 
+      // Item 12.2: group deletes are author-or-moderator+. The server cannot
+      // know authorship of ephemeral ciphertext, so a non-moderator must
+      // declare the author; when the relay remembers the message, that ground
+      // truth overrides a false claim.
+      if (resolved.conversation.kind === 'group') {
+        const senderMember = resolved.conversation.members.find((m) => m.userId === sender.userId);
+        if (!roleAtLeast(senderMember?.role, 'moderator')) {
+          const deny = 'Only the author or a moderator can delete this message';
+          if (valResult.data.from !== sender.username) {
+            socket.emit(EVENTS.SERVER.MESSAGE_REJECTED, { reason: deny });
+            return;
+          }
+          const knownAuthor = groupMessageAuthors.get(
+            `${String(resolved.conversation.groupId)}|${valResult.data.targetId}`,
+          );
+          if (knownAuthor !== undefined && knownAuthor !== sender.userId) {
+            socket.emit(EVENTS.SERVER.MESSAGE_REJECTED, { reason: deny });
+            return;
+          }
+        }
+      }
+
       fanOutExceptSender(sender.userId, resolved.conversation, (room) => {
         io.to(room).emit(EVENTS.SERVER.MESSAGE_DELETED, {
           from: sender.userId,
@@ -1411,7 +1505,9 @@ export function createServer(
       fanOutExceptSender(sender.userId, resolved.conversation, (room) => {
         io.to(room).emit(EVENTS.SERVER.POLL_VOTED, {
           pollId: valResult.data.pollId,
-          option: valResult.data.option,
+          ...(valResult.data.option !== undefined ? { option: valResult.data.option } : {}),
+          ...(valResult.data.options !== undefined ? { options: valResult.data.options } : {}),
+          ...(valResult.data.order !== undefined ? { order: valResult.data.order } : {}),
           u: sender.username,
           ...scopeOf(resolved.conversation),
         });
@@ -1581,6 +1677,9 @@ export function createServer(
           u: sender.username,
           timestamp: Date.now(),
         });
+        // Full-state snapshot (item 12.2): roles travel with members, so a
+        // partial metadata apply alone would leave stale member lists.
+        io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_CREATED, withProfileGroup(updated));
       }
       io.to(String(target.userId)).emit(EVENTS.SERVER.NOTICE, {
         message: `You are now an admin of ${updated.name}`,
@@ -1634,11 +1733,496 @@ export function createServer(
           u: sender.username,
           timestamp: Date.now(),
         });
+        io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_CREATED, withProfileGroup(updated));
       }
       io.to(String(target.userId)).emit(EVENTS.SERVER.NOTICE, {
         message: `You are no longer an admin of ${updated.name}`,
       });
       logger.info({ groupId, username }, 'group member demoted');
+    });
+
+    // ── Item 12.1/12.2: invites, joins, roles, announce, reports ──────
+
+    socket.on(EVENTS.CLIENT.GROUP_INVITE_CREATE, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const inviteResult = inviteCreateLimiters.check(socket.id);
+      if (!inviteResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateGroupInviteCreatePayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+
+      const groupId = GroupId(valResult.data.groupId);
+      const group = groupStore.getGroup(groupId);
+      if (group === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Group not found' });
+        return;
+      }
+      if (!roleAtLeast(memberRole(group, sender.userId), 'moderator')) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Only moderators can manage invites' });
+        return;
+      }
+
+      const invite = groupInviteStore.create({
+        groupId,
+        keyHash: valResult.data.keyHash,
+        createdBy: sender.userId,
+        expiresAt: Date.now() + valResult.data.expiresMs,
+        maxUses: valResult.data.maxUses,
+        approval: valResult.data.approval,
+      });
+      socket.emit(EVENTS.SERVER.GROUP_INVITE_CREATED, {
+        inviteId: invite.inviteId,
+        groupId: valResult.data.groupId,
+        expiresAt: invite.expiresAt,
+        maxUses: invite.maxUses,
+        approval: invite.approval,
+      });
+      logger.info({ groupId }, 'group invite created');
+    });
+
+    socket.on(EVENTS.CLIENT.GROUP_INVITE_LIST, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateGroupInviteListPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+
+      const groupId = GroupId(valResult.data.groupId);
+      const group = groupStore.getGroup(groupId);
+      if (group === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Group not found' });
+        return;
+      }
+      if (!roleAtLeast(memberRole(group, sender.userId), 'moderator')) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Only moderators can manage invites' });
+        return;
+      }
+
+      groupInviteStore.prune();
+      socket.emit(EVENTS.SERVER.GROUP_INVITE_LIST_RESULT, {
+        groupId: valResult.data.groupId,
+        invites: groupInviteStore.list(groupId).map(inviteDto),
+      });
+    });
+
+    socket.on(EVENTS.CLIENT.GROUP_INVITE_REVOKE, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateGroupInviteRevokePayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+
+      const groupId = GroupId(valResult.data.groupId);
+      const group = groupStore.getGroup(groupId);
+      if (group === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Group not found' });
+        return;
+      }
+      if (!roleAtLeast(memberRole(group, sender.userId), 'moderator')) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Only moderators can manage invites' });
+        return;
+      }
+      const invite = groupInviteStore.revoke(groupId, valResult.data.inviteId);
+      if (invite === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Invite not found' });
+        return;
+      }
+
+      const list = {
+        groupId: valResult.data.groupId,
+        invites: groupInviteStore.list(groupId).map(inviteDto),
+      };
+      for (const member of group.members) {
+        if (roleAtLeast(member.role, 'moderator')) {
+          io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_INVITE_LIST_RESULT, list);
+        }
+      }
+      logger.info({ groupId }, 'group invite revoked');
+    });
+
+    socket.on(EVENTS.CLIENT.GROUP_JOIN, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.GROUP_JOIN_ERROR, { reason: 'rate_limited' });
+        return;
+      }
+      const valResult = validateGroupJoinPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.GROUP_JOIN_ERROR, { reason: 'invalid_key' });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+
+      const groupId = GroupId(valResult.data.room);
+      // Per-IP guess budget: only wrong keys consume it — the invite-
+      // bruteforce gate. Valid, expired, revoked and exhausted outcomes mean
+      // the caller already holds the capability, and successful joins are
+      // bounded by maxUses anyway. The hard size cap keeps rotating
+      // addresses from growing the map without bound.
+      const consumeGuess = (): boolean => {
+        if (joinLimiters.size > 20_000) joinLimiters.destroy();
+        return joinLimiters.check(`ip:${String(socket.handshake.address ?? socket.id)}`).allowed;
+      };
+      const group = groupStore.getGroup(groupId);
+      // An unknown room is indistinguishable from a wrong key: no oracle.
+      if (group === undefined) {
+        if (!consumeGuess()) {
+          socket.emit(EVENTS.SERVER.GROUP_JOIN_ERROR, { reason: 'rate_limited' });
+          return;
+        }
+        socket.emit(EVENTS.SERVER.GROUP_JOIN_ERROR, { reason: 'invalid_key' });
+        return;
+      }
+      const lookup = groupInviteStore.findJoinable(groupId, valResult.data.keyHash);
+      if (!lookup.ok) {
+        if (lookup.reason === 'invalid_key' && !consumeGuess()) {
+          socket.emit(EVENTS.SERVER.GROUP_JOIN_ERROR, { reason: 'rate_limited' });
+          return;
+        }
+        socket.emit(EVENTS.SERVER.GROUP_JOIN_ERROR, { reason: lookup.reason });
+        return;
+      }
+      const invite = lookup.invite;
+      if (group.members.some((m) => m.userId === sender.userId)) {
+        socket.emit(EVENTS.SERVER.GROUP_JOIN_RESULT, {
+          groupId: valResult.data.room,
+          status: 'member',
+        });
+        return;
+      }
+      if (group.members.length >= CONSTANTS.MAX_GROUP_MEMBERS) {
+        socket.emit(EVENTS.SERVER.GROUP_JOIN_ERROR, { reason: 'full' });
+        return;
+      }
+
+      if (invite.approval) {
+        const request = groupInviteStore.addRequest({
+          invite,
+          userId: sender.userId,
+          username: sender.username,
+        });
+        if (request !== undefined) {
+          groupInviteStore.markUsed(invite);
+          for (const member of group.members) {
+            if (roleAtLeast(member.role, 'moderator')) {
+              io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_JOIN_REQUESTED, {
+                groupId: valResult.data.room,
+                userId: String(sender.userId),
+                username: sender.username,
+                inviteId: invite.inviteId,
+              });
+            }
+          }
+        }
+        socket.emit(EVENTS.SERVER.GROUP_JOIN_RESULT, {
+          groupId: valResult.data.room,
+          status: 'pending',
+        });
+        return;
+      }
+
+      if (!groupStore.addGroupMember(groupId, sender.userId, sender.username)) {
+        socket.emit(EVENTS.SERVER.GROUP_JOIN_RESULT, {
+          groupId: valResult.data.room,
+          status: 'member',
+        });
+        return;
+      }
+      groupInviteStore.markUsed(invite);
+      const updated = groupStore.getGroup(groupId);
+      if (updated !== undefined) {
+        for (const member of updated.members) {
+          io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_CREATED, withProfileGroup(updated));
+        }
+        const tally = kickVoteStore.getTally(groupId);
+        if (tally !== undefined) {
+          io.to(String(sender.userId)).emit(EVENTS.SERVER.GROUP_KICK_TALLY, tally);
+        }
+      }
+      socket.emit(EVENTS.SERVER.GROUP_JOIN_RESULT, {
+        groupId: valResult.data.room,
+        status: 'member',
+      });
+      logger.info({ groupId }, 'group member joined via invite');
+    });
+
+    socket.on(EVENTS.CLIENT.GROUP_JOIN_REQUESTS, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateGroupJoinRequestsPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+
+      const groupId = GroupId(valResult.data.groupId);
+      const group = groupStore.getGroup(groupId);
+      if (group === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Group not found' });
+        return;
+      }
+      if (!roleAtLeast(memberRole(group, sender.userId), 'moderator')) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Only moderators can manage join requests' });
+        return;
+      }
+
+      groupInviteStore.prune();
+      socket.emit(EVENTS.SERVER.GROUP_JOIN_REQUESTS_RESULT, {
+        groupId: valResult.data.groupId,
+        requests: groupInviteStore.requests(groupId).map((r) => ({
+          userId: String(r.userId),
+          username: r.username,
+          inviteId: r.inviteId,
+          requestedAt: r.requestedAt,
+        })),
+      });
+    });
+
+    socket.on(EVENTS.CLIENT.GROUP_JOIN_DECIDE, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateGroupJoinDecidePayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+
+      const groupId = GroupId(valResult.data.groupId);
+      const group = groupStore.getGroup(groupId);
+      if (group === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Group not found' });
+        return;
+      }
+      if (!roleAtLeast(memberRole(group, sender.userId), 'moderator')) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Only moderators can manage join requests' });
+        return;
+      }
+
+      const pending = groupInviteStore
+        .requests(groupId)
+        .find((r) => r.username === valResult.data.username);
+      if (pending === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Join request not found' });
+        return;
+      }
+      if (
+        valResult.data.approve &&
+        !groupStore.isMember(groupId, pending.userId) &&
+        group.members.length >= CONSTANTS.MAX_GROUP_MEMBERS
+      ) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Group is full' });
+        return;
+      }
+      const request = groupInviteStore.decide(
+        groupId,
+        valResult.data.username,
+        valResult.data.approve,
+      );
+      if (request === undefined) return;
+
+      if (valResult.data.approve && !groupStore.isMember(groupId, request.userId)) {
+        if (groupStore.addGroupMember(groupId, request.userId, request.username)) {
+          const updated = groupStore.getGroup(groupId);
+          if (updated !== undefined) {
+            for (const member of updated.members) {
+              io.to(String(member.userId)).emit(
+                EVENTS.SERVER.GROUP_CREATED,
+                withProfileGroup(updated),
+              );
+            }
+            const tally = kickVoteStore.getTally(groupId);
+            if (tally !== undefined) {
+              io.to(String(request.userId)).emit(EVENTS.SERVER.GROUP_KICK_TALLY, tally);
+            }
+          }
+        }
+      }
+      io.to(String(request.userId)).emit(EVENTS.SERVER.GROUP_JOIN_DECIDED, {
+        groupId: valResult.data.groupId,
+        approved: valResult.data.approve,
+      });
+      logger.info({ groupId, approved: valResult.data.approve }, 'join request decided');
+    });
+
+    socket.on(EVENTS.CLIENT.GROUP_MEMBER_ROLE, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateGroupMemberRolePayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+
+      const groupId = GroupId(valResult.data.groupId);
+      const group = groupStore.getGroup(groupId);
+      if (group === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Group not found' });
+        return;
+      }
+      if (!roleAtLeast(memberRole(group, sender.userId), 'admin')) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Only admins can change roles' });
+        return;
+      }
+      const target = group.members.find((m) => m.username === valResult.data.username);
+      if (target === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'User is not a group member' });
+        return;
+      }
+      if (target.userId === group.createdBy) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'The owner role cannot be changed' });
+        return;
+      }
+
+      const updated = groupStore.setMemberRole(
+        groupId,
+        valResult.data.username,
+        valResult.data.role,
+      );
+      if (updated === undefined) return;
+      for (const member of updated.members) {
+        io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_UPDATED, {
+          groupId: valResult.data.groupId,
+          name: updated.name,
+          description: updated.description,
+          topology: updated.topology,
+          u: sender.username,
+          timestamp: Date.now(),
+        });
+        io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_CREATED, withProfileGroup(updated));
+      }
+      const role = valResult.data.role;
+      io.to(String(target.userId)).emit(EVENTS.SERVER.NOTICE, {
+        message:
+          role === 'moderator'
+            ? `You are now a moderator of ${updated.name}`
+            : role === 'admin'
+              ? `You are now an admin of ${updated.name}`
+              : `Your role in ${updated.name} was reset to member`,
+      });
+      logger.info({ groupId, role }, 'group member role set');
+    });
+
+    socket.on(EVENTS.CLIENT.GROUP_ANNOUNCE_SET, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateGroupAnnounceSetPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+
+      const groupId = GroupId(valResult.data.groupId);
+      const group = groupStore.getGroup(groupId);
+      if (group === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Group not found' });
+        return;
+      }
+      if (!roleAtLeast(memberRole(group, sender.userId), 'admin')) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Only admins can change group settings' });
+        return;
+      }
+
+      const updated = groupStore.updateGroup(groupId, { announceOnly: valResult.data.enabled });
+      if (updated === undefined) return;
+      for (const member of updated.members) {
+        io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_UPDATED, {
+          groupId: valResult.data.groupId,
+          name: updated.name,
+          description: updated.description,
+          topology: updated.topology,
+          u: sender.username,
+          timestamp: Date.now(),
+        });
+        io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_CREATED, withProfileGroup(updated));
+      }
+      logger.info({ groupId, enabled: valResult.data.enabled }, 'group announce mode set');
+    });
+
+    socket.on(EVENTS.CLIENT.REPORT_SEND, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const reportResult = reportLimiters.check(socket.id);
+      if (!reportResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateReportSendPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+
+      // Hashed abuse mailbox (item 12.4): the row carries a salted digest
+      // only — no reporter, no target, no reason text in the clear, and the
+      // log line stays free of payload fields. Fields are '|'-separated;
+      // usernames, UUIDs and enums can never contain that separator.
+      const reportHash = createHash('sha256')
+        .update(abuseSalt)
+        .update('|')
+        .update(String(sender.userId))
+        .update('|')
+        .update(valResult.data.kind)
+        .update('|')
+        .update(valResult.data.target)
+        .update('|')
+        .update(valResult.data.targetId ?? '')
+        .update('|')
+        .update(valResult.data.reason ?? '')
+        .digest('base64url');
+      abuseReportStore.report(reportHash);
+      socket.emit(EVENTS.SERVER.REPORT_ACKED, { ok: true });
+      logger.info('abuse report filed');
     });
 
     // ── Tier-4: redact (delete others' messages) ─────────────────────
@@ -1663,9 +2247,9 @@ export function createServer(
       }
       if (resolved.conversation.kind === 'group') {
         const senderMember = resolved.conversation.members.find((m) => m.userId === sender.userId);
-        if (senderMember?.isAdmin !== true) {
+        if (!roleAtLeast(senderMember?.role, 'moderator')) {
           socket.emit(EVENTS.SERVER.MESSAGE_REJECTED, {
-            reason: "Only admins can delete others' messages",
+            reason: "Only moderators can delete others' messages",
           });
           return;
         }
@@ -2298,6 +2882,8 @@ export function createServer(
 
     socket.on('disconnect', (reason: string) => {
       rateLimiters.remove(socket.id);
+      inviteCreateLimiters.remove(socket.id);
+      reportLimiters.remove(socket.id);
 
       const user = userRegistry.getUserBySocketId(SocketId(socket.id));
       if (user === undefined) {

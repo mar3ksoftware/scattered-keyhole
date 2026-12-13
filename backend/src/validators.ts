@@ -94,6 +94,71 @@ const groupTargetPayloadSchema = z.strictObject({
   username: usernameSchema,
 });
 
+// ── Item 12: invites, joins, roles, announce, reports ────────────────
+
+// base64url sha256 without padding is exactly 43 chars. The plaintext join
+// key never appears on the wire — clients send only this hash.
+const keyHashSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{43}$/, { message: 'must be a base64url sha256 hash' });
+
+const INVITE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
+
+const groupInviteCreatePayloadSchema = z.strictObject({
+  groupId: uuidSchema,
+  keyHash: keyHashSchema,
+  expiresMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(INVITE_MAX_MS)
+    .default(7 * 24 * 60 * 60 * 1000),
+  maxUses: z.number().int().min(1).max(50).default(5),
+  approval: z.boolean().default(false),
+});
+
+const groupInviteListPayloadSchema = z.strictObject({
+  groupId: uuidSchema,
+});
+
+const groupInviteRevokePayloadSchema = z.strictObject({
+  groupId: uuidSchema,
+  inviteId: uuidSchema,
+});
+
+const groupJoinPayloadSchema = z.strictObject({
+  room: uuidSchema,
+  keyHash: keyHashSchema,
+});
+
+const groupJoinRequestsPayloadSchema = z.strictObject({
+  groupId: uuidSchema,
+});
+
+const groupJoinDecidePayloadSchema = z.strictObject({
+  groupId: uuidSchema,
+  username: usernameSchema,
+  approve: z.boolean(),
+});
+
+const groupMemberRolePayloadSchema = z.strictObject({
+  groupId: uuidSchema,
+  username: usernameSchema,
+  role: z.enum(['admin', 'moderator', 'member']),
+});
+
+const groupAnnounceSetPayloadSchema = z.strictObject({
+  groupId: uuidSchema,
+  enabled: z.boolean(),
+});
+
+const reportSendPayloadSchema = z.strictObject({
+  kind: z.enum(['user', 'message']),
+  target: usernameSchema,
+  targetId: uuidSchema.optional(),
+  reason: z.enum(['spam', 'abuse', 'other']).optional(),
+});
+
 // Conversation events address either a DM peer or a group — never both.
 function exactlyOneTarget(payload: {
   readonly to?: string | undefined;
@@ -155,6 +220,8 @@ const messageDeletePayloadSchema = z
   .strictObject({
     ...conversationTargetFields,
     targetId: uuidSchema,
+    // Item 12.2: declared authorship of the target (group scope enforces it).
+    from: usernameSchema.optional(),
   })
   .refine(exactlyOneTarget, { message: exactlyOneTargetMessage });
 
@@ -190,13 +257,36 @@ const notifPrefsSetPayloadSchema = z.strictObject({
 
 // Poll definitions live inside the ciphertext, so only the pollId (the id of
 // the message carrying the poll) and the chosen option index cross the wire.
+// Item 12.3: exactly one ballot shape — single option, multi-choice set,
+// or ranked partial permutation (distinct indices, caps match the 10-option
+// poll limit). The server validates shape only and relays blindly.
 const pollVotePayloadSchema = z
   .strictObject({
     ...conversationTargetFields,
     pollId: uuidSchema,
-    option: z.number().int().min(0).max(9),
+    option: z.number().int().min(0).max(9).optional(),
+    options: z.array(z.number().int().min(0).max(9)).min(1).max(10).optional(),
+    order: z.array(z.number().int().min(0).max(9)).min(2).max(10).optional(),
   })
-  .refine(exactlyOneTarget, { message: exactlyOneTargetMessage });
+  .refine(exactlyOneTarget, { message: exactlyOneTargetMessage })
+  .refine(
+    (payload) =>
+      Number(payload.option !== undefined) +
+        Number(payload.options !== undefined) +
+        Number(payload.order !== undefined) ===
+      1,
+    { message: 'exactly one of "option", "options", or "order" must be set' },
+  )
+  .refine(
+    (payload) =>
+      payload.options === undefined || new Set(payload.options).size === payload.options.length,
+    { message: '"options" must be distinct' },
+  )
+  .refine(
+    (payload) =>
+      payload.order === undefined || new Set(payload.order).size === payload.order.length,
+    { message: '"order" must be distinct' },
+  );
 
 const pollClosePayloadSchema = z
   .strictObject({
@@ -414,6 +504,64 @@ export function validateGroupMemberDemotePayload(
   input: unknown,
 ): ValidationResult<{ readonly groupId: string; readonly username: string }> {
   return validateGroupTargetPayload(input);
+}
+
+export function validateGroupInviteCreatePayload(
+  input: unknown,
+): ValidationResult<z.infer<typeof groupInviteCreatePayloadSchema>> {
+  return toValidationResult(groupInviteCreatePayloadSchema, input);
+}
+
+export function validateGroupInviteListPayload(
+  input: unknown,
+): ValidationResult<{ readonly groupId: string }> {
+  return toValidationResult(groupInviteListPayloadSchema, input);
+}
+
+export function validateGroupInviteRevokePayload(
+  input: unknown,
+): ValidationResult<{ readonly groupId: string; readonly inviteId: string }> {
+  return toValidationResult(groupInviteRevokePayloadSchema, input);
+}
+
+export function validateGroupJoinPayload(
+  input: unknown,
+): ValidationResult<{ readonly room: string; readonly keyHash: string }> {
+  return toValidationResult(groupJoinPayloadSchema, input);
+}
+
+export function validateGroupJoinRequestsPayload(
+  input: unknown,
+): ValidationResult<{ readonly groupId: string }> {
+  return toValidationResult(groupJoinRequestsPayloadSchema, input);
+}
+
+export function validateGroupJoinDecidePayload(input: unknown): ValidationResult<{
+  readonly groupId: string;
+  readonly username: string;
+  readonly approve: boolean;
+}> {
+  return toValidationResult(groupJoinDecidePayloadSchema, input);
+}
+
+export function validateGroupMemberRolePayload(input: unknown): ValidationResult<{
+  readonly groupId: string;
+  readonly username: string;
+  readonly role: 'admin' | 'moderator' | 'member';
+}> {
+  return toValidationResult(groupMemberRolePayloadSchema, input);
+}
+
+export function validateGroupAnnounceSetPayload(
+  input: unknown,
+): ValidationResult<{ readonly groupId: string; readonly enabled: boolean }> {
+  return toValidationResult(groupAnnounceSetPayloadSchema, input);
+}
+
+export function validateReportSendPayload(
+  input: unknown,
+): ValidationResult<z.infer<typeof reportSendPayloadSchema>> {
+  return toValidationResult(reportSendPayloadSchema, input);
 }
 
 export function validateMessageRedactPayload(

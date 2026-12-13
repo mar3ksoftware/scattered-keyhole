@@ -4,9 +4,10 @@ import { Server as Engine } from '@socket.io/bun-engine';
 import pino from 'pino';
 import { Server } from 'socket.io';
 import { io as Client } from 'socket.io-client';
-
+import { AbuseReportStore } from './abuse-report-store';
 import { AccountStore } from './account-store';
 import { DmSettingsStore } from './dm-settings-store';
+import { GroupInviteStore } from './group-invite-store';
 import { GroupStore } from './group-store';
 import { KickVoteStore } from './kick-vote-store';
 import { MediaAuth } from './media-auth';
@@ -129,6 +130,8 @@ beforeAll(async () => {
     null,
     null,
     null,
+    new GroupInviteStore(),
+    new AbuseReportStore(db),
     pino({ level: 'silent' }),
   );
   const handler = engine.handler();
@@ -214,7 +217,7 @@ describe('Tier-4 permissions & roles', () => {
       targetId: '11111111-2222-4333-8444-555555555555',
     });
     const p = await rejected;
-    expect(p.reason).toBe("Only admins can delete others' messages");
+    expect(p.reason).toBe("Only moderators can delete others' messages");
   });
 
   test('PR4: tombstone replay on rejoin', async () => {
