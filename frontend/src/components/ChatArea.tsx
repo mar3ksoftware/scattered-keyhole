@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '../context/ChatContext';
 import { conversationKeyFor } from '../lib/conversation';
 import { replyExcerptFor } from '../lib/envelope';
-import { isAdminOf } from '../lib/permissions';
+import { isAdminOf, isModeratorOf } from '../lib/permissions';
 import { effectiveTimerSeconds } from '../lib/timer';
 import type {
   ConversationTarget,
   DecryptedGroupMessage,
   DecryptedMessage,
+  PollMode,
   ReplyRef,
 } from '../types';
 import { CallDetailsModal } from './CallDetailsModal';
@@ -17,6 +18,7 @@ import { EditGroupModal } from './EditGroupModal';
 import { GroupCallControls } from './GroupCallControls';
 import { GroupCallOverlay } from './GroupCallOverlay';
 import { GroupMembersPanel } from './GroupMembersPanel';
+import { InviteDialog } from './InviteDialog';
 import { type GalleryItem, MediaGallery } from './MediaGallery';
 import { MessageInput } from './MessageInput';
 import { MessageList } from './MessageList';
@@ -95,6 +97,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
     sendPin,
     setDisappearing,
     updateGroup,
+    setAnnounceOnly,
     getSafetyNumber,
     callState,
     callPeer,
@@ -127,6 +130,8 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
   const [showSearch, setShowSearch] = useState(false);
   const [showMediaGallery, setShowMediaGallery] = useState(false);
   const [editingGroup, setEditingGroup] = useState(false);
+  // Item 12.1: moderator+ invite manager dialog.
+  const [showInvites, setShowInvites] = useState(false);
   const [reply, setReply] = useState<ReplyRef | null>(null);
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
 
@@ -212,12 +217,17 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
     return sendMediaFiles(files, conversationTarget, caption);
   };
 
-  const handlePollSend = (question: string, options: readonly string[]): Promise<boolean> => {
+  const handlePollSend = (
+    question: string,
+    options: readonly string[],
+    mode: PollMode = 'single',
+    correct?: readonly number[] | null,
+  ): Promise<boolean> => {
     if (selectedUser !== null) {
-      return sendPollMessage(selectedUser, question, options);
+      return sendPollMessage(selectedUser, question, options, mode, correct);
     }
     if (selectedGroup !== null) {
-      return sendGroupPollMessage(selectedGroup, question, options);
+      return sendGroupPollMessage(selectedGroup, question, options, mode, correct);
     }
     return Promise.resolve(false);
   };
@@ -277,6 +287,14 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
     conversationTarget !== null && user !== null
       ? isAdminOf(groups, user.username, conversationTarget)
       : false;
+  // Item 12.2: moderator+ (invites, direct add, join decisions, redact).
+  const canModerator =
+    conversationTarget !== null && user !== null
+      ? isModeratorOf(groups, user.username, conversationTarget)
+      : false;
+  // Item 12.3: announce channel locks the composer for everyone but
+  // owner/admin while the flag is on.
+  const announceLocked = selectedGroupInfo?.announceOnly === true && !canAdmin;
   const timerSeconds =
     conversationTarget === null
       ? 0
@@ -332,6 +350,9 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
             : undefined
         }
         canEditGroup={selectedGroupInfo !== undefined && canAdmin}
+        onOpenInvites={
+          selectedGroupInfo !== undefined && canModerator ? () => setShowInvites(true) : undefined
+        }
         onOpenMedia={conversationTarget !== null ? () => setShowMediaGallery(true) : undefined}
         onEditGroup={
           selectedGroupInfo !== undefined && canAdmin ? () => setEditingGroup(true) : undefined
@@ -485,12 +506,20 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
             >
               {typingNames.length > 0 && `${typingNames.join(', ')} is typing…`}
             </div>
+            {announceLocked && (
+              <div
+                role="status"
+                className="mx-5 mb-1 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-400"
+              >
+                Announcements only — admins can post
+              </div>
+            )}
             <MessageInput
               onSend={handleSend}
               onAttach={handleAttach}
               onSendPoll={handlePollSend}
               onSendVoice={handleVoice}
-              disabled={connectionStatus !== 'connected'}
+              disabled={connectionStatus !== 'connected' || announceLocked}
               reply={reply}
               onClearReply={() => setReply(null)}
               mentionSuggestions={mentionSuggestions}
@@ -517,9 +546,14 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
       {showMembers && selectedGroupInfo !== undefined && (
         <GroupMembersPanel group={selectedGroupInfo} onClose={() => setShowMembers(false)} />
       )}
+      {showInvites && selectedGroupInfo !== undefined && (
+        <InviteDialog group={selectedGroupInfo} onClose={() => setShowInvites(false)} />
+      )}
       {editingGroup && selectedGroupInfo !== undefined && (
         <EditGroupModal
           group={selectedGroupInfo}
+          canToggleAnnounce={canAdmin}
+          onToggleAnnounce={(enabled) => setAnnounceOnly(selectedGroupInfo.groupId, enabled)}
           onSave={(name, description) => {
             updateGroup(selectedGroupInfo.groupId, name, description);
             setEditingGroup(false);

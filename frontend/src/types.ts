@@ -62,12 +62,22 @@ export type PollEnvelope = {
   readonly q: string;
   readonly o: readonly string[];
   readonly exp?: number;
+  // Item 12.3: absent/unknown mode is read as 'single'; `c` holds the quiz
+  // correct-answer indices and is kept only when m === 'quiz'.
+  readonly m?: PollMode;
+  readonly c?: readonly number[];
 };
 
 // Decrypted poll definition attached to a message for the UI.
+// Item 12.3: `mode` defaults to 'single' when absent or unknown on the
+// wire; `correct` survives only for quiz polls.
+export type PollMode = 'single' | 'multi' | 'quiz' | 'ranked';
+
 export type PollDefinition = {
   readonly question: string;
   readonly options: readonly string[];
+  readonly mode?: PollMode;
+  readonly correct?: readonly number[];
 };
 
 // Result of the ordered envelope parse (C3): media → text → poll → legacy raw.
@@ -167,10 +177,16 @@ export type MediaDescriptor = {
 // The choice is per room and admin-controlled.
 export type CallTopology = 'mesh' | 'sfu';
 
+// Item 12.2: fixed roles. The creator is the immutable owner; admins grant
+// and revoke moderators; moderators delete and invite but never promote.
+export type GroupRole = 'owner' | 'admin' | 'moderator' | 'member';
+
 export type GroupMember = {
   readonly userId: string;
   readonly username: string;
   readonly isAdmin: boolean;
+  // Derived server-side; pre-item-12 servers omit it (normalized on load).
+  readonly role?: GroupRole;
   // Profile fields are stamped on by the server from its in-memory store.
   readonly displayName?: string;
   readonly status?: string;
@@ -187,6 +203,8 @@ export type GroupInfo = {
   readonly persistent: boolean;
   // Per-room call topology; old servers omit it and normalize to 'mesh'.
   readonly topology: CallTopology;
+  // Item 12.3: announce channel — only owner/admin may post when set.
+  readonly announceOnly: boolean;
   readonly members: readonly GroupMember[];
   readonly createdBy: string;
   readonly createdAt: number;
@@ -196,12 +214,13 @@ export type GroupInfo = {
 // absent in JSON and are normalized to '' / 0 before they reach state.
 export type GroupInfoJson = Omit<
   GroupInfo,
-  'description' | 'disappearing' | 'persistent' | 'topology'
+  'description' | 'disappearing' | 'persistent' | 'topology' | 'announceOnly'
 > & {
   readonly description?: string;
   readonly disappearing?: number;
   readonly persistent?: boolean;
   readonly topology?: CallTopology;
+  readonly announceOnly?: boolean;
 };
 
 export type GroupEncryptedPayload = {
@@ -309,6 +328,9 @@ export type MessageDeletePayload = {
   readonly to?: string;
   readonly groupId?: string;
   readonly targetId: string;
+  // Item 12.2: declared author of the target; required for group deletes by
+  // non-moderators (the server cross-checks it against relayed authorship).
+  readonly from?: string;
 };
 
 export type ProfileUpdatePayload = {
@@ -370,9 +392,13 @@ export type ProfileUpdatedPayload = {
 // ── Poll relay payloads ──
 // Mirrors backend/src/types.ts one-for-one (spec B3).
 
+// Item 12.3: exactly one ballot shape rides the relay — a single option, a
+// multi-choice set, or a ranked order. The server validates shape only.
 export type PollVotePayload = {
   readonly pollId: string;
-  readonly option: number;
+  readonly option?: number;
+  readonly options?: readonly number[];
+  readonly order?: readonly number[];
   readonly to?: string;
   readonly groupId?: string;
 };
@@ -385,7 +411,9 @@ export type PollClosePayload = {
 
 export type PollVotedPayload = {
   readonly pollId: string;
-  readonly option: number;
+  readonly option?: number;
+  readonly options?: readonly number[];
+  readonly order?: readonly number[];
   readonly u: string;
   readonly to?: string;
   readonly groupId?: string;
@@ -423,6 +451,119 @@ export type GroupUpdatedPayload = {
   readonly persistent?: boolean;
   readonly u: string;
   readonly timestamp: number;
+};
+
+// ── Item 12 payloads: invites, joins, roles, announce, reports ────────
+
+// Invite metadata only — key material (plaintext or hash) never echoes back.
+export type GroupInviteDto = {
+  readonly inviteId: string;
+  readonly createdAt: number;
+  readonly expiresAt: number;
+  readonly maxUses: number;
+  readonly uses: number;
+  readonly revoked: boolean;
+  readonly approval: boolean;
+};
+
+export type GroupInviteCreatedPayload = {
+  readonly inviteId: string;
+  readonly groupId: string;
+  readonly expiresAt: number;
+  readonly maxUses: number;
+  readonly approval: boolean;
+};
+
+export type GroupInviteListResultPayload = {
+  readonly groupId: string;
+  readonly invites: readonly GroupInviteDto[];
+};
+
+export type GroupJoinResultPayload = {
+  readonly groupId: string;
+  readonly status: 'member' | 'pending';
+};
+
+export type GroupJoinErrorPayload = {
+  readonly reason: 'invalid_key' | 'expired' | 'revoked' | 'exhausted' | 'full' | 'rate_limited';
+};
+
+export type GroupJoinRequestedPayload = {
+  readonly groupId: string;
+  readonly userId: string;
+  readonly username: string;
+  readonly inviteId: string;
+};
+
+export type GroupJoinRequestDto = {
+  readonly userId: string;
+  readonly username: string;
+  readonly inviteId: string;
+  readonly requestedAt: number;
+};
+
+export type GroupJoinRequestsResultPayload = {
+  readonly groupId: string;
+  readonly requests: readonly GroupJoinRequestDto[];
+};
+
+export type GroupJoinDecidedPayload = {
+  readonly groupId: string;
+  readonly approved: boolean;
+};
+
+export type GroupRoleSetPayload = {
+  readonly groupId: string;
+  readonly username: string;
+  readonly role: 'admin' | 'moderator' | 'member';
+};
+
+export type GroupAnnounceSetPayload = {
+  readonly groupId: string;
+  readonly enabled: boolean;
+};
+
+export type ReportSendPayload = {
+  readonly kind: 'user' | 'message';
+  readonly target: string;
+  readonly targetId?: string;
+  readonly reason?: 'spam' | 'abuse' | 'other';
+};
+
+export type ReportAckedPayload = {
+  readonly ok: true;
+};
+
+export type GroupInviteCreatePayload = {
+  readonly groupId: string;
+  readonly keyHash: string;
+  readonly expiresMs?: number;
+  readonly maxUses?: number;
+  readonly approval?: boolean;
+};
+
+export type GroupInviteListPayload = {
+  readonly groupId: string;
+};
+
+export type GroupInviteRevokePayload = {
+  readonly groupId: string;
+  readonly inviteId: string;
+};
+
+export type GroupJoinPayload = {
+  readonly room: string;
+  readonly keyHash: string;
+};
+
+export type GroupJoinRequestsPayload = {
+  readonly groupId: string;
+};
+
+export type GroupJoinDecidePayload = {
+  readonly groupId: string;
+  readonly username: string;
+  readonly approve: boolean;
 };
 
 // ── Group call signaling payloads ──
@@ -534,8 +675,12 @@ export type DisappearingChangedPayload = {
 
 // pollId → voter username → chosen option index (last write wins), plus the
 // closed flag applied optimistically or from `poll:closed` (C3/C4).
+// Item 12.3: one cast ballot per voter — single/quiz store the chosen
+// option index, multi the chosen index set, ranked the full order.
+export type PollBallot = number | readonly number[];
+
 export type PollState = {
-  readonly tallies: Readonly<Record<string, number>>;
+  readonly tallies: Readonly<Record<string, PollBallot>>;
   readonly closed: boolean;
 };
 
@@ -692,6 +837,15 @@ export type ClientToServerEvents = {
   'group_call:sfu_token': (payload: GroupCallSfuTokenPayload) => void;
   'group:member:promote': (payload: GroupTargetPayload) => void;
   'group:member:demote': (payload: GroupTargetPayload) => void;
+  'group:member:role': (payload: GroupRoleSetPayload) => void;
+  'group:announce:set': (payload: GroupAnnounceSetPayload) => void;
+  'group:invite:create': (payload: GroupInviteCreatePayload) => void;
+  'group:invite:list': (payload: GroupInviteListPayload) => void;
+  'group:invite:revoke': (payload: GroupInviteRevokePayload) => void;
+  'group:join': (payload: GroupJoinPayload) => void;
+  'group:join:requests': (payload: GroupJoinRequestsPayload) => void;
+  'group:join:decide': (payload: GroupJoinDecidePayload) => void;
+  'report:send': (payload: ReportSendPayload) => void;
   'message:redact': (payload: MessageDeletePayload) => void;
   'group:kick:reset': (payload: GroupTargetPayload) => void;
   'poll:vote': (payload: PollVotePayload) => void;
@@ -722,6 +876,14 @@ export type ServerToClientEvents = {
   'group:created': (payload: GroupInfo) => void;
   'group:created_error': (payload: { readonly message: string }) => void;
   'group:updated': (payload: GroupUpdatedPayload) => void;
+  'group:invite:created': (payload: GroupInviteCreatedPayload) => void;
+  'group:invite:list:result': (payload: GroupInviteListResultPayload) => void;
+  'group:joined': (payload: GroupJoinResultPayload) => void;
+  'group:join:error': (payload: GroupJoinErrorPayload) => void;
+  'group:join:requested': (payload: GroupJoinRequestedPayload) => void;
+  'group:join:requests:result': (payload: GroupJoinRequestsResultPayload) => void;
+  'group:join:decided': (payload: GroupJoinDecidedPayload) => void;
+  'report:acked': (payload: ReportAckedPayload) => void;
   'group:history:result': (payload: {
     readonly groupId: string;
     readonly messages: readonly {
@@ -830,6 +992,15 @@ export const EVENTS = {
     GROUP_CALL_SFU_TOKEN: 'group_call:sfu_token',
     GROUP_MEMBER_PROMOTE: 'group:member:promote',
     GROUP_MEMBER_DEMOTE: 'group:member:demote',
+    GROUP_MEMBER_ROLE: 'group:member:role',
+    GROUP_ANNOUNCE_SET: 'group:announce:set',
+    GROUP_INVITE_CREATE: 'group:invite:create',
+    GROUP_INVITE_LIST: 'group:invite:list',
+    GROUP_INVITE_REVOKE: 'group:invite:revoke',
+    GROUP_JOIN: 'group:join',
+    GROUP_JOIN_REQUESTS: 'group:join:requests',
+    GROUP_JOIN_DECIDE: 'group:join:decide',
+    REPORT_SEND: 'report:send',
     MESSAGE_REDACT: 'message:redact',
     GROUP_KICK_RESET: 'group:kick:reset',
     POLL_VOTE: 'poll:vote',
@@ -855,6 +1026,14 @@ export const EVENTS = {
     GROUP_CREATED: 'group:created',
     GROUP_CREATED_ERROR: 'group:created_error',
     GROUP_UPDATED: 'group:updated',
+    GROUP_INVITE_CREATED: 'group:invite:created',
+    GROUP_INVITE_LIST_RESULT: 'group:invite:list:result',
+    GROUP_JOIN_RESULT: 'group:joined',
+    GROUP_JOIN_ERROR: 'group:join:error',
+    GROUP_JOIN_REQUESTED: 'group:join:requested',
+    GROUP_JOIN_REQUESTS_RESULT: 'group:join:requests:result',
+    GROUP_JOIN_DECIDED: 'group:join:decided',
+    REPORT_ACKED: 'report:acked',
     GROUP_HISTORY_RESULT: 'group:history:result',
     GROUP_MESSAGE: 'group:message',
     GROUP_MESSAGE_DELIVERY_FAILED: 'group:message_delivery_failed',

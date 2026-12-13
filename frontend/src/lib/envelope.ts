@@ -5,6 +5,7 @@ import type {
   ParsedEnvelope,
   PollDefinition,
   PollEnvelope,
+  PollMode,
   ReplyRef,
 } from '../types';
 import { parseAvatarEnvelope } from './avatar';
@@ -98,7 +99,9 @@ export function parseEnvelope(plaintext: string): ParsedEnvelope {
 }
 
 // B1 rules: q 1..200 chars (raw length), 2..10 options of 1..60 chars each,
-// entries unique by exact string match.
+// entries unique by exact string match. Item 12.3: an absent or unknown `m`
+// reads as 'single' and a malformed `c` drops (drop-never-reject) — a poll
+// never fails to render because of the v2 fields.
 function parsePollFields(fields: Record<string, unknown>): PollDefinition | null {
   const question = fields['q'];
   if (typeof question !== 'string' || question.length < 1 || question.length > 200) return null;
@@ -112,7 +115,23 @@ function parsePollFields(fields: Record<string, unknown>): PollDefinition | null
     parsed.push(option);
   }
   if (new Set(parsed).size !== parsed.length) return null;
-  return { question, options: parsed };
+
+  const rawMode = fields['m'];
+  const mode: PollMode =
+    rawMode === 'multi' || rawMode === 'quiz' || rawMode === 'ranked' ? rawMode : 'single';
+  if (mode !== 'quiz') return { question, options: parsed, mode };
+
+  const rawCorrect = fields['c'];
+  if (!Array.isArray(rawCorrect)) return { question, options: parsed, mode };
+  const indices: number[] = [];
+  for (const entry of rawCorrect) {
+    if (!Number.isInteger(entry) || entry < 0 || entry >= parsed.length) {
+      return { question, options: parsed, mode };
+    }
+    indices.push(entry);
+  }
+  if (new Set(indices).size !== indices.length) return { question, options: parsed, mode };
+  return { question, options: parsed, mode, correct: indices };
 }
 
 // Every newly sent text message goes through here, reply or not. `exp` is
@@ -126,16 +145,25 @@ export function wrapTextEnvelope(body: string, reply?: ReplyRef | null, exp?: nu
 }
 
 // Outgoing poll envelope; returns null when the B1 rules would make the
-// receiver render it as raw text.
+// receiver render it as raw text. Item 12.3: non-single modes ride `m`, a
+// quiz carries valid correct-answer indices in `c` (invalid ones drop).
 export function wrapPollEnvelope(
   question: string,
   options: readonly string[],
   exp?: number,
+  mode: PollMode = 'single',
+  correct?: readonly number[] | null,
 ): string | null {
-  const poll = parsePollFields({ q: question, o: options });
+  const poll = parsePollFields({ q: question, o: options, m: mode, c: correct ?? undefined });
   if (poll === null) return null;
-  const envelope: PollEnvelope = { t: 'poll', q: poll.question, o: poll.options };
-  if (exp !== undefined) return JSON.stringify({ ...envelope, exp });
+  const envelope: PollEnvelope = {
+    t: 'poll',
+    q: poll.question,
+    o: poll.options,
+    ...(poll.mode !== 'single' ? { m: poll.mode } : {}),
+    ...(poll.mode === 'quiz' && poll.correct !== undefined ? { c: poll.correct } : {}),
+    ...(exp !== undefined ? { exp } : {}),
+  };
   return JSON.stringify(envelope);
 }
 

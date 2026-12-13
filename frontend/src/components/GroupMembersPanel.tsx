@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useChat } from '../context/ChatContext';
+import { roleAtLeast, roleOf } from '../lib/permissions';
 import type { GroupInfo } from '../types';
 import { Avatar } from './Avatar';
 
@@ -45,6 +46,7 @@ export function GroupMembersPanel({ group, onClose }: GroupMembersPanelProps) {
     voteKick,
     promoteMember,
     demoteMember,
+    setMemberRole,
     displayNameOf,
   } = useChat();
   const [addQuery, setAddQuery] = useState('');
@@ -52,6 +54,15 @@ export function GroupMembersPanel({ group, onClose }: GroupMembersPanelProps) {
   const myMembership =
     user === null ? undefined : group.members.find((m) => m.userId === user.userId);
   const iAmAdmin = myMembership?.isAdmin === true;
+  // Item 12.2: moderator+ may invite, add directly and manage the queue.
+  const myRole =
+    user === null
+      ? null
+      : roleOf([group], user.username, { kind: 'group', groupId: group.groupId });
+  const iAmModerator = roleAtLeast(myRole, 'moderator');
+  const targetRole = (member: GroupInfo['members'][number]): string =>
+    member.role ??
+    (member.userId === group.createdBy ? 'owner' : member.isAdmin ? 'admin' : 'member');
   const tally = kickTallies.find((t) => t.groupId === group.groupId);
   const activeTally = tally?.status === 'active' ? tally : undefined;
   const memberNames = new Set(group.members.map((m) => m.username));
@@ -155,15 +166,36 @@ export function GroupMembersPanel({ group, onClose }: GroupMembersPanelProps) {
                 </span>
               )}
             </span>
-            {member.userId === group.createdBy && (
+            {targetRole(member) === 'owner' && (
               <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-400">
                 owner
               </span>
             )}
-            {member.isAdmin && member.userId !== group.createdBy && (
+            {targetRole(member) === 'admin' && (
               <span className="shrink-0 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-medium text-indigo-400">
                 admin
               </span>
+            )}
+            {targetRole(member) === 'moderator' && (
+              <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
+                moderator
+              </span>
+            )}
+            {/* Item 12.2: admins grant and revoke the fixed moderator role. */}
+            {iAmAdmin && member.userId !== group.createdBy && member.userId !== user?.userId && (
+              <button
+                type="button"
+                onClick={() =>
+                  setMemberRole(
+                    group.groupId,
+                    member.username,
+                    targetRole(member) === 'moderator' ? 'member' : 'moderator',
+                  )
+                }
+                className="shrink-0 text-xs text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 transition-colors hover:text-zinc-700 dark:text-zinc-300"
+              >
+                {targetRole(member) === 'moderator' ? 'Unmod' : 'Make mod'}
+              </button>
             )}
             {iAmAdmin &&
               member.userId !== group.createdBy &&
@@ -205,7 +237,7 @@ export function GroupMembersPanel({ group, onClose }: GroupMembersPanelProps) {
         ))}
       </ul>
 
-      {iAmAdmin && (
+      {(iAmModerator || iAmAdmin) && (
         <div>
           <span className="mb-2 block text-xs font-semibold text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 uppercase tracking-wider">
             Add member
