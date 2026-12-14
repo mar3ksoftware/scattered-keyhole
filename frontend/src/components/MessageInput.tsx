@@ -20,6 +20,9 @@ type MessageInputProps = {
   ) => Promise<boolean>;
   readonly onSendVoice: (file: File, durationSeconds: number) => Promise<boolean>;
   readonly disabled: boolean;
+  // Placeholder shown while `disabled` (defaults to the disconnected hint;
+  // announce-locked channels explain the lock instead).
+  readonly disabledPlaceholder?: string | undefined;
   readonly reply: ReplyRef | null;
   readonly onClearReply: () => void;
   // Group members power the `@` autocomplete; omitted for DMs (C8).
@@ -51,6 +54,7 @@ export function MessageInput({
   onSendPoll,
   onSendVoice,
   disabled,
+  disabledPlaceholder,
   reply,
   onClearReply,
   mentionSuggestions,
@@ -846,7 +850,9 @@ export function MessageInput({
               onBlur={handleBlur}
               disabled={disabled || isSending}
               maxLength={CONSTANTS.MAX_MESSAGE_LENGTH}
-              placeholder={disabled ? 'Disconnected...' : 'Type a message...'}
+              placeholder={
+                disabled ? (disabledPlaceholder ?? 'Disconnected...') : 'Type a message...'
+              }
               className="w-full bg-zinc-100/50 dark:bg-zinc-800/50 border border-zinc-300/50 dark:border-zinc-700/50 rounded-xl px-4 py-3 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
             />
             {suggestions.length > 0 && (

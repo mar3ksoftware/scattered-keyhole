@@ -520,6 +520,9 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
               onSendPoll={handlePollSend}
               onSendVoice={handleVoice}
               disabled={connectionStatus !== 'connected' || announceLocked}
+              disabledPlaceholder={
+                announceLocked ? 'Only admins can post announcements…' : undefined
+              }
               reply={reply}
               onClearReply={() => setReply(null)}
               mentionSuggestions={mentionSuggestions}

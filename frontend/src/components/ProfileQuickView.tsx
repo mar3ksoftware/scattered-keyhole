@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useChat } from '../context/ChatContext';
 import { ReportDialog } from './ReportDialog';
@@ -11,11 +11,27 @@ type ProfileQuickViewProps = {
 export function ProfileQuickView({ username, onClose }: ProfileQuickViewProps) {
   const { users, profiles, getSafetyNumber, blocked, blockUser, unblockUser } = useChat();
   const [reporting, setReporting] = useState(false);
+  // getSafetyNumber is async — resolve into state instead of rendering the
+  // promise directly (React treats a rendered thenable as an async client
+  // component and throws).
+  const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
+  useEffect(() => {
+    if (username === null) {
+      setSafetyNumber(null);
+      return;
+    }
+    let cancelled = false;
+    void getSafetyNumber(username).then((number) => {
+      if (!cancelled) setSafetyNumber(number);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [username, getSafetyNumber]);
   if (username === null) return null;
 
   const profile = profiles[username];
   const online = users.some((u) => u.username === username);
-  const safetyNumber = getSafetyNumber(username);
   const isBlocked = blocked.includes(username);
 
   return createPortal(

@@ -142,6 +142,7 @@ export function ConversationSettingsMenu({
       {canEditGroup === true && onEditGroup !== undefined && (
         <button
           type="button"
+          role="menuitem"
           onClick={onEditGroup}
           className="mt-1 w-full rounded-md border-t border-zinc-200 dark:border-zinc-800 px-2 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70"
         >
