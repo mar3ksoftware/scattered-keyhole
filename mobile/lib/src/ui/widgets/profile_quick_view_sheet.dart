@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../state/chat_controller.dart';
 import '../theme/app_theme.dart';
+import 'report_dialog.dart';
 
 Future<void> showProfileQuickViewSheet(
   BuildContext context, {
@@ -109,6 +110,44 @@ class ProfileQuickViewSheet extends StatelessWidget {
                 fontSize: 12,
                 color: online ? AppColors.online : AppColors.textMuted,
               ),
+            ),
+            // Item 12.4: device-local block + hashed report.
+            const SizedBox(height: 16),
+            ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) {
+                final isBlocked = controller.blocked.contains(username);
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      key: const Key('profile-block-button'),
+                      onPressed: () async {
+                        if (isBlocked) {
+                          await controller.unblockUser(username);
+                        } else {
+                          await controller.blockUser(username);
+                        }
+                      },
+                      child: Text(isBlocked ? 'Unblock' : 'Block'),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      key: const Key('profile-report-button'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.dangerSoft,
+                      ),
+                      onPressed: () => showReportDialog(
+                        context,
+                        controller: controller,
+                        kind: 'user',
+                        target: username,
+                      ),
+                      child: const Text('Report'),
+                    ),
+                  ],
+                );
+              },
             ),
           ],
         ),

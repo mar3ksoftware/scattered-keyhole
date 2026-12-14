@@ -6,6 +6,7 @@ import '../../utils/mentions.dart';
 import '../theme/app_theme.dart';
 import 'media_attachment.dart';
 import 'poll_bubble.dart';
+import 'report_dialog.dart';
 import 'thread_view_sheet.dart';
 import 'user_avatar.dart';
 
@@ -311,8 +312,13 @@ class MessageBubble extends StatelessWidget {
       }
     }
     if (group == null) return false;
-    return group.isAdmin(controller.me?.username ?? '');
+    // Item 12.2: moderators inherit the delete-anywhere power.
+    return groupRoleAtLeast(group, controller.me?.username, 'moderator');
   }
+
+  /// Item 12.4: reason-chips report for someone else's live message.
+  bool get _canReport =>
+      !deleted && !isOwn && controller != null && (sender?.isNotEmpty ?? false);
 
   bool get _senderIsAdmin {
     final target = _target;
@@ -335,7 +341,14 @@ class MessageBubble extends StatelessWidget {
   bool get _canUnpinMessage => isPinnedMessage && canPin && onUnpin != null;
 
   bool get _menuEnabled =>
-      _canReply || _canReact || _canEdit || _canDelete || _canRedact || _canPinMessage || _canUnpinMessage;
+      _canReply ||
+      _canReact ||
+      _canEdit ||
+      _canDelete ||
+      _canRedact ||
+      _canReport ||
+      _canPinMessage ||
+      _canUnpinMessage;
 
   MessageView _view() {
     return MessageView(
@@ -489,7 +502,8 @@ class MessageBubble extends StatelessWidget {
   // ── Polls (B1/B3) ───────────────────────────────────────────────────
 
   /// Props-driven poll card: tallies and the closed flag come from the
-  /// controller, the vote/close actions are routed to it as well (C3/C4).
+  /// controller, the vote/close actions are routed to it as well (C3/C4,
+  /// Item 12.3).
   Widget _pollContent(PollDefinition pollDefinition) {
     final controller = this.controller;
     final messageId = id;
@@ -498,28 +512,25 @@ class MessageBubble extends StatelessWidget {
       // Local view without a controller: render the definition read-only.
       return PollBubble(
         poll: pollDefinition,
-        tallies: const <String, int>{},
+        tallies: const <String, PollBallot>{},
         closed: false,
-        myVote: null,
+        myUsername: null,
         canVote: false,
         canClose: false,
       );
     }
     final tallies = controller.pollTalliesFor(messageId);
     final closed = controller.isPollClosed(messageId);
-    final myVote = controller.me == null
-        ? null
-        : tallies[controller.me!.username];
     final canVote = !closed && !deleted && convo != null;
     final canClose = isOwn && !closed && !deleted && convo != null;
     return PollBubble(
       poll: pollDefinition,
       tallies: tallies,
       closed: closed,
-      myVote: myVote,
+      myUsername: controller.me?.username,
       canVote: canVote,
       canClose: canClose,
-      onVote: canVote ? (option) => controller.votePoll(convo, messageId, option) : null,
+      onVote: canVote ? (ballot) => controller.votePoll(convo, messageId, ballot) : null,
       onClose: canClose ? () => controller.closePoll(convo, messageId) : null,
     );
   }
@@ -683,6 +694,15 @@ class MessageBubble extends StatelessWidget {
                   title: const Text('View thread'),
                   onTap: () => Navigator.pop(sheetContext, 'thread'),
                 ),
+              if (_canReport)
+                ListTile(
+                  key: const Key('message-report-button'),
+                  title: const Text(
+                    'Report',
+                    style: TextStyle(color: AppColors.dangerSoft),
+                  ),
+                  onTap: () => Navigator.pop(sheetContext, 'report'),
+                ),
             ],
           ),
         );
@@ -719,6 +739,16 @@ class MessageBubble extends StatelessWidget {
             controller: controller!,
             target: _target,
             parent: _view(),
+          );
+        }
+      case 'report':
+        if (context.mounted && controller != null) {
+          await showReportDialog(
+            context,
+            controller: controller!,
+            kind: 'message',
+            target: sender ?? '',
+            targetId: id,
           );
         }
       default:

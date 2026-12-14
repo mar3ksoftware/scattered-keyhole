@@ -83,16 +83,22 @@ class MessageDeletePayload {
     this.to,
     this.groupId,
     required this.targetId,
+    this.from,
   });
 
   final String? to;
   final String? groupId;
   final String targetId;
 
+  /// Item 12.2: declared authorship of the target (group scope enforces
+  /// it against remembered authorship).
+  final String? from;
+
   Map<String, dynamic> toJson() => <String, dynamic>{
     if (to != null) 'to': to,
     if (groupId != null) 'groupId': groupId,
     'targetId': targetId,
+    if (from != null) 'from': from,
   };
 }
 

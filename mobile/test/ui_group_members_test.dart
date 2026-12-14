@@ -83,7 +83,8 @@ void main() {
     expect(find.text('Members (3)'), findsOneWidget);
     expect(find.text('alice'), findsOneWidget);
     expect(find.text('bob'), findsOneWidget);
-    expect(find.text('admin'), findsOneWidget);
+    // The creator derives the owner badge (role parity with the web).
+    expect(find.text('owner'), findsOneWidget);
     // Remove is offered for everyone but the creator (us) and ourselves.
     expect(find.byIcon(Icons.person_remove_outlined), findsNWidgets(2));
     expect(find.byIcon(Icons.how_to_vote), findsNWidgets(2));
@@ -114,7 +115,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Members (3)'), findsOneWidget);
-    expect(find.text('admin'), findsOneWidget);
+    expect(find.text('owner'), findsOneWidget);
     expect(find.byIcon(Icons.person_remove_outlined), findsNothing);
     expect(_addMemberField(), findsNothing);
     expect(find.text('ADD MEMBER'), findsNothing);
