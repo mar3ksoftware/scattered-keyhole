@@ -31,6 +31,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     setPrivacyOnly,
     theme,
     setTheme,
+    blocked,
+    unblockUser,
   } = useChat();
   const [tab, setTab] = useState<Tab>('account');
   const [search, setSearch] = useState('');
@@ -227,6 +229,39 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                     onChange={(e) => setNotifMuted(e.target.checked)}
                     className="accent-indigo-500"
                   />
+                </div>
+                {/* Item 12.4: device-local block list — never synced. */}
+                <div className="mt-2 rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/30 dark:bg-zinc-800/30 px-3 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm text-zinc-800 dark:text-zinc-200">
+                      Blocked users (this device)
+                    </span>
+                    <span className="text-xs text-zinc-500 dark:text-zinc-500">
+                      {blocked.length}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-500">
+                    Stored only here — the server never learns who you block. Blocked senders are
+                    dropped on arrival.
+                  </p>
+                  {blocked.length > 0 && (
+                    <ul className="mt-2 flex flex-col gap-1">
+                      {blocked.map((name) => (
+                        <li key={name} className="flex items-center justify-between gap-2">
+                          <span className="min-w-0 truncate text-sm text-zinc-700 dark:text-zinc-300">
+                            {name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => unblockUser(name)}
+                            className="shrink-0 text-xs text-indigo-500 transition-colors hover:text-indigo-400"
+                          >
+                            Unblock
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </div>
             )}

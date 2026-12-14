@@ -4,10 +4,11 @@ import { Server as Engine } from '@socket.io/bun-engine';
 import pino from 'pino';
 import { Server } from 'socket.io';
 import { io as Client } from 'socket.io-client';
-
+import { AbuseReportStore } from './abuse-report-store';
 import { AccountStore } from './account-store';
 import { DmSettingsStore } from './dm-settings-store';
 import { E2eeSession } from './e2ee-session';
+import { GroupInviteStore } from './group-invite-store';
 import { GroupStore } from './group-store';
 import { KickVoteStore } from './kick-vote-store';
 import { MediaAuth } from './media-auth';
@@ -185,6 +186,8 @@ describe('Socket.io Server', () => {
       null,
       null,
       null,
+      new GroupInviteStore(),
+      new AbuseReportStore(db),
       pino({ level: 'silent' }),
     );
 
@@ -899,7 +902,7 @@ describe('Socket.io Server', () => {
 
     const nonAdminError = waitEvent<{ readonly message: string }>(charlie, EVENTS.SERVER.ERROR);
     charlie.emit(EVENTS.CLIENT.GROUP_MEMBER_ADD, { groupId, username: 'addstranger' });
-    expect((await nonAdminError).message).toBe('Only admins can add members');
+    expect((await nonAdminError).message).toBe('Only moderators can add members');
 
     const existingError = waitEvent<{ readonly message: string }>(bob, EVENTS.SERVER.ERROR);
     bob.emit(EVENTS.CLIENT.GROUP_MEMBER_ADD, { groupId, username: 'addcharlie' });

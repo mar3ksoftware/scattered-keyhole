@@ -28,6 +28,12 @@ import {
   uploadAvatar,
   wrapAvatarEnvelope,
 } from '../lib/avatar';
+import {
+  addBlocked,
+  isBlocked,
+  readBlocked as readBlockedList,
+  removeBlocked,
+} from '../lib/blocks';
 import { addTracks, createPeerConnection, getUserMedia } from '../lib/calls';
 import { conversationKeyFor, conversationKeyOfMessage, relayKeyFor } from '../lib/conversation';
 import { E2eeSession } from '../lib/e2ee-session';
@@ -50,6 +56,7 @@ import { clearMediaCache, MediaError, prepareAndUpload } from '../lib/media';
 import { mentionsMe } from '../lib/mentions';
 import { createPendingOps } from '../lib/pending-ops';
 import { applyPin, clearPinForMessage, pinTargetState } from '../lib/pins';
+import { ballotToWire, validateBallot, wireToBallot } from '../lib/polls';
 import { validateProfile } from '../lib/profile';
 import { createPttController, isTypingTarget, type PttController } from '../lib/ptt';
 import { purgeExpired, shouldStoreAtIngestion, startPurgeInterval } from '../lib/purge';
@@ -66,14 +73,20 @@ import type {
   DecryptedGroupMessage,
   DecryptedMessage,
   GroupInfo,
+  GroupInviteDto,
+  GroupJoinErrorPayload,
+  GroupJoinRequestDto,
   KickTally,
   LoginPayload,
   MediaDescriptor,
+  PollBallot,
+  PollMode,
   PollState,
   PrivateMessage,
   ProfileEntry,
   ReactionAgg,
   ReplyRef,
+  ReportSendPayload,
   UnreadEntry,
   UserInfo,
 } from '../types';
@@ -113,6 +126,13 @@ type ChatState = {
   readonly profiles: Readonly<Record<string, ProfileEntry>>;
   // pollId → tallies + closed flag; polls live only in ciphertext (B3).
   readonly polls: Readonly<Record<string, PollState>>;
+  // ── Item 12: device-local blocks, invites, join requests ──
+  // Usernames blocked on this device only (never synced, server sees none).
+  readonly blocked: readonly string[];
+  // groupId → invite metadata for the moderator invites dialog.
+  readonly groupInvites: Readonly<Record<string, readonly GroupInviteDto[]>>;
+  // groupId → pending join requests (moderator+ view).
+  readonly joinRequests: Readonly<Record<string, readonly GroupJoinRequestDto[]>>;
   // Conversation key → pinned message id (Tier-3 B): one pin slot per
   // conversation, client-side state only — the server stores nothing.
   readonly pins: Readonly<Record<string, string>>;
@@ -138,6 +158,9 @@ const initialState: ChatState = {
   typing: {},
   profiles: {},
   polls: {},
+  blocked: readBlockedList(),
+  groupInvites: {},
+  joinRequests: {},
   pins: {},
   dmDisappearing: {},
   callState: 'idle',
@@ -212,8 +235,17 @@ type ChatAction =
       payload: {
         readonly pollId: string;
         readonly username: string;
-        readonly option: number | null;
+        readonly ballot: PollBallot | null;
       };
+    }
+  | { type: 'SET_BLOCKED'; payload: readonly string[] }
+  | {
+      type: 'SET_GROUP_INVITES';
+      payload: { readonly groupId: string; readonly invites: readonly GroupInviteDto[] };
+    }
+  | {
+      type: 'SET_JOIN_REQUESTS';
+      payload: { readonly groupId: string; readonly requests: readonly GroupJoinRequestDto[] };
     }
   | {
       type: 'SET_POLL_CLOSED';
@@ -475,22 +507,34 @@ function reducer(state: ChatState, action: ChatAction): ChatState {
       };
     }
     case 'SET_POLL_VOTE': {
-      const { pollId, username, option } = action.payload;
+      const { pollId, username, ballot } = action.payload;
       const existing = state.polls[pollId];
-      const tallies: Record<string, number> = { ...(existing?.tallies ?? {}) };
-      if (option === null) {
+      const tallies: Record<string, PollBallot> = { ...(existing?.tallies ?? {}) };
+      if (ballot === null) {
         // Rollback of an optimistic vote that never had a prior choice.
         if (!(username in tallies)) return state;
         delete tallies[username];
       } else {
         // Last write wins: a later vote replaces the same voter's earlier one.
-        tallies[username] = option;
+        tallies[username] = ballot;
       }
       return {
         ...state,
         polls: { ...state.polls, [pollId]: { tallies, closed: existing?.closed ?? false } },
       };
     }
+    case 'SET_BLOCKED':
+      return { ...state, blocked: action.payload };
+    case 'SET_GROUP_INVITES':
+      return {
+        ...state,
+        groupInvites: { ...state.groupInvites, [action.payload.groupId]: action.payload.invites },
+      };
+    case 'SET_JOIN_REQUESTS':
+      return {
+        ...state,
+        joinRequests: { ...state.joinRequests, [action.payload.groupId]: action.payload.requests },
+      };
     case 'SET_POLL_CLOSED': {
       const { pollId, closed } = action.payload;
       const existing = state.polls[pollId];
@@ -765,6 +809,8 @@ export type ChatContextValue = {
     toUsername: string,
     question: string,
     options: readonly string[],
+    mode?: PollMode,
+    correct?: readonly number[] | null,
   ) => Promise<boolean>;
   readonly groups: readonly GroupInfo[];
   readonly groupMessages: readonly DecryptedGroupMessage[];
@@ -791,6 +837,8 @@ export type ChatContextValue = {
     groupId: string,
     question: string,
     options: readonly string[],
+    mode?: PollMode,
+    correct?: readonly number[] | null,
   ) => Promise<boolean>;
   readonly mediaToken: string | null;
   // Transient toast-style error (5 s); used by media save failures too.
@@ -838,6 +886,30 @@ export type ChatContextValue = {
   readonly promoteMember: (groupId: string, username: string) => void;
   readonly demoteMember: (groupId: string, username: string) => void;
   readonly redactMessage: (target: ConversationTarget, targetId: string) => void;
+  // ── Item 12: invites, roles, announce, report, block ──
+  readonly createInvite: (
+    groupId: string,
+    keyHash: string,
+    opts?: { expiresMs?: number; maxUses?: number; approval?: boolean },
+  ) => void;
+  readonly listInvites: (groupId: string) => void;
+  readonly revokeInvite: (groupId: string, inviteId: string) => void;
+  readonly joinGroupViaLink: (room: string, keyHash: string) => void;
+  readonly loadJoinRequests: (groupId: string) => void;
+  readonly decideJoinRequest: (groupId: string, username: string, approve: boolean) => void;
+  readonly groupInvites: Readonly<Record<string, readonly GroupInviteDto[]>>;
+  readonly joinRequests: Readonly<Record<string, readonly GroupJoinRequestDto[]>>;
+  readonly setMemberRole: (
+    groupId: string,
+    username: string,
+    role: 'admin' | 'moderator' | 'member',
+  ) => void;
+  readonly setAnnounceOnly: (groupId: string, enabled: boolean) => void;
+  readonly sendReport: (report: ReportSendPayload) => void;
+  // Device-local only: never synced, server sees nothing (item 12.4).
+  readonly blocked: readonly string[];
+  readonly blockUser: (username: string) => void;
+  readonly unblockUser: (username: string) => void;
   readonly connectionStatus: 'connecting' | 'connected' | 'disconnected';
   readonly callState: 'idle' | 'calling' | 'incoming' | 'connected';
   readonly callPeer: string | null;
@@ -861,7 +933,7 @@ export type ChatContextValue = {
   ) => Promise<boolean>;
   readonly deleteMessage: (target: ConversationTarget, targetId: string) => void;
   readonly polls: Readonly<Record<string, PollState>>;
-  readonly votePoll: (target: ConversationTarget, pollId: string, option: number) => void;
+  readonly votePoll: (target: ConversationTarget, pollId: string, ballot: PollBallot) => void;
   readonly closePoll: (target: ConversationTarget, pollId: string) => void;
   readonly updateProfile: (displayName: string, status: string) => void;
   // ── Tier-3 features (A/B/C) ──
@@ -1353,29 +1425,43 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       if (original === undefined || !original.isOwn || original.deleted) return;
       enqueueOp(() => dispatch({ type: 'DELETE_MESSAGE', payload: { targetId, deleted: false } }));
       dispatch({ type: 'DELETE_MESSAGE', payload: { targetId, deleted: true } });
-      socketRef.current.emit(EVENTS.CLIENT.MESSAGE_DELETE, { ...scopePayload(target), targetId });
+      // Item 12.2: group deletes carry the declared author; the relay
+      // cross-checks it against remembered authorship (own messages only).
+      const from = stateRef.current.user?.username;
+      socketRef.current.emit(EVENTS.CLIENT.MESSAGE_DELETE, {
+        ...scopePayload(target),
+        targetId,
+        ...(target.kind === 'group' && from !== undefined ? { from } : {}),
+      });
     },
     [enqueueOp, findMessageById],
   );
 
   const votePoll = useCallback(
-    (target: ConversationTarget, pollId: string, option: number) => {
+    (target: ConversationTarget, pollId: string, ballot: PollBallot) => {
       const me = stateRef.current.user?.username;
       if (me === undefined) return;
       const message = findMessageById(pollId);
       if (message === undefined || message.poll === null || message.deleted) return;
-      if (option < 0 || option >= message.poll.options.length) return;
+      const mode = message.poll.mode ?? 'single';
+      // Client-side caps the server cannot enforce (it never sees the
+      // envelope): multi 1..n distinct, ranked = full permutation.
+      if (!validateBallot(mode, message.poll.options.length, ballot)) return;
       if (stateRef.current.polls[pollId]?.closed === true) return;
 
       const previous = stateRef.current.polls[pollId]?.tallies[me];
       enqueueOp(() =>
         dispatch({
           type: 'SET_POLL_VOTE',
-          payload: { pollId, username: me, option: previous ?? null },
+          payload: { pollId, username: me, ballot: previous ?? null },
         }),
       );
-      dispatch({ type: 'SET_POLL_VOTE', payload: { pollId, username: me, option } });
-      socketRef.current.emit(EVENTS.CLIENT.POLL_VOTE, { ...scopePayload(target), pollId, option });
+      dispatch({ type: 'SET_POLL_VOTE', payload: { pollId, username: me, ballot } });
+      socketRef.current.emit(EVENTS.CLIENT.POLL_VOTE, {
+        ...scopePayload(target),
+        pollId,
+        ...ballotToWire(mode, ballot),
+      });
     },
     [enqueueOp, findMessageById],
   );
@@ -1474,10 +1560,15 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   // A live conversation timer stamps `exp` at wrap time (spec C).
   const sendMessage = useCallback(
     (toUsername: string, body: string, reply?: ReplyRef | null): Promise<boolean> => {
+      // Item 12.4: outbound DM to a blocked user is refused client-side.
+      if (isBlocked(toUsername, stateRef.current.blocked)) {
+        showError(`You blocked ${toUsername}. Unblock them in Settings to message again.`);
+        return Promise.resolve(false);
+      }
       const exp = expForTimer(timerSecondsFor({ kind: 'dm', username: toUsername }), Date.now());
       return sendEncrypted(toUsername, wrapTextEnvelope(body, reply ?? null, exp));
     },
-    [sendEncrypted, timerSecondsFor],
+    [sendEncrypted, showError, timerSecondsFor],
   );
 
   const createGroup = useCallback(
@@ -1806,6 +1897,73 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     socketRef.current.emit(EVENTS.CLIENT.GROUP_MEMBER_DEMOTE, { groupId, username });
   }, []);
 
+  // ── Item 12.1: invite links and joins ──
+  // The component generates the key, shows the link, and hands us only
+  // the hash — plaintext never enters context state.
+  const createInvite = useCallback(
+    (
+      groupId: string,
+      keyHash: string,
+      opts?: { expiresMs?: number; maxUses?: number; approval?: boolean },
+    ) => {
+      socketRef.current.emit(EVENTS.CLIENT.GROUP_INVITE_CREATE, {
+        groupId,
+        keyHash,
+        ...(opts?.expiresMs !== undefined ? { expiresMs: opts.expiresMs } : {}),
+        ...(opts?.maxUses !== undefined ? { maxUses: opts.maxUses } : {}),
+        ...(opts?.approval !== undefined ? { approval: opts.approval } : {}),
+      });
+    },
+    [],
+  );
+
+  const listInvites = useCallback((groupId: string) => {
+    socketRef.current.emit(EVENTS.CLIENT.GROUP_INVITE_LIST, { groupId });
+  }, []);
+
+  const revokeInvite = useCallback((groupId: string, inviteId: string) => {
+    socketRef.current.emit(EVENTS.CLIENT.GROUP_INVITE_REVOKE, { groupId, inviteId });
+  }, []);
+
+  const joinGroupViaLink = useCallback((room: string, keyHash: string) => {
+    socketRef.current.emit(EVENTS.CLIENT.GROUP_JOIN, { room, keyHash });
+  }, []);
+
+  const loadJoinRequests = useCallback((groupId: string) => {
+    socketRef.current.emit(EVENTS.CLIENT.GROUP_JOIN_REQUESTS, { groupId });
+  }, []);
+
+  const decideJoinRequest = useCallback((groupId: string, username: string, approve: boolean) => {
+    socketRef.current.emit(EVENTS.CLIENT.GROUP_JOIN_DECIDE, { groupId, username, approve });
+  }, []);
+
+  // ── Item 12.2/12.3: fixed roles and the announce channel ──
+  const setMemberRole = useCallback(
+    (groupId: string, username: string, role: 'admin' | 'moderator' | 'member') => {
+      socketRef.current.emit(EVENTS.CLIENT.GROUP_MEMBER_ROLE, { groupId, username, role });
+    },
+    [],
+  );
+
+  const setAnnounceOnly = useCallback((groupId: string, enabled: boolean) => {
+    socketRef.current.emit(EVENTS.CLIENT.GROUP_ANNOUNCE_SET, { groupId, enabled });
+  }, []);
+
+  // ── Item 12.4: hashed abuse report + device-local block list ──
+  const sendReport = useCallback((report: ReportSendPayload) => {
+    socketRef.current.emit(EVENTS.CLIENT.REPORT_SEND, report);
+  }, []);
+
+  const blockUser = useCallback((username: string) => {
+    const next = addBlocked(username);
+    if (next !== null) dispatch({ type: 'SET_BLOCKED', payload: next });
+  }, []);
+
+  const unblockUser = useCallback((username: string) => {
+    const next = removeBlocked(username);
+    if (next !== null) dispatch({ type: 'SET_BLOCKED', payload: next });
+  }, []);
+
   const redactMessage = useCallback((target: ConversationTarget, targetId: string) => {
     socketRef.current.emit(EVENTS.CLIENT.MESSAGE_REDACT, {
       ...scopePayload(target),
@@ -2025,9 +2183,15 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
 
   // Polls ride the normal message:send path; only the envelope shape differs.
   const sendPollMessage = useCallback(
-    (toUsername: string, question: string, options: readonly string[]): Promise<boolean> => {
+    (
+      toUsername: string,
+      question: string,
+      options: readonly string[],
+      mode: PollMode = 'single',
+      correct?: readonly number[] | null,
+    ): Promise<boolean> => {
       const exp = expForTimer(timerSecondsFor({ kind: 'dm', username: toUsername }), Date.now());
-      const envelope = wrapPollEnvelope(question, options, exp);
+      const envelope = wrapPollEnvelope(question, options, exp, mode, correct);
       if (envelope === null) return Promise.resolve(false);
       return sendEncrypted(toUsername, envelope);
     },
@@ -2035,9 +2199,15 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   );
 
   const sendGroupPollMessage = useCallback(
-    (groupId: string, question: string, options: readonly string[]): Promise<boolean> => {
+    (
+      groupId: string,
+      question: string,
+      options: readonly string[],
+      mode: PollMode = 'single',
+      correct?: readonly number[] | null,
+    ): Promise<boolean> => {
       const exp = expForTimer(timerSecondsFor({ kind: 'group', groupId }), Date.now());
-      const envelope = wrapPollEnvelope(question, options, exp);
+      const envelope = wrapPollEnvelope(question, options, exp, mode, correct);
       if (envelope === null) return Promise.resolve(false);
       return sendGroupEncrypted(groupId, envelope);
     },
@@ -2415,6 +2585,9 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
 
     socket.on(EVENTS.SERVER.PRIVATE_MESSAGE, (msg) => {
       const isOwn = msg.from === stateRef.current.user?.userId;
+      // Item 12.4: inbound DM from a blocked user drops before any decrypt
+      // work — never stored, no badge, no notification.
+      if (!isOwn && isBlocked(msg.fromUsername, stateRef.current.blocked)) return;
       // Our own echoed message is encrypted with the recipient's shared key,
       // not with our self key.
       const decryptWith = isOwn ? msg.toUsername : msg.fromUsername;
@@ -2498,6 +2671,9 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       if (myUsername === undefined) return;
 
       const isOwn = msg.from === stateRef.current.user?.userId;
+      // Item 12.4: inbound group message from a blocked sender drops before
+      // decrypt — no bubble, no unread, no notification.
+      if (!isOwn && isBlocked(msg.fromUsername, stateRef.current.blocked)) return;
 
       const myEntry = msg.ciphertexts.find((c) => c.to === myUsername);
       if (myEntry === undefined) {
@@ -2685,16 +2861,14 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       if (stateRef.current.polls[payload.pollId]?.closed === true) return;
       // Our own vote was applied optimistically before the relay excluded us.
       if (payload.u === stateRef.current.user?.username) return;
-      if (
-        !Number.isInteger(payload.option) ||
-        payload.option < 0 ||
-        payload.option >= message.poll.options.length
-      ) {
-        return;
-      }
+      // Item 12.3: the relayed ballot must match the envelope's mode and
+      // caps — anything else drops (no oracle, no crash).
+      const mode = message.poll.mode ?? 'single';
+      const ballot = wireToBallot(mode, payload);
+      if (ballot === null || !validateBallot(mode, message.poll.options.length, ballot)) return;
       dispatch({
         type: 'SET_POLL_VOTE',
-        payload: { pollId: payload.pollId, username: payload.u, option: payload.option },
+        payload: { pollId: payload.pollId, username: payload.u, ballot },
       });
     });
 
@@ -2745,6 +2919,73 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
           ...(payload.topology !== undefined ? { topology: payload.topology } : {}),
         },
       });
+    });
+
+    // ── Item 12.1: invite list, join outcomes, approval queue ──
+    socket.on(EVENTS.SERVER.GROUP_INVITE_LIST_RESULT, (payload) => {
+      dispatch({
+        type: 'SET_GROUP_INVITES',
+        payload: { groupId: payload.groupId, invites: payload.invites },
+      });
+    });
+
+    socket.on(EVENTS.SERVER.GROUP_JOIN_RESULT, (payload) => {
+      // 'member': the GROUP_CREATED snapshot already carries membership.
+      if (payload.status === 'pending') {
+        showError('Join request sent — waiting for moderator approval');
+      }
+    });
+
+    socket.on(EVENTS.SERVER.GROUP_JOIN_ERROR, (payload) => {
+      const reasons: Record<GroupJoinErrorPayload['reason'], string> = {
+        invalid_key: 'That invite link is not valid',
+        expired: 'This invite has expired',
+        revoked: 'This invite was revoked',
+        exhausted: 'This invite has already been used up',
+        full: 'This group is full',
+        rate_limited: 'Too many attempts — wait a minute and try again',
+      };
+      showError(reasons[payload.reason] ?? 'Could not join the group');
+    });
+
+    socket.on(EVENTS.SERVER.GROUP_JOIN_REQUESTED, (payload) => {
+      const existing = stateRef.current.joinRequests[payload.groupId] ?? [];
+      if (!existing.some((request) => request.username === payload.username)) {
+        dispatch({
+          type: 'SET_JOIN_REQUESTS',
+          payload: {
+            groupId: payload.groupId,
+            requests: [
+              ...existing,
+              {
+                userId: payload.userId,
+                username: payload.username,
+                inviteId: payload.inviteId,
+                requestedAt: Date.now(),
+              },
+            ],
+          },
+        });
+      }
+      showError(`${payload.username} wants to join the group`);
+    });
+
+    socket.on(EVENTS.SERVER.GROUP_JOIN_REQUESTS_RESULT, (payload) => {
+      dispatch({
+        type: 'SET_JOIN_REQUESTS',
+        payload: { groupId: payload.groupId, requests: payload.requests },
+      });
+    });
+
+    socket.on(EVENTS.SERVER.GROUP_JOIN_DECIDED, (payload) => {
+      showError(
+        payload.approved ? 'Your join request was approved' : 'Your join request was declined',
+      );
+    });
+
+    // Generic ack only — no per-target oracle (item 12.4).
+    socket.on(EVENTS.SERVER.REPORT_ACKED, () => {
+      showError('Report received');
     });
 
     socket.on(EVENTS.SERVER.NOTICE, (payload) => {
@@ -2952,6 +3193,20 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     polls: state.polls,
     votePoll,
     closePoll,
+    createInvite,
+    listInvites,
+    revokeInvite,
+    joinGroupViaLink,
+    loadJoinRequests,
+    decideJoinRequest,
+    groupInvites: state.groupInvites,
+    joinRequests: state.joinRequests,
+    setMemberRole,
+    setAnnounceOnly,
+    sendReport,
+    blocked: state.blocked,
+    blockUser,
+    unblockUser,
     updateProfile,
     pins: state.pins,
     dmDisappearing: state.dmDisappearing,

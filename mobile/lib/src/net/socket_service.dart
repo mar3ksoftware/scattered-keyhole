@@ -114,6 +114,17 @@ abstract interface class SocketService {
   void sendRedact(MessageDeletePayload payload);
   void sendKickReset(GroupTargetPayload payload);
 
+  // ── Item 12: invites, joins, roles, announce, reports ──
+  void sendGroupMemberRole(GroupRoleSetPayload payload);
+  void sendGroupAnnounceSet(GroupAnnounceSetPayload payload);
+  void sendGroupInviteCreate(GroupInviteCreatePayload payload);
+  void sendGroupInviteList(GroupInviteListPayload payload);
+  void sendGroupInviteRevoke(GroupInviteRevokePayload payload);
+  void sendGroupJoin(GroupJoinPayload payload);
+  void sendGroupJoinRequests(GroupJoinRequestsPayload payload);
+  void sendGroupJoinDecide(GroupJoinDecidePayload payload);
+  void sendReport(ReportSendPayload payload);
+
   /// `call:offer` — start a 1:1 call with [CallOfferPayload.to].
   void sendCallOffer(CallOfferPayload payload);
 
@@ -267,6 +278,26 @@ abstract interface class SocketService {
 
   /// `poll:closed` — a poll was closed by its author.
   Unsubscribe onPollClosed(void Function(PollClosedPayload payload) handler);
+
+  // ── Item 12: invites, joins, roles, announce, reports ──
+  Unsubscribe onGroupInviteCreated(
+    void Function(GroupInviteCreatedPayload payload) handler,
+  );
+  Unsubscribe onGroupInviteListResult(
+    void Function(GroupInviteListResultPayload payload) handler,
+  );
+  Unsubscribe onGroupJoined(void Function(GroupJoinResultPayload payload) handler);
+  Unsubscribe onGroupJoinError(void Function(GroupJoinErrorPayload payload) handler);
+  Unsubscribe onGroupJoinRequested(
+    void Function(GroupJoinRequestedPayload payload) handler,
+  );
+  Unsubscribe onGroupJoinRequestsResult(
+    void Function(GroupJoinRequestsResultPayload payload) handler,
+  );
+  Unsubscribe onGroupJoinDecided(
+    void Function(GroupJoinDecidedPayload payload) handler,
+  );
+  Unsubscribe onReportAcked(void Function() handler);
 
   /// `group:updated` — full group state after a metadata change (spec A).
   Unsubscribe onGroupUpdated(void Function(GroupUpdatedPayload payload) handler);
@@ -497,6 +528,53 @@ class IoSocketService implements SocketService {
   @override
   void sendKickReset(GroupTargetPayload payload) {
     _socket.emit(ChatEvents.groupKickReset, payload.toJson());
+  }
+
+  // ── Item 12: invites, joins, roles, announce, reports ──
+
+  @override
+  void sendGroupMemberRole(GroupRoleSetPayload payload) {
+    _socket.emit(ChatEvents.groupMemberRole, payload.toJson());
+  }
+
+  @override
+  void sendGroupAnnounceSet(GroupAnnounceSetPayload payload) {
+    _socket.emit(ChatEvents.groupAnnounceSet, payload.toJson());
+  }
+
+  @override
+  void sendGroupInviteCreate(GroupInviteCreatePayload payload) {
+    _socket.emit(ChatEvents.groupInviteCreate, payload.toJson());
+  }
+
+  @override
+  void sendGroupInviteList(GroupInviteListPayload payload) {
+    _socket.emit(ChatEvents.groupInviteList, payload.toJson());
+  }
+
+  @override
+  void sendGroupInviteRevoke(GroupInviteRevokePayload payload) {
+    _socket.emit(ChatEvents.groupInviteRevoke, payload.toJson());
+  }
+
+  @override
+  void sendGroupJoin(GroupJoinPayload payload) {
+    _socket.emit(ChatEvents.groupJoin, payload.toJson());
+  }
+
+  @override
+  void sendGroupJoinRequests(GroupJoinRequestsPayload payload) {
+    _socket.emit(ChatEvents.groupJoinRequests, payload.toJson());
+  }
+
+  @override
+  void sendGroupJoinDecide(GroupJoinDecidePayload payload) {
+    _socket.emit(ChatEvents.groupJoinDecide, payload.toJson());
+  }
+
+  @override
+  void sendReport(ReportSendPayload payload) {
+    _socket.emit(ChatEvents.reportSend, payload.toJson());
   }
 
   @override
@@ -810,6 +888,72 @@ class IoSocketService implements SocketService {
     return _on(ChatEvents.pollClosed, (data) {
       handler(PollClosedPayload.fromJson(asJsonMap(data)));
     });
+  }
+
+  // ── Item 12: invites, joins, roles, announce, reports ──
+
+  @override
+  Unsubscribe onGroupInviteCreated(
+    void Function(GroupInviteCreatedPayload payload) handler,
+  ) {
+    return _on(ChatEvents.groupInviteCreated, (data) {
+      handler(GroupInviteCreatedPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onGroupInviteListResult(
+    void Function(GroupInviteListResultPayload payload) handler,
+  ) {
+    return _on(ChatEvents.groupInviteListResult, (data) {
+      handler(GroupInviteListResultPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onGroupJoined(void Function(GroupJoinResultPayload payload) handler) {
+    return _on(ChatEvents.groupJoined, (data) {
+      handler(GroupJoinResultPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onGroupJoinError(void Function(GroupJoinErrorPayload payload) handler) {
+    return _on(ChatEvents.groupJoinError, (data) {
+      handler(GroupJoinErrorPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onGroupJoinRequested(
+    void Function(GroupJoinRequestedPayload payload) handler,
+  ) {
+    return _on(ChatEvents.groupJoinRequested, (data) {
+      handler(GroupJoinRequestedPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onGroupJoinRequestsResult(
+    void Function(GroupJoinRequestsResultPayload payload) handler,
+  ) {
+    return _on(ChatEvents.groupJoinRequestsResult, (data) {
+      handler(GroupJoinRequestsResultPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onGroupJoinDecided(
+    void Function(GroupJoinDecidedPayload payload) handler,
+  ) {
+    return _on(ChatEvents.groupJoinDecided, (data) {
+      handler(GroupJoinDecidedPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onReportAcked(void Function() handler) {
+    return _on(ChatEvents.reportAcked, (_) => handler());
   }
 
   @override

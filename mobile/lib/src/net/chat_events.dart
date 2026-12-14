@@ -96,6 +96,27 @@ abstract final class ChatEvents {
   static const messageRedact = 'message:redact';
   static const groupKickReset = 'group:kick:reset';
 
+  // Item 12: invites, joins, roles, announce, reports (client -> server).
+  static const groupMemberRole = 'group:member:role';
+  static const groupAnnounceSet = 'group:announce:set';
+  static const groupInviteCreate = 'group:invite:create';
+  static const groupInviteList = 'group:invite:list';
+  static const groupInviteRevoke = 'group:invite:revoke';
+  static const groupJoin = 'group:join';
+  static const groupJoinRequests = 'group:join:requests';
+  static const groupJoinDecide = 'group:join:decide';
+  static const reportSend = 'report:send';
+
+  // Item 12: server -> client.
+  static const groupInviteCreated = 'group:invite:created';
+  static const groupInviteListResult = 'group:invite:list:result';
+  static const groupJoined = 'group:joined';
+  static const groupJoinError = 'group:join:error';
+  static const groupJoinRequested = 'group:join:requested';
+  static const groupJoinRequestsResult = 'group:join:requests:result';
+  static const groupJoinDecided = 'group:join:decided';
+  static const reportAcked = 'report:acked';
+
   // Socket.io lifecycle.
   static const connect = 'connect';
   static const disconnect = 'disconnect';

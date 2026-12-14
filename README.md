@@ -62,7 +62,9 @@ persistence is allowed at all.
   30 days).
 - Pinned messages and group descriptions.
 - Unread badges and @mentions.
-- Polls with live percentage tallies; the author can close a poll.
+- Polls in four modes — single, multiple, quiz (correct answers revealed
+  when the author closes the poll) and ranked — with live tallies computed
+  on your device; the author can close a poll.
 - Voice messages up to 5 minutes, encrypted like any attachment.
 
 ### Media & calls
@@ -93,8 +95,20 @@ persistence is allowed at all.
 - Privacy mode (per device): one toggle makes every conversation without an
   explicit timer disappear after 24 hours - text, images, voice notes and
   video included - and blocks Android screenshots of the app.
-- Group administration: admins add and remove members; the creator cannot be
-  removed or kicked.
+- Group administration: admins add and remove members and grant or revoke
+  the moderator role; moderators can invite, add members directly and delete
+  any member's message; the creator cannot be removed or kicked.
+- Invite links (and QR codes): moderators generate a link whose 32-byte key
+  is hashed on your device — the server only ever stores the digest. Invites
+  can carry an expiry, a use limit and optional approval with a moderator
+  queue; anyone pastes the link to join.
+- Announce-only groups: owner and admins turn a group into a read-only
+  channel; everyone else just reads.
+- Block users per device: inbound messages from blocked senders are dropped
+  on arrival and the list never leaves your phone — the server never learns
+  who you block.
+- Abuse reports: reason chips only (no free text, no content), stored as a
+  salted hash with a generic acknowledgement for every report.
 - Vote-to-kick: a simple majority within 60 seconds removes a member.
 - Rate limiting (10 requests/s per socket) and payload validation on every
   message.

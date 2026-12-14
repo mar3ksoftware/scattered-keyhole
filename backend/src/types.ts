@@ -240,10 +240,16 @@ export type GroupErrorPayload = {
 
 // ── Group types ──────────────────────────────────────────────────────
 
+// Item 12.2: fixed roles. The creator is the immutable owner; admins grant
+// and revoke moderators; moderators delete and invite but never promote.
+export type GroupRole = 'owner' | 'admin' | 'moderator' | 'member';
+
 export type GroupMember = {
   readonly userId: UserId;
   readonly username: string;
   readonly isAdmin: boolean;
+  // Derived on emit/store load: owner = creator, admin = isAdmin, else member.
+  readonly role: GroupRole;
   // Profile fields are stamped on at emit time from the in-memory store.
   readonly displayName?: string;
   readonly status?: string;
@@ -260,6 +266,8 @@ export type GroupInfo = {
   readonly disappearing: number;
   readonly persistent: boolean;
   readonly topology: CallTopology;
+  // Item 12.3: announce channel — only owner/admin may send when set.
+  readonly announceOnly: boolean;
   readonly members: readonly GroupMember[];
   readonly createdBy: UserId;
   readonly createdAt: number;
@@ -308,6 +316,128 @@ export type KickTallyPayload = {
   readonly expiresAt: number;
 };
 
+// ── Item 12: invites, joins, roles, announce, reports ────────────────
+
+// Invite metadata only — the key material (plaintext or hash) is never
+// echoed back; links are built client-side and unrecoverable by the server.
+export type GroupInviteDto = {
+  readonly inviteId: string;
+  readonly createdAt: number;
+  readonly expiresAt: number;
+  readonly maxUses: number;
+  readonly uses: number;
+  readonly revoked: boolean;
+  readonly approval: boolean;
+};
+
+export type GroupInviteCreatedPayload = {
+  readonly inviteId: string;
+  readonly groupId: string;
+  readonly expiresAt: number;
+  readonly maxUses: number;
+  readonly approval: boolean;
+};
+
+export type GroupInviteListResultPayload = {
+  readonly groupId: string;
+  readonly invites: readonly GroupInviteDto[];
+};
+
+export type GroupJoinResultPayload = {
+  readonly groupId: string;
+  readonly status: 'member' | 'pending';
+};
+
+export type GroupJoinErrorReason =
+  | 'invalid_key'
+  | 'expired'
+  | 'revoked'
+  | 'exhausted'
+  | 'full'
+  | 'rate_limited';
+
+export type GroupJoinErrorPayload = {
+  readonly reason: GroupJoinErrorReason;
+};
+
+export type GroupJoinRequestedPayload = {
+  readonly groupId: string;
+  readonly userId: string;
+  readonly username: string;
+  readonly inviteId: string;
+};
+
+export type GroupJoinRequestDto = {
+  readonly userId: string;
+  readonly username: string;
+  readonly inviteId: string;
+  readonly requestedAt: number;
+};
+
+export type GroupJoinRequestsResultPayload = {
+  readonly groupId: string;
+  readonly requests: readonly GroupJoinRequestDto[];
+};
+
+export type GroupJoinDecidedPayload = {
+  readonly groupId: string;
+  readonly approved: boolean;
+};
+
+export type GroupRoleSetPayload = {
+  readonly groupId: string;
+  readonly username: string;
+  readonly role: 'admin' | 'moderator' | 'member';
+};
+
+export type GroupAnnounceSetPayload = {
+  readonly groupId: string;
+  readonly enabled: boolean;
+};
+
+export type ReportSendPayload = {
+  readonly kind: 'user' | 'message';
+  readonly target: string;
+  readonly targetId?: string;
+  readonly reason?: 'spam' | 'abuse' | 'other';
+};
+
+export type ReportAckedPayload = {
+  readonly ok: true;
+};
+
+export type GroupInviteCreatePayload = {
+  readonly groupId: string;
+  readonly keyHash: string;
+  readonly expiresMs?: number;
+  readonly maxUses?: number;
+  readonly approval?: boolean;
+};
+
+export type GroupInviteListPayload = {
+  readonly groupId: string;
+};
+
+export type GroupInviteRevokePayload = {
+  readonly groupId: string;
+  readonly inviteId: string;
+};
+
+export type GroupJoinPayload = {
+  readonly room: string;
+  readonly keyHash: string;
+};
+
+export type GroupJoinRequestsPayload = {
+  readonly groupId: string;
+};
+
+export type GroupJoinDecidePayload = {
+  readonly groupId: string;
+  readonly username: string;
+  readonly approve: boolean;
+};
+
 // ── Tier-1 relay payloads ─────────────────────────────────────────────
 
 export type TypingSendPayload = {
@@ -341,13 +471,22 @@ export type MessageDeletePayload = {
   readonly to?: string;
   readonly groupId?: string;
   readonly targetId: string;
+  // Declared author of the target message (item 12.2): required for group
+  // deletes by non-moderators — the server cannot know authorship of
+  // ephemeral ciphertext, so it checks the claim against the sender.
+  readonly from?: string;
 };
 
+// Item 12.3 polls v2: exactly one ballot shape rides the relay — a single
+// option, a multi-choice set, or a ranked partial permutation. The server
+// validates shape only; tallying stays client-side.
 export type PollVotePayload = {
   readonly pollId: string;
-  readonly option: number;
   readonly to?: string;
   readonly groupId?: string;
+  readonly option?: number;
+  readonly options?: readonly number[];
+  readonly order?: readonly number[];
 };
 
 export type PollClosePayload = {
@@ -416,7 +555,9 @@ export type ProfileUpdatedPayload = {
 // message:reacted carries the reactor.
 export type PollVotedPayload = {
   readonly pollId: string;
-  readonly option: number;
+  readonly option?: number;
+  readonly options?: readonly number[];
+  readonly order?: readonly number[];
   readonly u: string;
   readonly to?: string;
   readonly groupId?: string;
@@ -684,6 +825,15 @@ export const EVENTS = {
     NOTIF_PREFS_GET: 'notif:prefs:get',
     GROUP_MEMBER_PROMOTE: 'group:member:promote',
     GROUP_MEMBER_DEMOTE: 'group:member:demote',
+    GROUP_MEMBER_ROLE: 'group:member:role',
+    GROUP_ANNOUNCE_SET: 'group:announce:set',
+    GROUP_INVITE_CREATE: 'group:invite:create',
+    GROUP_INVITE_LIST: 'group:invite:list',
+    GROUP_INVITE_REVOKE: 'group:invite:revoke',
+    GROUP_JOIN: 'group:join',
+    GROUP_JOIN_REQUESTS: 'group:join:requests',
+    GROUP_JOIN_DECIDE: 'group:join:decide',
+    REPORT_SEND: 'report:send',
     MESSAGE_REDACT: 'message:redact',
     GROUP_KICK_RESET: 'group:kick:reset',
     GROUP_TOPOLOGY: 'group:topology',
@@ -727,6 +877,14 @@ export const EVENTS = {
     GROUP_CREATED: 'group:created',
     GROUP_CREATED_ERROR: 'group:created_error',
     GROUP_UPDATED: 'group:updated',
+    GROUP_INVITE_CREATED: 'group:invite:created',
+    GROUP_INVITE_LIST_RESULT: 'group:invite:list:result',
+    GROUP_JOIN_RESULT: 'group:joined',
+    GROUP_JOIN_ERROR: 'group:join:error',
+    GROUP_JOIN_REQUESTED: 'group:join:requested',
+    GROUP_JOIN_REQUESTS_RESULT: 'group:join:requests:result',
+    GROUP_JOIN_DECIDED: 'group:join:decided',
+    REPORT_ACKED: 'report:acked',
     GROUP_HISTORY_RESULT: 'group:history:result',
     GROUP_MESSAGE: 'group:message',
     GROUP_MESSAGE_DELIVERY_FAILED: 'group:message_delivery_failed',
@@ -783,6 +941,18 @@ export type ServerToClientEvents = {
   readonly [EVENTS.SERVER.GROUP_CREATED]: (group: GroupInfo) => void;
   readonly [EVENTS.SERVER.GROUP_CREATED_ERROR]: (payload: GroupErrorPayload) => void;
   readonly [EVENTS.SERVER.GROUP_UPDATED]: (payload: GroupUpdatedPayload) => void;
+  readonly [EVENTS.SERVER.GROUP_INVITE_CREATED]: (payload: GroupInviteCreatedPayload) => void;
+  readonly [EVENTS.SERVER.GROUP_INVITE_LIST_RESULT]: (
+    payload: GroupInviteListResultPayload,
+  ) => void;
+  readonly [EVENTS.SERVER.GROUP_JOIN_RESULT]: (payload: GroupJoinResultPayload) => void;
+  readonly [EVENTS.SERVER.GROUP_JOIN_ERROR]: (payload: GroupJoinErrorPayload) => void;
+  readonly [EVENTS.SERVER.GROUP_JOIN_REQUESTED]: (payload: GroupJoinRequestedPayload) => void;
+  readonly [EVENTS.SERVER.GROUP_JOIN_REQUESTS_RESULT]: (
+    payload: GroupJoinRequestsResultPayload,
+  ) => void;
+  readonly [EVENTS.SERVER.GROUP_JOIN_DECIDED]: (payload: GroupJoinDecidedPayload) => void;
+  readonly [EVENTS.SERVER.REPORT_ACKED]: (payload: ReportAckedPayload) => void;
   readonly [EVENTS.SERVER.GROUP_HISTORY_RESULT]: (payload: GroupHistoryResultPayload) => void;
   readonly [EVENTS.SERVER.GROUP_MESSAGE]: (message: GroupMessage) => void;
   readonly [EVENTS.SERVER.GROUP_MESSAGE_DELIVERY_FAILED]: (payload: GroupErrorPayload) => void;
@@ -851,6 +1021,15 @@ export type ClientToServerEvents = {
   readonly [EVENTS.CLIENT.NOTIF_PREFS_GET]: (payload: { readonly conversationKey: string }) => void;
   readonly [EVENTS.CLIENT.GROUP_MEMBER_PROMOTE]: (payload: GroupTargetPayload) => void;
   readonly [EVENTS.CLIENT.GROUP_MEMBER_DEMOTE]: (payload: GroupTargetPayload) => void;
+  readonly [EVENTS.CLIENT.GROUP_MEMBER_ROLE]: (payload: GroupRoleSetPayload) => void;
+  readonly [EVENTS.CLIENT.GROUP_ANNOUNCE_SET]: (payload: GroupAnnounceSetPayload) => void;
+  readonly [EVENTS.CLIENT.GROUP_INVITE_CREATE]: (payload: GroupInviteCreatePayload) => void;
+  readonly [EVENTS.CLIENT.GROUP_INVITE_LIST]: (payload: GroupInviteListPayload) => void;
+  readonly [EVENTS.CLIENT.GROUP_INVITE_REVOKE]: (payload: GroupInviteRevokePayload) => void;
+  readonly [EVENTS.CLIENT.GROUP_JOIN]: (payload: GroupJoinPayload) => void;
+  readonly [EVENTS.CLIENT.GROUP_JOIN_REQUESTS]: (payload: GroupJoinRequestsPayload) => void;
+  readonly [EVENTS.CLIENT.GROUP_JOIN_DECIDE]: (payload: GroupJoinDecidePayload) => void;
+  readonly [EVENTS.CLIENT.REPORT_SEND]: (payload: ReportSendPayload) => void;
   readonly [EVENTS.CLIENT.MESSAGE_REDACT]: (payload: MessageDeletePayload) => void;
   readonly [EVENTS.CLIENT.GROUP_KICK_RESET]: (payload: GroupTargetPayload) => void;
   readonly [EVENTS.CLIENT.GROUP_TOPOLOGY]: (payload: GroupTopologyPayload) => void;

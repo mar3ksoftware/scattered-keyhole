@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useChat } from '../context/ChatContext';
 import { CreateGroupModal } from './CreateGroupModal';
 import { GroupList } from './GroupList';
+import { JoinGroupDialog } from './JoinGroupDialog';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { PinnedMessagesModal } from './PinnedMessagesModal';
 import { ProfileEditor } from './ProfileEditor';
@@ -47,6 +48,21 @@ export function Sidebar({
   const [showPinned, setShowPinned] = useState(false);
   const [profileViewUser, setProfileViewUser] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'users' | 'groups'>('users');
+  // Item 12.1: paste-to-join, auto-opened by a `?join=` deep link.
+  const [showJoin, setShowJoin] = useState(false);
+  const [joinInitial, setJoinInitial] = useState<string | null>(null);
+
+  // One-shot: a shared `https://host/?join=<encoded sk link>` opens the
+  // dialog prefilled, then the param is stripped so a reload is clean.
+  useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get('join');
+    if (raw === null) return;
+    setJoinInitial(raw);
+    setShowJoin(true);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('join');
+    window.history.replaceState({}, '', url.toString());
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -128,13 +144,23 @@ export function Sidebar({
         />
       ) : (
         <>
-          <div className="shrink-0 px-3 pt-3 pb-2">
+          <div className="shrink-0 px-3 pt-3 pb-2 flex flex-col gap-2">
             <button
               type="button"
               onClick={() => setShowCreateGroup(true)}
               className="min-h-10 w-full touch-manipulation rounded-lg bg-indigo-600/20 px-3 py-2 text-xs font-medium text-indigo-300 transition-colors hover:bg-indigo-600/30"
             >
               + Create Group
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setJoinInitial(null);
+                setShowJoin(true);
+              }}
+              className="min-h-10 w-full touch-manipulation rounded-lg border border-zinc-300/60 dark:border-zinc-700/60 px-3 py-2 text-xs font-medium text-zinc-600 dark:text-zinc-400 transition-colors hover:bg-zinc-100/50 dark:bg-zinc-800/50"
+            >
+              Join a group
             </button>
           </div>
           <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-1">
@@ -198,6 +224,15 @@ export function Sidebar({
       </button>
 
       <CreateGroupModal isOpen={showCreateGroup} onClose={() => setShowCreateGroup(false)} />
+      {showJoin && (
+        <JoinGroupDialog
+          initialText={joinInitial}
+          onClose={() => {
+            setShowJoin(false);
+            setJoinInitial(null);
+          }}
+        />
+      )}
       <ProfileEditor isOpen={showProfileEditor} onClose={() => setShowProfileEditor(false)} />
       <ProfileQuickView username={profileViewUser} onClose={() => setProfileViewUser(null)} />
       <SettingsModal isOpen={showSettings} onClose={() => setShowSettings(false)} />

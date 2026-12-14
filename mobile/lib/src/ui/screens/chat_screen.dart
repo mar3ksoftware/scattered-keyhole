@@ -17,6 +17,7 @@ import '../widgets/call_overlay.dart';
 import '../widgets/connection_status.dart';
 import '../widgets/conversation_settings_sheet.dart';
 import '../widgets/edit_group_modal.dart';
+import '../widgets/invite_sheet.dart';
 import '../widgets/group_call_overlay.dart';
 import '../widgets/group_members_sheet.dart';
 import '../widgets/media_gallery_sheet.dart';
@@ -230,12 +231,29 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// Sends a poll through the active conversation (spec B1); invalid
   /// definitions send nothing and surface the composer's send error.
-  Future<bool> _sendPoll(String question, List<String> options) async {
+  Future<bool> _sendPoll(
+    String question,
+    List<String> options,
+    String mode,
+    List<int>? correct,
+  ) async {
     final target = _target;
     if (target == null) return false;
     return target.isGroup
-        ? await _controller.sendGroupPoll(_groupId!, question, options)
-        : await _controller.sendPoll(_peer!, question, options);
+        ? await _controller.sendGroupPoll(
+            _groupId!,
+            question,
+            options,
+            mode: mode,
+            correct: correct,
+          )
+        : await _controller.sendPoll(
+            _peer!,
+            question,
+            options,
+            mode: mode,
+            correct: correct,
+          );
   }
 
   /// Uploads a stopped voice recording as an audio attachment (spec H):
@@ -418,6 +436,14 @@ class _ChatScreenState extends State<ChatScreen> {
             : (target.isGroup
                 ? (group?.isAdmin(_controller.me?.username) ?? false)
                 : true);
+        // Item 12.3: announce channel locks the composer for everyone but
+        // owner/admin while the flag is on.
+        final announceLocked =
+            group != null &&
+            group.announceOnly &&
+            !(group.isAdmin(_controller.me?.username));
+        final canModerator = group != null &&
+            groupRoleAtLeast(group, _controller.me?.username, 'moderator');
         final pinnedId = conversationKey == null
             ? null
             : _controller.pinnedMessageId(conversationKey);
@@ -501,6 +527,15 @@ class _ChatScreenState extends State<ChatScreen> {
                                 ? () => showEditGroupModal(
                                       context,
                                       group: group,
+                                      canToggleAnnounce:
+                                          group.isAdmin(
+                                            _controller.me?.username,
+                                          ),
+                                      onToggleAnnounce: (enabled) =>
+                                          _controller.setAnnounceOnly(
+                                        group.groupId,
+                                        enabled,
+                                      ),
                                       onSave: (name, description) =>
                                           _controller.updateGroup(
                                         group.groupId,
@@ -510,6 +545,14 @@ class _ChatScreenState extends State<ChatScreen> {
                                     )
                                 : null,
                             onOpenMedia: _openMediaGallery,
+                            onOpenInvites:
+                                target.isGroup && canModerator
+                                ? () => showInviteSheet(
+                                    context,
+                                    controller: _controller,
+                                    group: group,
+                                  )
+                                : null,
                             topology: group?.topology,
                             onTopology: group != null &&
                                     (group.isAdmin(_controller.me?.username))
@@ -675,9 +718,32 @@ class _ChatScreenState extends State<ChatScreen> {
                                 ),
                               ),
                             ),
+                          if (announceLocked)
+                            Container(
+                              key: const Key('announce-banner'),
+                              margin: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.warningTint,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: AppColors.warningBorder),
+                              ),
+                              child: const Text(
+                                'Announcements only — admins can post',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.warning,
+                                ),
+                              ),
+                            ),
                           MessageComposer(
                             enabled:
-                                _controller.connectionStatus == ConnectionStatus.connected,
+                                _controller.connectionStatus ==
+                                    ConnectionStatus.connected &&
+                                !announceLocked,
                             onSend: _send,
                             onAttach: _attach,
                             onSendPoll: _sendPoll,

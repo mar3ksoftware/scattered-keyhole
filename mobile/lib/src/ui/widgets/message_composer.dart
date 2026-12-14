@@ -65,7 +65,14 @@ class MessageComposer extends StatefulWidget {
   final Future<bool> Function()? onAttach;
 
   /// Sends a poll envelope; null hides the poll toggle button.
-  final Future<bool> Function(String question, List<String> options)? onSendPoll;
+  /// Item 12.3: `mode` picks the ballot shape, `correct` marks the quiz
+  /// answers (non-null only for quiz).
+  final Future<bool> Function(
+    String question,
+    List<String> options,
+    String mode,
+    List<int>? correct,
+  )? onSendPoll;
 
   /// Voice recorder state machine; null hides the mic button (spec H).
   final VoiceRecorderController? voiceRecorder;
@@ -131,6 +138,9 @@ class _MessageComposerState extends State<MessageComposer> {
     const _PollOptionRow(1),
   ];
   int _nextPollOptionId = 2;
+  // Item 12.3: ballot mode + quiz correct answers (option indices).
+  String _pollMode = 'single';
+  final Set<int> _pollCorrect = <int>{};
   bool _pollSending = false;
 
   bool get _editing => widget.editingBody != null;
@@ -401,7 +411,8 @@ class _MessageComposerState extends State<MessageComposer> {
   // ── Poll composer (C1) ─────────────────────────────────────────────
 
   /// Trimmed-then-validated like the web `pollValid`; [wrapPollEnvelope]
-  /// re-checks the raw values on the send path.
+  /// re-checks the raw values on the send path. Item 12.3: a quiz must
+  /// mark at least one correct answer.
   bool get _pollValid {
     final question = _pollQuestion.trim();
     final options = [
@@ -414,7 +425,12 @@ class _MessageComposerState extends State<MessageComposer> {
     for (final option in options) {
       if (option.isEmpty || option.length > _maxPollOption) return false;
     }
-    return options.toSet().length == options.length;
+    if (options.toSet().length != options.length) return false;
+    if (_pollMode == 'quiz') {
+      final correct = _pollCorrect.where((i) => i < options.length);
+      if (correct.isEmpty) return false;
+    }
+    return true;
   }
 
   bool get _canSendPoll =>
@@ -424,6 +440,8 @@ class _MessageComposerState extends State<MessageComposer> {
     setState(() {
       _pollOpen = false;
       _pollQuestion = '';
+      _pollMode = 'single';
+      _pollCorrect.clear();
       _pollOptions = <_PollOptionRow>[
         const _PollOptionRow(0),
         const _PollOptionRow(1),
@@ -438,13 +456,17 @@ class _MessageComposerState extends State<MessageComposer> {
     final options = [
       for (final row in _pollOptions) row.value.trim(),
     ];
+    final mode = _pollMode;
+    final correct = mode == 'quiz'
+        ? (_pollCorrect.where((i) => i < options.length).toList()..sort())
+        : null;
     setState(() {
       _pollSending = true;
       _localError = null;
     });
     var sent = false;
     try {
-      sent = await widget.onSendPoll!(question, options);
+      sent = await widget.onSendPoll!(question, options, mode, correct);
     } catch (_) {
       sent = false;
     }
@@ -665,11 +687,72 @@ class _MessageComposerState extends State<MessageComposer> {
             ),
           ),
           const SizedBox(height: 8),
+          // Item 12.3: ballot mode picker.
+          Row(
+            key: const Key('poll-mode-row'),
+            children: [
+              for (final entry in const <(String, String)>[
+                ('single', 'Single'),
+                ('multi', 'Multiple'),
+                ('quiz', 'Quiz'),
+                ('ranked', 'Ranked'),
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    key: Key('poll-mode-${entry.$1}'),
+                    label: Text(entry.$2, style: const TextStyle(fontSize: 11)),
+                    selected: _pollMode == entry.$1,
+                    onSelected: _pollSending
+                        ? null
+                        : (_) => setState(() {
+                              _pollMode = entry.$1;
+                              _pollCorrect.clear();
+                            }),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+            ],
+          ),
+          if (_pollMode == 'quiz')
+            const Padding(
+              padding: EdgeInsets.only(bottom: 6),
+              child: Text(
+                'Mark the correct answer(s) — revealed when you close the poll.',
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+              ),
+            ),
           for (var index = 0; index < _pollOptions.length; index++)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Row(
                 children: [
+                  if (_pollMode == 'quiz')
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: IconButton(
+                        key: Key('poll-correct-$index'),
+                        tooltip: 'Mark option ${index + 1} correct',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _pollSending
+                            ? null
+                            : () => setState(() {
+                                  !_pollCorrect.contains(index)
+                                      ? _pollCorrect.add(index)
+                                      : _pollCorrect.remove(index);
+                                }),
+                        icon: Icon(
+                          _pollCorrect.contains(index)
+                              ? Icons.check_circle
+                              : Icons.circle_outlined,
+                          size: 18,
+                          color: _pollCorrect.contains(index)
+                              ? AppColors.online
+                              : AppColors.textMuted,
+                        ),
+                      ),
+                    ),
                   Expanded(
                     child: TextField(
                       key: Key('poll-option-$index'),
@@ -719,7 +802,17 @@ class _MessageComposerState extends State<MessageComposer> {
                       visualDensity: VisualDensity.compact,
                       onPressed: _pollSending
                           ? null
-                          : () => setState(() => _pollOptions.removeAt(index)),
+                          : () => setState(() {
+                                // Keep quiz-correct indices aligned after a removal.
+                                final shifted = _pollCorrect
+                                    .where((i) => i > index)
+                                    .map((i) => i - 1)
+                                    .toList();
+                                _pollCorrect
+                                  ..remove(index)
+                                  ..addAll(shifted);
+                                _pollOptions.removeAt(index);
+                              }),
                       icon: const Icon(
                         Icons.close,
                         size: 16,

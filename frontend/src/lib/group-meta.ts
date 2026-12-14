@@ -63,6 +63,7 @@ export function normalizeGroupInfo(group: GroupInfoJson): GroupInfo {
     disappearing: group.disappearing ?? 0,
     persistent: group.persistent ?? false,
     topology: group.topology ?? 'mesh',
+    announceOnly: group.announceOnly ?? false,
   };
 }
 

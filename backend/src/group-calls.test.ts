@@ -4,10 +4,11 @@ import { Server as Engine } from '@socket.io/bun-engine';
 import pino from 'pino';
 import { Server } from 'socket.io';
 import { io as Client } from 'socket.io-client';
-
+import { AbuseReportStore } from './abuse-report-store';
 import { AccountStore } from './account-store';
 import type { LivekitConfig } from './config';
 import { DmSettingsStore } from './dm-settings-store';
+import { GroupInviteStore } from './group-invite-store';
 import { GroupStore } from './group-store';
 import { KickVoteStore } from './kick-vote-store';
 import { MediaAuth } from './media-auth';
@@ -160,6 +161,8 @@ function startHarness(livekit?: LivekitConfig): Harness {
     null,
     null,
     null,
+    new GroupInviteStore(),
+    new AbuseReportStore(db),
     pino({ level: 'silent' }),
     livekit,
   );

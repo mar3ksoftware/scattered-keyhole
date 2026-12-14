@@ -16,6 +16,9 @@ type MessageActionMenuProps = {
   readonly onPin: () => void;
   readonly onStar: () => void;
   readonly onViewThread: () => void;
+  // Item 12.4: report entry (message kind); absent where reporting is
+  // not applicable (e.g. own messages).
+  readonly onReport?: (() => void) | undefined;
 };
 
 // The hover menu's entries (reply/react/edit/pin/delete). Split out of
@@ -37,6 +40,7 @@ export function MessageActionMenu({
   onPin,
   onStar,
   onViewThread,
+  onReport,
 }: MessageActionMenuProps) {
   return (
     <>
@@ -88,6 +92,15 @@ export function MessageActionMenu({
           className="w-full px-3 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70 rounded-md"
         >
           View thread
+        </button>
+      )}
+      {onReport !== undefined && (
+        <button
+          type="button"
+          onClick={onReport}
+          className="w-full px-3 py-1.5 text-left text-sm text-rose-400 hover:bg-zinc-100/70 dark:bg-zinc-800/70 rounded-md"
+        >
+          Report
         </button>
       )}
       {canDelete && (

@@ -547,3 +547,42 @@ test('settings account tab offers the avatar control with the privacy disclosure
   assert.ok(html.includes('disabled=""'));
   assert.ok(html.includes('>A<'));
 });
+
+// ── Item 12: capability-gated entries ──
+
+test('settings menu offers Invites only when the caller may manage invites', () => {
+  const withInvites = render(
+    <ConversationSettingsMenu timerSeconds={0} onSelect={() => {}} onOpenInvites={() => {}} />,
+  );
+  assert.ok(withInvites.includes('Invites'));
+
+  const without = render(<ConversationSettingsMenu timerSeconds={0} onSelect={() => {}} />);
+  assert.ok(!without.includes('Invites'));
+});
+
+test('message action menu shows Report only when reporting is wired', () => {
+  const base = {
+    canReply: true,
+    canReact: true,
+    canEdit: false,
+    canDelete: false,
+    canRedact: false,
+    pinLabel: null,
+    isStarred: false,
+    hasThread: false,
+    onReply: () => {},
+    onReact: () => {},
+    onEdit: () => {},
+    onDelete: () => {},
+    onRedact: () => {},
+    onPin: () => {},
+    onStar: () => {},
+    onViewThread: () => {},
+  } as const;
+
+  const reported = render(<MessageActionMenu {...base} onReport={() => {}} />);
+  assert.ok(reported.includes('Report'));
+
+  const own = render(<MessageActionMenu {...base} />);
+  assert.ok(!own.includes('Report'));
+});

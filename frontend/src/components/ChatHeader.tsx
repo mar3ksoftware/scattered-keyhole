@@ -33,6 +33,8 @@ type ChatHeaderProps = {
   readonly onSelectPersistent?: ((persistent: boolean) => void) | undefined;
   // Item 11.3: opens the conversation gallery (settings menu entry).
   readonly onOpenMedia?: (() => void) | undefined;
+  // Item 12.1: opens the invite manager (settings menu, moderator+).
+  readonly onOpenInvites?: (() => void) | undefined;
 };
 
 function SettingsIcon() {
@@ -75,6 +77,7 @@ export function ChatHeader({
   groupPersistent,
   onSelectPersistent,
   onOpenMedia,
+  onOpenInvites,
 }: ChatHeaderProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const showSettings = onSelectTimer !== undefined;
@@ -185,6 +188,14 @@ export function ChatHeader({
                   ? () => {
                       setSettingsOpen(false);
                       onOpenMedia();
+                    }
+                  : undefined
+              }
+              onOpenInvites={
+                onOpenInvites !== undefined
+                  ? () => {
+                      setSettingsOpen(false);
+                      onOpenInvites();
                     }
                   : undefined
               }

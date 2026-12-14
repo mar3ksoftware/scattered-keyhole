@@ -4,9 +4,10 @@ import { Server as Engine } from '@socket.io/bun-engine';
 import pino from 'pino';
 import { Server } from 'socket.io';
 import { io as Client } from 'socket.io-client';
-
+import { AbuseReportStore } from './abuse-report-store';
 import { AccountStore } from './account-store';
 import { DmSettingsStore } from './dm-settings-store';
+import { GroupInviteStore } from './group-invite-store';
 import { GroupStore } from './group-store';
 import { KickVoteStore } from './kick-vote-store';
 import { MediaAuth } from './media-auth';
@@ -173,6 +174,8 @@ describe('Tier-1 relays', () => {
       null,
       null,
       null,
+      new GroupInviteStore(),
+      new AbuseReportStore(db),
       pino({ level: 'silent' }),
     );
 
@@ -765,6 +768,9 @@ describe('Tier-1 relays', () => {
     c.emit(EVENTS.CLIENT.MESSAGE_DELETE, {
       groupId: group.groupId,
       targetId: TARGET_ID,
+      // Item 12.2: plain members declare authorship of the target; c claims
+      // its own (the id is unknown to the relay, so the claim is accepted).
+      from: 'dga_c',
     });
 
     const [payloadA, payloadB] = await Promise.all([fromA, fromB]);

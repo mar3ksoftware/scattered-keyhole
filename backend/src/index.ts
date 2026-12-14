@@ -1,9 +1,11 @@
 import { Database } from 'bun:sqlite';
 import { Server as Engine } from '@socket.io/bun-engine';
 import { Server } from 'socket.io';
+import { AbuseReportStore } from './abuse-report-store';
 import { AccountStore } from './account-store';
 import { config } from './config';
 import { DmSettingsStore } from './dm-settings-store';
+import { GroupInviteStore } from './group-invite-store';
 import { GroupStore } from './group-store';
 import { KickVoteStore } from './kick-vote-store';
 import { logger } from './logger';
@@ -45,6 +47,10 @@ const db = new Database(config.dbPath);
 const accountStore = new AccountStore(db);
 const userDirectory = new UserDirectory(db);
 const groupStore = new GroupStore();
+const groupInviteStore = new GroupInviteStore();
+// Item 12.4: abuse rows are salted hashes only; 90-day retention sweep.
+const abuseReportStore = new AbuseReportStore(db);
+abuseReportStore.pruneOlderThan(90 * 24 * 60 * 60 * 1000);
 const kickVoteStore = new KickVoteStore();
 const mediaDiskDir = process.env['MEDIA_DISK_DIR'];
 const mediaStore = new MediaStore({
@@ -136,6 +142,8 @@ createServer(
   persistentMessageStore,
   starredStore,
   notificationPrefsStore,
+  groupInviteStore,
+  abuseReportStore,
   logger,
   {
     livekitUrl: config.livekitUrl,
