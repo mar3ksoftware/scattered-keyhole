@@ -129,6 +129,68 @@ class _MobileSettingsSheetState extends State<MobileSettingsSheet> {
                   setState(() {});
                 },
               ),
+              // Item 12.4: device-local block list — never synced.
+              const SizedBox(height: 12),
+              ListenableBuilder(
+                listenable: widget.controller,
+                builder: (context, _) {
+                  final blocked = widget.controller.blocked;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Blocked users (this device)',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${blocked.length}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Stored only here — the server never learns who you block. '
+                        'Blocked senders are dropped on arrival.',
+                        style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                      ),
+                      if (blocked.isNotEmpty)
+                        for (final name in blocked)
+                          Row(
+                            key: Key('blocked-$name'),
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  name,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: AppColors.textBody,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    widget.controller.unblockUser(name),
+                                child: const Text('Unblock'),
+                              ),
+                            ],
+                          ),
+                    ],
+                  );
+                },
+              ),
             ],
           ],
         ),

@@ -21,6 +21,8 @@ type ConversationSettingsMenuProps = {
   // Item 11.3: opens the conversation gallery; provided for every
   // conversation with a target (DM or group).
   readonly onOpenMedia?: (() => void) | undefined;
+  // Item 12.1: opens the invite manager; provided for moderator+ in groups.
+  readonly onOpenInvites?: (() => void) | undefined;
 };
 
 const TOPOLOGY_CHOICES: readonly { readonly value: CallTopology; readonly label: string }[] = [
@@ -43,6 +45,7 @@ export function ConversationSettingsMenu({
   persistent,
   onSelectPersistent,
   onOpenMedia,
+  onOpenInvites,
 }: ConversationSettingsMenuProps) {
   return (
     <div
@@ -126,13 +129,22 @@ export function ConversationSettingsMenu({
           Media &amp; files
         </button>
       )}
+      {onOpenInvites !== undefined && (
+        <button
+          type="button"
+          onClick={onOpenInvites}
+          role="menuitem"
+          className="mt-1 w-full rounded-md border-t border-zinc-200 dark:border-zinc-800 px-2 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70"
+        >
+          Invites
+        </button>
+      )}
       {canEditGroup === true && onEditGroup !== undefined && (
         <button
           type="button"
+          role="menuitem"
           onClick={onEditGroup}
-          className={`mt-1 w-full rounded-md px-2 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70${
-            onOpenMedia === undefined ? ' border-t border-zinc-200 dark:border-zinc-800' : ''
-          }`}
+          className="mt-1 w-full rounded-md border-t border-zinc-200 dark:border-zinc-800 px-2 py-1.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:bg-zinc-800/70"
         >
           Edit group
         </button>

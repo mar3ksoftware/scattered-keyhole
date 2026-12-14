@@ -64,7 +64,9 @@ decyduje, czy trwalosc jest w ogole dozwolona.
   30 dni).
 - Przypiete wiadomosci i opisy grup.
 - Liczniki nieprzeczytanych i wzmianki @.
-- Ankiety z na zywo procentami; autor moze zamknac ankiete.
+- Ankiety w czterech trybach - jednokrotny, wielokrotny (quiz z ujawnianiem
+  poprawnych odpowiedzi po zamknieciu przez autora) i rankingowy - z zywymi
+  licznikami liczonymi na twoim urzadzeniu; autor moze zamknac ankiete.
 - Wiadomosci glosowe do 5 minut, szyfrowane jak kazdy zalacznik.
 
 ### Media i polaczenia
@@ -97,8 +99,21 @@ decyduje, czy trwalosc jest w ogole dozwolona.
   rozmowa bez jawnego timera znika po 24 godzinach - tekst, zdjecia, notatki
   glosowe i filmy wlacznie - a zrzuty ekranu aplikacji na Androidzie sa
   blokowane.
-- Administracja grupami: admini dodaja i usuwaja czlonkow; tworca nie moze
-  zostac usuniety ani wyrzucony.
+- Administracja grupami: admini dodaja i usuwaja czlonkow oraz nadaja i
+  odbieraja role moderatora; moderatorzy moga zapraszac, dodawac czlonkow
+  bezposrednio i usuwac dowolna wiadomosc grupowa; tworca nie moze zostac
+  usuniety ani wyrzucony.
+- Zaproszenia (linki i kody QR): moderatorzy generuja link, ktorego 32-bajtowy
+  klucz jest hashowany na twoim urzadzeniu - serwer widzi tylko skrot. Zaproszenia
+  maja wygasanie, limit uzyc i opcjonalna akceptacje z kolejka dla moderatorow;
+  kazdy moze dolaczyc wklejajac link.
+- Grupy tylko z ogloszeniami: wlasciciel i admini zmieniaja grupe w kanal
+  tylko do czytania; pozostali tylko czytaja.
+- Blokowanie uzytkownikow na urzadzeniu: wiadomosci od zablokowanych nadawcow
+  sa odrzegane przy odbiorze, a lista nie opuszcza twojego telefonu - serwer
+  nigdy nie dowiaduje sie, kogo blokujesz.
+- Zgloszenia naduzyc: tylko wybory przyczyn (zadnego tekstu tresci), zapisywane
+  jako solony skrot, z tym samym oglosnym potwierdzeniem dla kazdego zgloszenia.
 - Glosowanie o wyrzucenie: zwykla wiekszosc w 60 sekund.
 - Ograniczanie zapytan (10/s na socket) i walidacja payloadu na kazdej
   wiadomosci.

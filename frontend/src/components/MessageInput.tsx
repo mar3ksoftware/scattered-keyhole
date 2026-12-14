@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '../context/ChatContext';
 import { formatBytes, PICKER_ACCEPT } from '../lib/media';
 import { formatVoiceTime } from '../lib/time';
-import type { ReplyRef } from '../types';
+import type { PollMode, ReplyRef } from '../types';
 import { CONSTANTS } from '../types';
 import { EmojiPicker } from './EmojiPicker';
 
@@ -12,9 +12,17 @@ type MessageInputProps = {
   // Item 11.1: the composer stages 1–10 files plus an optional caption and
   // hands the whole batch over in one call.
   readonly onAttach: (files: readonly File[], caption: string) => Promise<boolean>;
-  readonly onSendPoll: (question: string, options: readonly string[]) => Promise<boolean>;
+  readonly onSendPoll: (
+    question: string,
+    options: readonly string[],
+    mode?: PollMode,
+    correct?: readonly number[] | null,
+  ) => Promise<boolean>;
   readonly onSendVoice: (file: File, durationSeconds: number) => Promise<boolean>;
   readonly disabled: boolean;
+  // Placeholder shown while `disabled` (defaults to the disconnected hint;
+  // announce-locked channels explain the lock instead).
+  readonly disabledPlaceholder?: string | undefined;
   readonly reply: ReplyRef | null;
   readonly onClearReply: () => void;
   // Group members power the `@` autocomplete; omitted for DMs (C8).
@@ -46,6 +54,7 @@ export function MessageInput({
   onSendPoll,
   onSendVoice,
   disabled,
+  disabledPlaceholder,
   reply,
   onClearReply,
   mentionSuggestions,
@@ -74,6 +83,9 @@ export function MessageInput({
     { id: 0, value: '' },
     { id: 1, value: '' },
   ]);
+  // Item 12.3: ballot mode + quiz correct answers.
+  const [pollMode, setPollMode] = useState<PollMode>('single');
+  const [pollCorrect, setPollCorrect] = useState<number[]>([]);
   const nextPollOptionIdRef = useRef(2);
   const [pollSending, setPollSending] = useState(false);
 
@@ -207,17 +219,23 @@ export function MessageInput({
 
   const trimmedQuestion = pollQuestion.trim();
   const trimmedOptions = pollOptions.map((row) => row.value.trim());
+  // Quiz polls must mark at least one correct answer; the other modes take
+  // the default (no correct set rides the envelope).
+  const trimmedCorrect = pollCorrect.filter((index) => index < trimmedOptions.length);
   const pollValid =
     trimmedQuestion.length >= 1 &&
     trimmedQuestion.length <= MAX_POLL_QUESTION &&
     trimmedOptions.length >= MIN_POLL_OPTIONS &&
     trimmedOptions.length <= MAX_POLL_OPTIONS &&
     trimmedOptions.every((option) => option.length >= 1 && option.length <= MAX_POLL_OPTION) &&
-    new Set(trimmedOptions).size === trimmedOptions.length;
+    new Set(trimmedOptions).size === trimmedOptions.length &&
+    (pollMode !== 'quiz' || trimmedCorrect.length >= 1);
 
   const closePollPanel = useCallback(() => {
     setPollOpen(false);
     setPollQuestion('');
+    setPollMode('single');
+    setPollCorrect([]);
     nextPollOptionIdRef.current = 2;
     setPollOptions([
       { id: 0, value: '' },
@@ -230,7 +248,12 @@ export function MessageInput({
     setPollSending(true);
     setSendError(null);
     try {
-      const sent = await onSendPoll(trimmedQuestion, trimmedOptions);
+      const sent = await onSendPoll(
+        trimmedQuestion,
+        trimmedOptions,
+        pollMode,
+        pollMode === 'quiz' ? trimmedCorrect : null,
+      );
       if (sent) {
         closePollPanel();
         onStopTyping();
@@ -249,6 +272,8 @@ export function MessageInput({
     onSendPoll,
     trimmedQuestion,
     trimmedOptions,
+    pollMode,
+    trimmedCorrect,
     closePollPanel,
     onStopTyping,
   ]);
@@ -555,6 +580,41 @@ export function MessageInput({
               disabled={pollSending}
               className="w-full rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/60 dark:bg-zinc-800/60 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
             />
+            {/* Item 12.3: ballot mode picker */}
+            <div role="radiogroup" aria-label="Poll type" className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['single', 'Single'],
+                  ['multi', 'Multiple'],
+                  ['quiz', 'Quiz'],
+                  ['ranked', 'Ranked'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={pollMode === value}
+                  onClick={() => {
+                    setPollMode(value);
+                    setPollCorrect([]);
+                  }}
+                  disabled={pollSending}
+                  className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+                    pollMode === value
+                      ? 'border-indigo-400 bg-indigo-500/25 text-indigo-200'
+                      : 'border-zinc-300/60 dark:border-zinc-700/60 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100/70 dark:bg-zinc-800/70'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {pollMode === 'quiz' && (
+              <p className="text-xs text-zinc-500 dark:text-zinc-500">
+                Mark the correct answer(s) — revealed when you close the poll.
+              </p>
+            )}
             {pollOptions.map((row, index) => (
               <div key={row.id} className="flex items-center gap-2">
                 <input
@@ -571,13 +631,40 @@ export function MessageInput({
                   disabled={pollSending}
                   className="w-full rounded-lg border border-zinc-300/50 dark:border-zinc-700/50 bg-zinc-100/60 dark:bg-zinc-800/60 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
                 />
+                {pollMode === 'quiz' && (
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={pollCorrect.includes(index)}
+                    aria-label={`Mark option ${index + 1} correct`}
+                    onClick={() =>
+                      setPollCorrect((current) =>
+                        current.includes(index)
+                          ? current.filter((i) => i !== index)
+                          : [...current, index].sort((a, b) => a - b),
+                      )
+                    }
+                    disabled={pollSending}
+                    className={`shrink-0 rounded border px-1.5 py-1 text-[10px] font-bold transition-colors disabled:opacity-50 ${
+                      pollCorrect.includes(index)
+                        ? 'border-emerald-400 bg-emerald-500/30 text-emerald-200'
+                        : 'border-zinc-400/70 dark:border-zinc-600/70 text-zinc-500 dark:text-zinc-500'
+                    }`}
+                  >
+                    ✓
+                  </button>
+                )}
                 {pollOptions.length > MIN_POLL_OPTIONS && (
                   <button
                     type="button"
                     aria-label={`Remove option ${index + 1}`}
-                    onClick={() =>
-                      setPollOptions((previous) => previous.filter((entry) => entry.id !== row.id))
-                    }
+                    onClick={() => {
+                      // Keep quiz-correct indices aligned after a removal.
+                      setPollCorrect((current) =>
+                        current.filter((i) => i !== index).map((i) => (i > index ? i - 1 : i)),
+                      );
+                      setPollOptions((previous) => previous.filter((entry) => entry.id !== row.id));
+                    }}
                     disabled={pollSending}
                     className="shrink-0 rounded p-1.5 text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 transition-colors hover:bg-zinc-200/60 dark:bg-zinc-700/60 hover:text-zinc-800 dark:text-zinc-200 disabled:opacity-50"
                   >
@@ -763,7 +850,9 @@ export function MessageInput({
               onBlur={handleBlur}
               disabled={disabled || isSending}
               maxLength={CONSTANTS.MAX_MESSAGE_LENGTH}
-              placeholder={disabled ? 'Disconnected...' : 'Type a message...'}
+              placeholder={
+                disabled ? (disabledPlaceholder ?? 'Disconnected...') : 'Type a message...'
+              }
               className="w-full bg-zinc-100/50 dark:bg-zinc-800/50 border border-zinc-300/50 dark:border-zinc-700/50 rounded-xl px-4 py-3 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:text-zinc-500 dark:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
             />
             {suggestions.length > 0 && (

@@ -5,7 +5,7 @@ import { useChat } from '../context/ChatContext';
 import { conversationKeyFor, conversationKeyOfMessage } from '../lib/conversation';
 import { replyExcerptFor } from '../lib/envelope';
 import { splitMentions } from '../lib/mentions';
-import { isAdminOf, isGroupAdmin } from '../lib/permissions';
+import { isAdminOf, isGroupAdmin, isModeratorOf } from '../lib/permissions';
 import { pinMenuLabel } from '../lib/pins';
 import type {
   ConversationTarget,
@@ -19,6 +19,7 @@ import { LinkifiedText } from './LinkifiedText';
 import { MediaAttachment } from './MediaAttachment';
 import { MessageActionMenu } from './MessageActionMenu';
 import { PollBubble } from './PollBubble';
+import { ReportDialog } from './ReportDialog';
 
 type MessageBubbleProps = {
   readonly message: DecryptedMessage | DecryptedGroupMessage;
@@ -129,6 +130,8 @@ export function MessageBubble({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.body);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // Item 12.4: reason-chips report dialog for someone else's message.
+  const [reporting, setReporting] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
 
@@ -176,8 +179,9 @@ export function MessageBubble({
   const canDelete = isOwn && !isDeleted;
   const canReply = !isDeleted;
   const canReact = !isDeleted;
+  // Item 12.2: moderators inherit the delete-anywhere power.
   const canRedact =
-    isGroup && !isOwn && !isDeleted && isAdminOf(groups, user?.username ?? null, target);
+    isGroup && !isOwn && !isDeleted && isModeratorOf(groups, user?.username ?? null, target);
 
   // Pin entries (spec B): visible only to users who may pin, and only on a
   // live message — the slot's current target gets the unpin label.
@@ -294,6 +298,14 @@ export function MessageBubble({
         setMenuOpen(false);
         onViewThread?.();
       }}
+      onReport={
+        !isOwn && !isDeleted
+          ? () => {
+              setMenuOpen(false);
+              setReporting(true);
+            }
+          : undefined
+      }
     />
   );
 
@@ -515,6 +527,14 @@ export function MessageBubble({
             deleteMessage(target, message.id);
             setConfirmingDelete(false);
           }}
+        />
+      )}
+      {reporting && (
+        <ReportDialog
+          kind="message"
+          target={message.fromUsername}
+          targetId={message.id}
+          onClose={() => setReporting(false)}
         />
       )}
     </div>

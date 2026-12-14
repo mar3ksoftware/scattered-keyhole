@@ -17,6 +17,7 @@ Future<int?> showConversationSettingsSheet(
   bool canEditGroup = false,
   VoidCallback? onEditGroup,
   VoidCallback? onOpenMedia,
+  VoidCallback? onOpenInvites,
   String? topology,
   void Function(String topology)? onTopology,
   bool? persistent,
@@ -31,11 +32,16 @@ Future<int?> showConversationSettingsSheet(
   bool resolvedCanEdit = canEditGroup;
   VoidCallback? resolvedEdit = onEditGroup;
   VoidCallback? resolvedMedia = onOpenMedia;
+  VoidCallback? resolvedInvites = onOpenInvites;
 
   if (controller != null && target != null) {
     resolvedTimer = controller.timerSecondsFor(target);
     resolvedPrivacyOnly = controller.privacyOnly;
-    resolvedDisabled = !isAdminOf(controller.groups, controller.me?.username, target);
+    resolvedDisabled = !isAdminOf(
+      controller.groups,
+      controller.me?.username,
+      target,
+    );
   }
   if (group != null) {
     // description not needed here
@@ -43,6 +49,7 @@ Future<int?> showConversationSettingsSheet(
 
   final result = await showModalBottomSheet<int?>(
     context: context,
+    isScrollControlled: true,
     backgroundColor: Colors.transparent,
     builder: (sheetContext) {
       return Container(
@@ -51,33 +58,41 @@ Future<int?> showConversationSettingsSheet(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
-        child: ConversationSettingsMenu(
-          timerSeconds: resolvedTimer,
-          disabled: resolvedDisabled,
-          privacyOnly: resolvedPrivacyOnly,
-          canEditGroup: resolvedCanEdit,
-          onEditGroup: resolvedEdit == null
-              ? null
-              : () {
-                  Navigator.of(sheetContext).pop();
-                  resolvedEdit();
-                },
-          onOpenMedia: resolvedMedia == null
-              ? null
-              : () {
-                  Navigator.of(sheetContext).pop();
-                  resolvedMedia();
-                },
-          topology: topology,
-          onTopology: onTopology,
-          persistent: persistent,
-          onPersistent: onPersistent,
-          onSelect: (seconds) => Navigator.of(sheetContext).pop(seconds),
+        // The menu grew (media, invites, edit, topology); keep it usable
+        // on short screens instead of clipping the lower controls.
+        child: SingleChildScrollView(
+          child: ConversationSettingsMenu(
+            timerSeconds: resolvedTimer,
+            disabled: resolvedDisabled,
+            privacyOnly: resolvedPrivacyOnly,
+            canEditGroup: resolvedCanEdit,
+            onEditGroup: resolvedEdit == null
+                ? null
+                : () {
+                    Navigator.of(sheetContext).pop();
+                    resolvedEdit();
+                  },
+            onOpenMedia: resolvedMedia == null
+                ? null
+                : () {
+                    Navigator.of(sheetContext).pop();
+                    resolvedMedia();
+                  },
+            onOpenInvites: resolvedInvites == null
+                ? null
+                : () {
+                    Navigator.of(sheetContext).pop();
+                    resolvedInvites();
+                  },
+            topology: topology,
+            onTopology: onTopology,
+            persistent: persistent,
+            onPersistent: onPersistent,
+            onSelect: (seconds) => Navigator.of(sheetContext).pop(seconds),
+          ),
         ),
       );
     },
   );
   return result;
 }
-
-

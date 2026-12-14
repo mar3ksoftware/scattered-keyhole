@@ -203,6 +203,42 @@ class FakeSocketService implements SocketService {
       _record(ChatEvents.groupKickReset, payload);
 
   @override
+  void sendGroupMemberRole(GroupRoleSetPayload payload) =>
+      _record(ChatEvents.groupMemberRole, payload);
+
+  @override
+  void sendGroupAnnounceSet(GroupAnnounceSetPayload payload) =>
+      _record(ChatEvents.groupAnnounceSet, payload);
+
+  @override
+  void sendGroupInviteCreate(GroupInviteCreatePayload payload) =>
+      _record(ChatEvents.groupInviteCreate, payload);
+
+  @override
+  void sendGroupInviteList(GroupInviteListPayload payload) =>
+      _record(ChatEvents.groupInviteList, payload);
+
+  @override
+  void sendGroupInviteRevoke(GroupInviteRevokePayload payload) =>
+      _record(ChatEvents.groupInviteRevoke, payload);
+
+  @override
+  void sendGroupJoin(GroupJoinPayload payload) =>
+      _record(ChatEvents.groupJoin, payload);
+
+  @override
+  void sendGroupJoinRequests(GroupJoinRequestsPayload payload) =>
+      _record(ChatEvents.groupJoinRequests, payload);
+
+  @override
+  void sendGroupJoinDecide(GroupJoinDecidePayload payload) =>
+      _record(ChatEvents.groupJoinDecide, payload);
+
+  @override
+  void sendReport(ReportSendPayload payload) =>
+      _record(ChatEvents.reportSend, payload);
+
+  @override
   void sendCallOffer(CallOfferPayload payload) =>
       _record(ChatEvents.callOffer, payload);
 
@@ -487,6 +523,70 @@ class FakeSocketService implements SocketService {
     return _register(ChatEvents.pollClosed, (data) {
       handler(data! as PollClosedPayload);
     });
+  }
+
+  @override
+  Unsubscribe onGroupInviteCreated(
+    void Function(GroupInviteCreatedPayload payload) handler,
+  ) {
+    return _register(ChatEvents.groupInviteCreated, (data) {
+      handler(data! as GroupInviteCreatedPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onGroupInviteListResult(
+    void Function(GroupInviteListResultPayload payload) handler,
+  ) {
+    return _register(ChatEvents.groupInviteListResult, (data) {
+      handler(data! as GroupInviteListResultPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onGroupJoined(void Function(GroupJoinResultPayload payload) handler) {
+    return _register(ChatEvents.groupJoined, (data) {
+      handler(data! as GroupJoinResultPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onGroupJoinError(void Function(GroupJoinErrorPayload payload) handler) {
+    return _register(ChatEvents.groupJoinError, (data) {
+      handler(data! as GroupJoinErrorPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onGroupJoinRequested(
+    void Function(GroupJoinRequestedPayload payload) handler,
+  ) {
+    return _register(ChatEvents.groupJoinRequested, (data) {
+      handler(data! as GroupJoinRequestedPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onGroupJoinRequestsResult(
+    void Function(GroupJoinRequestsResultPayload payload) handler,
+  ) {
+    return _register(ChatEvents.groupJoinRequestsResult, (data) {
+      handler(data! as GroupJoinRequestsResultPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onGroupJoinDecided(
+    void Function(GroupJoinDecidedPayload payload) handler,
+  ) {
+    return _register(ChatEvents.groupJoinDecided, (data) {
+      handler(data! as GroupJoinDecidedPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onReportAcked(void Function() handler) {
+    return _register(ChatEvents.reportAcked, (_) => handler());
   }
 
   @override

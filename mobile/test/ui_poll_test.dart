@@ -159,7 +159,7 @@ void main() {
 
   Future<void> pumpComposer(
     WidgetTester tester, {
-    Future<bool> Function(String, List<String>)? onSendPoll,
+    Future<bool> Function(String, List<String>, String, List<int>?)? onSendPoll,
     VoiceRecorderController? voiceRecorder,
   }) async {
     await tester.pumpWidget(
@@ -202,12 +202,12 @@ void main() {
   group('PollBubble (C3/C4)', () {
     Future<void> pumpBubble(
       WidgetTester tester, {
-      required Map<String, int> tallies,
+      required Map<String, PollBallot> tallies,
       required bool closed,
-      int? myVote,
+      String? myUsername,
       required bool canVote,
       required bool canClose,
-      void Function(int)? onVote,
+      void Function(PollBallot)? onVote,
       VoidCallback? onClose,
     }) async {
       await tester.pumpWidget(
@@ -220,7 +220,7 @@ void main() {
                   poll: lunchPoll,
                   tallies: tallies,
                   closed: closed,
-                  myVote: myVote,
+                  myUsername: myUsername,
                   canVote: canVote,
                   canClose: canClose,
                   onVote: onVote,
@@ -239,9 +239,9 @@ void main() {
     ) async {
       await pumpBubble(
         tester,
-        tallies: const <String, int>{'alice': 0},
+        tallies: const <String, PollBallot>{'alice': 0},
         closed: false,
-        myVote: null,
+        myUsername: null,
         canVote: true,
         canClose: false,
       );
@@ -258,9 +258,9 @@ void main() {
     testWidgets('our vote row is the highlighted one', (tester) async {
       await pumpBubble(
         tester,
-        tallies: const <String, int>{'me': 1},
+        tallies: const <String, PollBallot>{'me': 1},
         closed: false,
-        myVote: 1,
+        myUsername: 'me',
         canVote: true,
         canClose: false,
       );
@@ -294,9 +294,9 @@ void main() {
     testWidgets('the Poll closed footer only shows once closed', (tester) async {
       await pumpBubble(
         tester,
-        tallies: const <String, int>{},
+        tallies: const <String, PollBallot>{},
         closed: false,
-        myVote: null,
+        myUsername: null,
         canVote: true,
         canClose: false,
       );
@@ -304,9 +304,9 @@ void main() {
 
       await pumpBubble(
         tester,
-        tallies: const <String, int>{},
+        tallies: const <String, PollBallot>{},
         closed: true,
-        myVote: null,
+        myUsername: null,
         canVote: false,
         canClose: false,
       );
@@ -317,9 +317,9 @@ void main() {
       var closed = 0;
       await pumpBubble(
         tester,
-        tallies: const <String, int>{},
+        tallies: const <String, PollBallot>{},
         closed: false,
-        myVote: null,
+        myUsername: null,
         canVote: true,
         canClose: true,
         onClose: () => closed++,
@@ -332,9 +332,9 @@ void main() {
 
       await pumpBubble(
         tester,
-        tallies: const <String, int>{},
+        tallies: const <String, PollBallot>{},
         closed: false,
-        myVote: null,
+        myUsername: null,
         canVote: true,
         canClose: false,
       );
@@ -342,15 +342,15 @@ void main() {
     });
 
     testWidgets('tapping an option reports its index', (tester) async {
-      int? voted;
+      Object? voted;
       await pumpBubble(
         tester,
-        tallies: const <String, int>{},
+        tallies: const <String, PollBallot>{},
         closed: false,
-        myVote: null,
+        myUsername: null,
         canVote: true,
         canClose: false,
-        onVote: (option) => voted = option,
+        onVote: (ballot) => voted = ballot,
       );
 
       await tester.tap(find.text('Sushi'));
@@ -364,9 +364,14 @@ void main() {
     testWidgets('send stays disabled until the poll is valid, then submits', (
       tester,
     ) async {
-      (String, List<String>)? sent;
-      Future<bool> onSendPoll(String question, List<String> options) async {
-        sent = (question, options);
+      (String, List<String>, String, List<int>?)? sent;
+      Future<bool> onSendPoll(
+        String question,
+        List<String> options,
+        String mode,
+        List<int>? correct,
+      ) async {
+        sent = (question, options, mode, correct);
         return true;
       }
 
@@ -393,11 +398,13 @@ void main() {
       expect(sent, isNotNull);
       expect(sent!.$1, 'Lunch?');
       expect(sent!.$2, <String>['Pizza', 'Sushi']);
+      expect(sent!.$3, 'single');
+      expect(sent!.$4, isNull);
       expect(find.byKey(const Key('poll-panel')), findsNothing);
     });
 
     testWidgets('duplicate options keep send disabled', (tester) async {
-      await pumpComposer(tester, onSendPoll: (_, _) async => true);
+      await pumpComposer(tester, onSendPoll: (_, _, _, _) async => true);
       await tester.tap(find.byKey(const Key('poll-toggle-button')));
       await tester.pump();
 
@@ -410,7 +417,7 @@ void main() {
     });
 
     testWidgets('cancel closes the panel and clears the fields', (tester) async {
-      await pumpComposer(tester, onSendPoll: (_, _) async => true);
+      await pumpComposer(tester, onSendPoll: (_, _, _, _) async => true);
       await tester.tap(find.byKey(const Key('poll-toggle-button')));
       await tester.pump();
       await tester.enterText(
@@ -432,7 +439,7 @@ void main() {
     testWidgets('add and remove option rows follow the 2..10 bounds', (
       tester,
     ) async {
-      await pumpComposer(tester, onSendPoll: (_, _) async => true);
+      await pumpComposer(tester, onSendPoll: (_, _, _, _) async => true);
       await tester.tap(find.byKey(const Key('poll-toggle-button')));
       await tester.pump();
 

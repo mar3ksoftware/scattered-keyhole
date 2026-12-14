@@ -4,6 +4,7 @@ export 'e2ee.dart';
 export 'errors.dart';
 export 'group.dart';
 export 'group_call.dart';
+export 'invite.dart';
 export 'json_utils.dart';
 export 'media.dart';
 export 'message.dart';

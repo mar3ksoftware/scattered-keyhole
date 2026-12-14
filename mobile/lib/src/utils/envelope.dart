@@ -177,15 +177,31 @@ String wrapTextEnvelope(String body, [Map<String, dynamic>? reply, int? exp]) {
   return jsonEncode(envelope);
 }
 
-/// Wraps a poll send in the canonical envelope `{t:'poll', q, o, exp?}`
-/// (spec B1). Returns null when the definition fails validation (same rules
-/// as receive).
-String? wrapPollEnvelope(String question, List<String> options, [int? exp]) {
-  final poll = PollDefinition.fromEnvelope({'q': question, 'o': options});
+/// Wraps a poll send in the canonical envelope
+/// `{t:'poll', q, o, m?, c?, exp?}` (spec B1). Returns null when the
+/// definition fails validation (same rules as receive) or a quiz carries
+/// no valid correct answers.
+String? wrapPollEnvelope(
+  String question,
+  List<String> options, [
+  int? exp,
+  String mode = 'single',
+  List<int>? correct,
+]) {
+  final poll = PollDefinition.fromEnvelope({
+    'q': question,
+    'o': options,
+    'm': mode,
+    'c': ?correct,
+  });
   if (poll == null) return null;
+  if (mode == 'quiz' &&
+      (poll.correct == null || poll.correct!.isEmpty)) {
+    return null;
+  }
   return jsonEncode({
     't': 'poll',
-    ...poll.toJson(),
+    ...poll.toEnvelope(),
     'exp': ?exp,
   });
 }

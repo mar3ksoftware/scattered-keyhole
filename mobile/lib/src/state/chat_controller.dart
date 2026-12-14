@@ -39,10 +39,13 @@ import './quick_login.dart';
 import '../net/socket_service.dart';
 import '../utils/conversation_keys.dart';
 import '../utils/envelope.dart';
+import '../utils/invite.dart';
 import '../utils/avatar.dart';
+import '../utils/blocks.dart';
 import '../utils/group_meta.dart';
 import '../utils/mentions.dart';
 import '../utils/pins.dart';
+import '../utils/polls.dart';
 import '../utils/profile.dart';
 import '../utils/purge.dart' as purge;import '../utils/timer.dart';
 import '../utils/uuid.dart';
@@ -169,6 +172,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
         _audioSettings = audioSettings ?? AudioSettings.defaults {
     _e2ee.onKeyReady = _handleE2eeKeyReady;
     unawaited(_loadPrivacyMode());
+    unawaited(loadBlocked());
     unawaited(_avatars.load());
     _listen();
     connect();
@@ -306,12 +310,25 @@ class ChatController extends ChangeNotifier implements AvatarSource {
   /// DM peer → highest `receipt:read` upTo received from them (C2).
   final Map<String, int> _readUpTo = <String, int>{};
 
-  /// Poll tallies per pollId → voter username → chosen option index;
-  /// a later vote from the same voter replaces the earlier one (spec B3).
-  final Map<String, Map<String, int>> _pollTallies = <String, Map<String, int>>{};
+  /// Poll tallies per pollId → voter username → cast ballot (index,
+  /// set or ranking order — Item 12.3); a later vote from the same voter
+  /// replaces the earlier one (spec B3).
+  final Map<String, Map<String, PollBallot>> _pollTallies =
+      <String, Map<String, PollBallot>>{};
 
   /// Poll ids that have been closed (by us optimistically or by a relay).
   final Set<String> _pollsClosed = <String>{};
+
+  /// Item 12.4: device-local block list — never synced, server-blind.
+  List<String> _blocked = <String>[];
+
+  /// Item 12.1: invite metadata per groupId (moderator view; key-less).
+  final Map<String, List<GroupInviteDto>> _groupInvites =
+      <String, List<GroupInviteDto>>{};
+
+  /// Item 12.2: pending join requests per groupId (moderator view).
+  final Map<String, List<GroupJoinRequestDto>> _joinRequests =
+      <String, List<GroupJoinRequestDto>>{};
 
   /// Conversation typing keys → expiry of the last active flag (C1).
   final Map<String, int> _typing = <String, int>{};
@@ -561,16 +578,63 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     return Map<String, Set<String>>.unmodifiable(agg);
   }
 
-  /// Poll tallies for [pollId]: voter username → option index (spec B3).
-  /// Empty when nobody has voted yet.
-  Map<String, int> pollTalliesFor(String pollId) {
+  /// Poll tallies for [pollId]: voter username → cast ballot (spec B3 /
+  /// Item 12.3 — index for single/quiz, index set for multi, full order
+  /// for ranked). Empty when nobody has voted yet.
+  Map<String, PollBallot> pollTalliesFor(String pollId) {
     final tallies = _pollTallies[pollId];
-    if (tallies == null) return const <String, int>{};
-    return Map<String, int>.unmodifiable(tallies);
+    if (tallies == null) return const <String, PollBallot>{};
+    return Map<String, PollBallot>.unmodifiable(tallies);
   }
 
   /// Whether the poll with [pollId] has been closed (spec B3).
   bool isPollClosed(String pollId) => _pollsClosed.contains(pollId);
+
+  // ── Item 12.4: device-local block list ──────────────────────────────
+
+  /// The persisted block list (usernames, this device only).
+  List<String> get blocked => List<String>.unmodifiable(_blocked);
+
+  bool isBlockedUser(String username) => _blocked.contains(username);
+
+  /// Loads the persisted block list; called once at startup. Best-effort:
+  /// without prefs the list simply starts empty.
+  Future<void> loadBlocked() async {
+    try {
+      final loaded = await readBlocked();
+      if (_disposed) return;
+      _blocked = loaded;
+      _notify();
+    } catch (_) {
+      // Best-effort: no prefs access on this platform.
+    }
+  }
+
+  /// Blocks [username]; returns true when the list changed.
+  Future<bool> blockUser(String username) async {
+    try {
+      final next = await addBlocked(username);
+      if (next == null || _disposed) return false;
+      _blocked = next;
+      _notify();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Unblocks [username]; returns true when the list changed.
+  Future<bool> unblockUser(String username) async {
+    try {
+      final next = await removeBlocked(username);
+      if (next == null || _disposed) return false;
+      _blocked = next;
+      _notify();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   static String _unreadKey(ConversationTarget target) =>
       target.isGroup ? 'group:${target.groupId}' : 'dm:${target.username}';
@@ -661,6 +725,8 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _readUpTo.clear();
     _pollTallies.clear();
     _pollsClosed.clear();
+    _groupInvites.clear();
+    _joinRequests.clear();
     _typing.clear();
     _profiles.clear();
     _lastSentReceipt.clear();
@@ -813,6 +879,159 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _socket.sendKickReset(GroupTargetPayload(groupId: groupId, username: username));
   }
 
+  // ── Item 12: invites, joins, roles, announce, reports ──
+
+  /// Creates an invite: the 32-byte key is generated here, only its
+  /// sha256 hash reaches the server, and the built link (with the
+  /// plaintext key) is returned for display/share. Null never happens —
+  /// kept async for wire symmetry with the web client.
+  Future<String> createInvite(
+    String groupId, {
+    int? expiresMs,
+    int? maxUses,
+    bool? approval,
+  }) async {
+    final key = generateInviteKey();
+    _socket.sendGroupInviteCreate(
+      GroupInviteCreatePayload(
+        groupId: groupId,
+        keyHash: inviteKeyHash(key),
+        expiresMs: expiresMs,
+        maxUses: maxUses,
+        approval: approval,
+      ),
+    );
+    return buildInviteLink(groupId, key);
+  }
+
+  /// Invite metadata for [groupId] (empty until a list arrives).
+  List<GroupInviteDto> invitesFor(String groupId) =>
+      List<GroupInviteDto>.unmodifiable(_groupInvites[groupId] ?? const []);
+
+  /// Pending join requests for [groupId] (moderator view).
+  List<GroupJoinRequestDto> joinRequestsFor(String groupId) =>
+      List<GroupJoinRequestDto>.unmodifiable(
+        _joinRequests[groupId] ?? const [],
+      );
+
+  void listInvites(String groupId) {
+    _socket.sendGroupInviteList(GroupInviteListPayload(groupId: groupId));
+  }
+
+  void revokeInvite(String groupId, String inviteId) {
+    _socket.sendGroupInviteRevoke(
+      GroupInviteRevokePayload(groupId: groupId, inviteId: inviteId),
+    );
+  }
+
+  /// Paste-to-join: parses the link, hashes the key client-side and asks
+  /// the server. Returns false when the pasted text is not a link.
+  Future<bool> joinGroupViaLink(String rawLink) async {
+    final parsed = parseInviteLink(rawLink);
+    if (parsed == null) {
+      _showError('That invite link is not valid');
+      return false;
+    }
+    _socket.sendGroupJoin(
+      GroupJoinPayload(room: parsed.room, keyHash: inviteKeyHash(parsed.key)),
+    );
+    return true;
+  }
+
+  void loadJoinRequests(String groupId) {
+    _socket.sendGroupJoinRequests(GroupJoinRequestsPayload(groupId: groupId));
+  }
+
+  /// Approve or reject one queued request; the queue refreshes when the
+  /// relayed decision lands.
+  void decideJoinRequest(String groupId, String username, bool approved) {
+    _socket.sendGroupJoinDecide(
+      GroupJoinDecidePayload(
+        groupId: groupId,
+        username: username,
+        approved: approved,
+      ),
+    );
+  }
+
+  /// Fixed roles: admin-only on the server; the snapshot comes back over
+  /// `group:created`/`group:updated`.
+  void setMemberRole(String groupId, String username, String role) {
+    _socket.sendGroupMemberRole(
+      GroupRoleSetPayload(groupId: groupId, username: username, role: role),
+    );
+  }
+
+  /// Announce-channel toggle (owner/admin only on the server).
+  void setAnnounceOnly(String groupId, bool enabled) {
+    _socket.sendGroupAnnounceSet(
+      GroupAnnounceSetPayload(groupId: groupId, enabled: enabled),
+    );
+  }
+
+  /// Sends a hashed abuse report; the ack is generic (no oracle).
+  void sendReport(ReportSendPayload payload) {
+    _socket.sendReport(payload);
+  }
+
+  void _handleInviteListResult(GroupInviteListResultPayload payload) {
+    _groupInvites[payload.groupId] = payload.invites;
+    _notify();
+  }
+
+  void _handleJoinRequested(GroupJoinRequestedPayload payload) {
+    final existing = _joinRequests.putIfAbsent(
+      payload.groupId,
+      () => <GroupJoinRequestDto>[],
+    );
+    if (existing.any((request) => request.username == payload.username)) return;
+    existing.add(
+      GroupJoinRequestDto(
+        userId: payload.userId,
+        username: payload.username,
+        inviteId: payload.inviteId,
+        requestedAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    _notify();
+  }
+
+  void _handleJoinRequestsResult(GroupJoinRequestsResultPayload payload) {
+    _joinRequests[payload.groupId] = payload.requests;
+    _notify();
+  }
+
+  void _handleJoinResult(GroupJoinResultPayload payload) {
+    // 'member': the group snapshot already carries membership.
+    if (payload.status == 'pending') {
+      _showError('Join request sent — waiting for moderator approval');
+    }
+  }
+
+  void _handleJoinError(GroupJoinErrorPayload payload) {
+    const reasons = <String, String>{
+      'invalid_key': 'That invite link is not valid',
+      'expired': 'This invite has expired',
+      'revoked': 'This invite was revoked',
+      'exhausted': 'This invite has already been used up',
+      'full': 'This group is full',
+      'rate_limited': 'Too many attempts — wait a minute and try again',
+    };
+    _showError(reasons[payload.reason] ?? reasons['invalid_key']!);
+  }
+
+  void _handleJoinDecided(GroupJoinDecidedPayload payload) {
+    _showError(
+      payload.approved
+          ? 'Your join request was approved'
+          : 'Your join request was declined',
+    );
+  }
+
+  void _handleReportAcked() {
+    _showError('Report received');
+  }
+
   /// One sweep of the expiry timer (spec C); exposed for tests with a fake
   /// clock.
   void purgeExpired(int nowMs) {
@@ -885,6 +1104,12 @@ class ChatController extends ChangeNotifier implements AvatarSource {
   Future<bool> _sendEncrypted(String toUsername, String plaintext) async {
     final me = _me;
     if (me == null || toUsername == me.username) return false;
+    // Item 12.4: outbound DMs to a blocked user are refused (group
+    // messages still go through — only their inbound copy is dropped).
+    if (_blocked.contains(toUsername)) {
+      _showError('You blocked $toUsername. Unblock them to send messages.');
+      return false;
+    }
     try {
       final ready = await _e2ee.waitForSharedKey(
         toUsername,
@@ -1397,18 +1622,21 @@ class ChatController extends ChangeNotifier implements AvatarSource {
 
   // ── Polls (spec B) ─────────────────────────────────────────────────────
 
-  /// Sends a poll in the canonical `{t:'poll', q, o}` envelope through the
-  /// normal `message:send` path; invalid definitions send nothing (B1).
+  /// Sends a poll in the canonical `{t:'poll', q, o, m?, c?}` envelope
+  /// through the normal `message:send` path; invalid definitions send
+  /// nothing (B1 / Item 12.3).
   Future<bool> sendPoll(
     String toUsername,
     String question,
-    List<String> options,
-  ) {
+    List<String> options, {
+    String mode = 'single',
+    List<int>? correct,
+  }) {
     final exp = expForTimer(
       _effectiveTimerFor(ConversationTarget.dm(toUsername)),
       DateTime.now().millisecondsSinceEpoch,
     );
-    final envelope = wrapPollEnvelope(question, options, exp);
+    final envelope = wrapPollEnvelope(question, options, exp, mode, correct);
     if (envelope == null) return Future<bool>.value(false);
     return _sendEncrypted(toUsername, envelope);
   }
@@ -1417,38 +1645,48 @@ class ChatController extends ChangeNotifier implements AvatarSource {
   Future<bool> sendGroupPoll(
     String groupId,
     String question,
-    List<String> options,
-  ) {
+    List<String> options, {
+    String mode = 'single',
+    List<int>? correct,
+  }) {
     final exp = expForTimer(
       _effectiveTimerFor(ConversationTarget.group(groupId)),
       DateTime.now().millisecondsSinceEpoch,
     );
-    final envelope = wrapPollEnvelope(question, options, exp);
+    final envelope = wrapPollEnvelope(question, options, exp, mode, correct);
     if (envelope == null) return Future<bool>.value(false);
     return _sendGroupEncrypted(groupId, envelope);
   }
 
-  /// Optimistically records our vote on [pollId] and emits `poll:vote`
-  /// (B3); a `message_rejected` restores the previous choice. Unknown or
-  /// tombstoned polls, out-of-range options and closed polls are refused.
-  void votePoll(ConversationTarget target, String pollId, int option) {
+  /// Optimistically records our ballot on [pollId] and emits `poll:vote`
+  /// (B3 / Item 12.3); a `message_rejected` restores the previous choice.
+  /// Unknown or tombstoned polls, invalid ballot shapes and closed polls
+  /// are refused.
+  void votePoll(ConversationTarget target, String pollId, PollBallot ballot) {
     final me = _me;
     if (me == null) return;
     final context = _pollContext(pollId);
     final poll = context?.poll;
     if (context == null || poll == null || context.deleted) return;
-    if (option < 0 || option >= poll.options.length) return;
+    final mode = poll.mode;
+    if (!validateBallot(mode, poll.options.length, ballot)) return;
     if (_pollsClosed.contains(pollId)) return;
 
     final previous = _pollTallies[pollId]?[me.username];
     _enqueueOp(() => _setPollVote(pollId, me.username, previous));
-    _setPollVote(pollId, me.username, option);
+    _setPollVote(pollId, me.username, ballot);
     _socket.sendPollVote(
       PollVotePayload(
         to: target.isDm ? target.username : null,
         groupId: target.isGroup ? target.groupId : null,
         pollId: pollId,
-        option: option,
+        option: mode == 'multi' || mode == 'ranked'
+            ? null
+            : (ballot as int),
+        options: mode == 'multi'
+            ? (ballot as List).cast<int>()
+            : null,
+        order: mode == 'ranked' ? (ballot as List).cast<int>() : null,
       ),
     );
   }
@@ -1497,18 +1735,19 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     };
   }
 
-  /// Applies one vote: a null option removes the voter's previous choice
+  /// Applies one ballot: a null removes the voter's previous choice
   /// (rollback), otherwise the last write wins (B3).
-  void _setPollVote(String pollId, String username, int? option) {
-    if (option == null) {
+  void _setPollVote(String pollId, String username, PollBallot? ballot) {
+    if (ballot == null) {
       final tallies = _pollTallies[pollId];
       if (tallies == null || tallies.remove(username) == null) return;
       _notify();
       return;
     }
-    final tallies = _pollTallies.putIfAbsent(pollId, () => <String, int>{});
-    if (tallies[username] == option) return;
-    tallies[username] = option;
+    final tallies =
+        _pollTallies.putIfAbsent(pollId, () => <String, PollBallot>{});
+    if (tallies[username] == ballot) return;
+    tallies[username] = ballot;
     _notify();
   }
 
@@ -1524,7 +1763,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
   }
 
   /// `poll:voted` relay — every validity rule is re-checked locally because
-  /// the server relays blindly (B3).
+  /// the server relays blindly (B3 / Item 12.3).
   void _handlePollVoted(PollVotedPayload payload) {
     final context = _pollContext(payload.pollId);
     final poll = context?.poll;
@@ -1532,8 +1771,11 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     if (_pollsClosed.contains(payload.pollId)) return;
     // Our own vote was applied optimistically before the relay excluded us.
     if (payload.u == _me?.username) return;
-    if (payload.option < 0 || payload.option >= poll.options.length) return;
-    _setPollVote(payload.pollId, payload.u, payload.option);
+    final mode = poll.mode;
+    final ballot = pollBallotFromWire(mode, payload.ballotJson);
+    if (ballot == null) return;
+    if (!validateBallot(mode, poll.options.length, ballot)) return;
+    _setPollVote(payload.pollId, payload.u, ballot);
   }
 
   /// `poll:closed` relay — only the poll author's close is applied (B3).
@@ -2922,11 +3164,15 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       _applyDeleted(targetId, false);
     });
     _applyDeleted(targetId, true);
+    final me = _me;
     _socket.sendDelete(
       MessageDeletePayload(
         to: target.isDm ? target.username : null,
         groupId: target.isGroup ? target.groupId : null,
         targetId: targetId,
+        // Item 12.2: group deletes carry the declared author; the relay
+        // cross-checks it against remembered authorship.
+        from: target.isGroup ? me?.username : null,
       ),
     );
   }
@@ -3194,6 +3440,14 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       _socket.onProfileUpdated(_handleProfileUpdated),
       _socket.onPollVoted(_handlePollVoted),
       _socket.onPollClosed(_handlePollClosed),
+      _socket.onGroupInviteCreated((_) {}),
+      _socket.onGroupInviteListResult(_handleInviteListResult),
+      _socket.onGroupJoined(_handleJoinResult),
+      _socket.onGroupJoinError(_handleJoinError),
+      _socket.onGroupJoinRequested(_handleJoinRequested),
+      _socket.onGroupJoinRequestsResult(_handleJoinRequestsResult),
+      _socket.onGroupJoinDecided(_handleJoinDecided),
+      _socket.onReportAcked(_handleReportAcked),
       _socket.onGroupUpdated(_handleGroupUpdated),
       _socket.onNotifPrefsResult(_handleNotifPrefsResult),
       _socket.onStarredResult(_handleStarredResult),
@@ -3526,6 +3780,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
   void _handlePrivateMessage(PrivateMessage message) {
     final me = _me;
     final isOwn = me != null && message.from == me.userId;
+    // Item 12.4: drop inbound traffic from blocked senders before any
+    // decryption work — the ciphertext never reaches the store.
+    if (!isOwn && _blocked.contains(message.fromUsername)) return;
     // Our own echoed message is encrypted with the recipient's shared key,
     // not with our self key.
     final decryptWith = isOwn ? message.toUsername : message.fromUsername;
@@ -4022,6 +4279,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
   void _handleGroupMessage(GroupMessage message) {
     final me = _me;
     if (me == null) return;
+    // Item 12.4: drop inbound group messages from blocked senders.
+    final isOwnEarly = message.from == me.userId;
+    if (!isOwnEarly && _blocked.contains(message.fromUsername)) return;
 
     GroupCiphertext? myEntry;
     for (final entry in message.ciphertexts) {

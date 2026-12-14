@@ -5,6 +5,7 @@ import '../../state/chat_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/connection_status.dart';
 import '../widgets/create_group_sheet.dart';
+import '../widgets/join_group_sheet.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mobile_settings_sheet.dart';
 import '../widgets/pinned_messages_sheet.dart';
@@ -413,6 +414,37 @@ class _ConversationListState extends State<ConversationList> {
             ),
           ),
         ),
+        // Item 12.1: paste-to-join entry point.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: SizedBox(
+            height: 40,
+            width: double.infinity,
+            child: Material(
+              color: AppColors.fill,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: _showJoinGroupSheet,
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.login, size: 16, color: AppColors.textSecondary),
+                    SizedBox(width: 6),
+                    Text(
+                      'Join a group',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
         Expanded(
           child: groups.isEmpty
               ? const EmptyState(
@@ -561,6 +593,10 @@ class _ConversationListState extends State<ConversationList> {
 
   void _showCreateGroupSheet() {
     showCreateGroupSheet(context, controller: widget.controller);
+  }
+
+  void _showJoinGroupSheet() {
+    showJoinGroupSheet(context, controller: widget.controller);
   }
 }
 

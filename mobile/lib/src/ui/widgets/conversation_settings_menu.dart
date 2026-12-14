@@ -17,6 +17,7 @@ class ConversationSettingsMenu extends StatelessWidget {
     this.canEditGroup = false,
     this.onEditGroup,
     this.onOpenMedia,
+    this.onOpenInvites,
     this.topology,
     this.onTopology,
     this.persistent,
@@ -36,6 +37,10 @@ class ConversationSettingsMenu extends StatelessWidget {
 
   /// Item 11.3: opens the conversation's media gallery; null hides it.
   final VoidCallback? onOpenMedia;
+
+  /// Item 12.1: opens the invite manager; provided for moderator+ in
+  /// groups, null hides the entry.
+  final VoidCallback? onOpenInvites;
 
   /// Current call topology for group conversations; null hides the section.
   final String? topology;
@@ -100,6 +105,12 @@ class ConversationSettingsMenu extends StatelessWidget {
             key: const Key('media-gallery-button'),
             onPressed: onOpenMedia,
             child: const Text('Media & files'),
+          ),
+        if (onOpenInvites != null)
+          TextButton(
+            key: const Key('invites-button'),
+            onPressed: onOpenInvites,
+            child: const Text('Invites'),
           ),
         if (canEditGroup)
           TextButton(

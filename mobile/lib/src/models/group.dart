@@ -9,6 +9,7 @@ class GroupMember {
     required this.username,
     required this.isAdmin,
     this.displayName,
+    this.role,
   });
 
   factory GroupMember.fromJson(Map<String, dynamic> json) {
@@ -19,6 +20,9 @@ class GroupMember {
       displayName: json['displayName'] is String
           ? json['displayName'] as String
           : null,
+      // Item 12.2: fixed roles; older servers omit the field (derived at
+      // the GroupInfo level from creator/isAdmin instead).
+      role: json['role'] is String ? json['role'] as String : null,
     );
   }
 
@@ -29,6 +33,10 @@ class GroupMember {
   /// Optional profile display name; falls back to [username] when absent.
   final String? displayName;
 
+  /// Item 12.2: `'owner' | 'admin' | 'moderator' | 'member'`, null on
+  /// pre-item-12 servers (derive from creator / [isAdmin] instead).
+  final String? role;
+
   String get displayNameOrUsername => displayName ?? username;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -36,6 +44,7 @@ class GroupMember {
     'username': username,
     'isAdmin': isAdmin,
     if (displayName != null) 'displayName': displayName,
+    if (role != null) 'role': role,
   };
 
   @override
@@ -44,11 +53,12 @@ class GroupMember {
         other.userId == userId &&
         other.username == username &&
         other.isAdmin == isAdmin &&
-        other.displayName == displayName;
+        other.displayName == displayName &&
+        other.role == role;
   }
 
   @override
-  int get hashCode => Object.hash(userId, username, isAdmin, displayName);
+  int get hashCode => Object.hash(userId, username, isAdmin, displayName, role);
 }
 
 /// Mirrors `GroupInfo` from the backend contract.
@@ -63,6 +73,7 @@ class GroupInfo {
     this.disappearing = 0,
     this.persistent = false,
     this.topology = CallTopology.mesh,
+    this.announceOnly = false,
   });
 
   factory GroupInfo.fromJson(Map<String, dynamic> json) {
@@ -80,6 +91,7 @@ class GroupInfo {
       disappearing: readInt(json['disappearing']),
       persistent: json['persistent'] == true,
       topology: CallTopology.normalize(json['topology']),
+      announceOnly: json['announceOnly'] == true,
     );
   }
 
@@ -102,6 +114,9 @@ class GroupInfo {
   /// [CallTopology.sfu]. Older servers omit it and normalise to mesh.
   final String topology;
 
+  /// Item 12.3: announce channel — only owner/admin may post when set.
+  final bool announceOnly;
+
   List<String> get memberUsernames =>
       members.map((member) => member.username).toList(growable: false);
 
@@ -122,6 +137,7 @@ class GroupInfo {
     'disappearing': disappearing,
     'persistent': persistent,
     'topology': topology,
+    'announceOnly': announceOnly,
   };
 
   GroupInfo copyWith({
@@ -134,6 +150,7 @@ class GroupInfo {
     int? disappearing,
     bool? persistent,
     String? topology,
+    bool? announceOnly,
   }) {
     return GroupInfo(
       groupId: groupId ?? this.groupId,
@@ -145,6 +162,7 @@ class GroupInfo {
       disappearing: disappearing ?? this.disappearing,
       persistent: persistent ?? this.persistent,
       topology: topology ?? this.topology,
+      announceOnly: announceOnly ?? this.announceOnly,
     );
   }
 
@@ -159,6 +177,7 @@ class GroupInfo {
         other.disappearing == disappearing &&
         other.persistent == persistent &&
         other.topology == topology &&
+        other.announceOnly == announceOnly &&
         _membersEqual(other.members, members);
   }
 
@@ -180,8 +199,39 @@ class GroupInfo {
     disappearing,
     persistent,
     topology,
+    announceOnly,
     Object.hashAll(members),
   );
+}
+
+/// Item 12.2: effective role of [username] in [group] — prefers the wire
+/// `role` field and falls back to creator/admin derivation for older
+/// servers. Returns `null` for non-members.
+String? groupRoleOf(GroupInfo group, String? username) {
+  if (username == null) return null;
+  final member = group.members.firstWhere(
+    (entry) => entry.username == username,
+    orElse: () => const GroupMember(
+      userId: '',
+      username: '',
+      isAdmin: false,
+    ),
+  );
+  if (member.username.isEmpty) return null;
+  final role = member.role;
+  if (role != null) return role;
+  // `createdBy` carries the owner's userId on the wire.
+  if (member.userId == group.createdBy) return 'owner';
+  return member.isAdmin ? 'admin' : 'member';
+}
+
+/// Whether [username] is at least [minimum] in [group]
+/// (`member < moderator < admin < owner`).
+bool groupRoleAtLeast(GroupInfo group, String? username, String minimum) {
+  const order = <String, int>{'member': 0, 'moderator': 1, 'admin': 2, 'owner': 3};
+  final role = groupRoleOf(group, username);
+  if (role == null) return false;
+  return (order[role] ?? -1) >= (order[minimum] ?? 99);
 }
 
 /// Outbound `group:create` payload.

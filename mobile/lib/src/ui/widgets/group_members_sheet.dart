@@ -86,6 +86,22 @@ class _GroupMembersSheetState extends State<GroupMembersSheet> {
               (member) => member.userId == me?.userId && member.isAdmin,
             );
             final isOwner = group.createdBy == me?.userId;
+            // Item 12.2: moderator+ may add members directly; the fixed
+            // moderator role is granted and revoked by admins only.
+            final isModerator = groupRoleAtLeast(
+              group,
+              me?.username,
+              'moderator',
+            );
+            String badgeFor(GroupMember member) {
+              final role = groupRoleOf(group, member.username);
+              return switch (role) {
+                'owner' => 'owner',
+                'admin' => 'admin',
+                'moderator' => 'moderator',
+                _ => '',
+              };
+            }
             final tally = controller.kickTallyFor(group.groupId);
             final voteActive = tally != null && tally.status == 'active';
             final query = _searchController.text.trim().toLowerCase();
@@ -183,8 +199,29 @@ class _GroupMembersSheetState extends State<GroupMembersSheet> {
                               }
                             }
                           : null,
+                      roleLabel: badgeFor(member),
+                      // Item 12.2: admins grant and revoke the fixed
+                      // moderator role (never on owner or themselves).
+                      roleActionLabel:
+                          isAdmin &&
+                              member.userId != group.createdBy &&
+                              member.username != me?.username
+                          ? (badgeFor(member) == 'moderator' ? 'Unmod' : 'Make mod')
+                          : null,
+                      onRoleAction:
+                          isAdmin &&
+                              member.userId != group.createdBy &&
+                              member.username != me?.username
+                          ? () => controller.setMemberRole(
+                              group.groupId,
+                              member.username,
+                              badgeFor(member) == 'moderator'
+                                  ? 'member'
+                                  : 'moderator',
+                            )
+                          : null,
                     ),
-                  if (isAdmin) ...[
+                  if (isModerator) ...[
                     const SizedBox(height: 16),
                     const Text(
                       'ADD MEMBER',
@@ -324,6 +361,9 @@ class _MemberRow extends StatelessWidget {
     required this.onVote,
     this.promoteLabel,
     this.onPromoteDemote,
+    this.roleLabel = '',
+    this.roleActionLabel,
+    this.onRoleAction,
     this.avatar,
   });
 
@@ -336,8 +376,22 @@ class _MemberRow extends StatelessWidget {
   final String? promoteLabel;
   final VoidCallback? onPromoteDemote;
 
+  /// Item 12.2: derived role badge (`owner`/`admin`/`moderator`); empty
+  /// hides it.
+  final String roleLabel;
+
+  /// Item 12.2: `Make mod` / `Unmod` affordance for admins.
+  final String? roleActionLabel;
+  final VoidCallback? onRoleAction;
+
   /// E2EE avatar (item 10.1) leading the row.
   final Widget? avatar;
+
+  Color get _badgeColor => switch (roleLabel) {
+    'owner' => AppColors.warning,
+    'moderator' => AppColors.online,
+    _ => AppColors.accentSoft,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -378,14 +432,42 @@ class _MemberRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  member.displayNameOrUsername,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textPrimary,
-                  ),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        member.displayNameOrUsername,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    // Role badge rides with the name so the trailing
+                    // action buttons never push the row over width.
+                    if (roleLabel.isNotEmpty)
+                      Container(
+                        margin: const EdgeInsets.only(left: 6),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _badgeColor.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          roleLabel,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: _badgeColor,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
                 if (member.displayName != null &&
                     member.displayName != member.username)
@@ -400,25 +482,27 @@ class _MemberRow extends StatelessWidget {
               ],
             ),
           ),
-          if (member.isAdmin)
-            Container(
-              margin: const EdgeInsets.only(left: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppColors.accentTint,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: const Text(
-                'admin',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.accentSoft,
-                ),
+          if (roleActionLabel != null && onRoleAction != null)
+            IconButton(
+              key: const Key('role-action-button'),
+              tooltip: roleActionLabel,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              onPressed: onRoleAction,
+              icon: Icon(
+                roleActionLabel == 'Make mod'
+                    ? Icons.add_moderator_outlined
+                    : Icons.remove_moderator_outlined,
+                size: 20,
+                color: AppColors.online,
               ),
             ),
           if (promoteLabel != null && onPromoteDemote != null)
             TextButton(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
               onPressed: onPromoteDemote,
               child: Text(promoteLabel!),
             ),
