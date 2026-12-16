@@ -31,14 +31,16 @@ jobs:
   build-unix:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.release.tag_name || inputs.tag }}
 
       - name: Install Linux desktop deps
         # audioplayers_linux's CMake pkg_check_modules needs the
-        # gstreamer-1.0 / gstreamer-app-1.0 / gstreamer-audio-1.0 .pc files.
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base
+        # gstreamer-1.0 / gstreamer-app-1.0 / gstreamer-audio-1.0 .pc files,
+        # and libpulse-dev makes flutter_webrtc's CMake find PulseAudio so
+        # it stops warning about disabled system-audio loopback capture.
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base libpulse-dev
 
       - uses: subosito/flutter-action@v2
         with:
@@ -80,7 +82,7 @@ jobs:
 
           # AppImage: wrap the bundle in an AppDir and run appimagetool.
           APPDIR="Scattered-Keyhole-$TAG.AppDir"
-          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/metainfo" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
           cp -a build/linux/x64/release/bundle/. "$APPDIR/usr/bin/"
           cat > "$APPDIR/Scattered-Keyhole.desktop" <<DESKTOP
           [Desktop Entry]
@@ -91,6 +93,35 @@ jobs:
           Categories=Network;Chat;
           DESKTOP
           cp "$APPDIR/Scattered-Keyhole.desktop" "$APPDIR/usr/share/applications/"
+          # AppStream metadata so appimagetool stops warning about the
+          # missing upstream record for the AppImage. The file name must
+          # match the component id or appstreamcli reports a cid mismatch.
+          cat > "$APPDIR/usr/share/metainfo/com.mar3ksoftware.scatteredkeyhole.appdata.xml" <<APPDATA
+          <?xml version="1.0" encoding="UTF-8"?>
+          <component type="desktop-application">
+            <id>com.mar3ksoftware.scatteredkeyhole</id>
+            <name>Scattered Keyhole</name>
+            <summary>Privacy-first end-to-end encrypted messenger</summary>
+            <metadata_license>CC0-1.0</metadata_license>
+            <project_license>AGPL-3.0-only</project_license>
+            <description>
+              <p>Scattered Keyhole is a privacy-first communicator with
+              end-to-end encrypted chats, groups and calls. The server relays
+              ciphertext only and keeps no message history.</p>
+            </description>
+            <launchable type="desktop-id">Scattered-Keyhole.desktop</launchable>
+            <url type="homepage">https://github.com/mar3ksoftware/scattered-keyhole</url>
+            <url type="bugtracker">https://github.com/mar3ksoftware/scattered-keyhole/issues</url>
+            <developer id="com.mar3ksoftware">
+              <name>mar3ksoftware</name>
+            </developer>
+            <content_rating type="oars-1.1"/>
+            <categories>
+              <category>Network</category>
+              <category>InstantMessaging</category>
+            </categories>
+          </component>
+          APPDATA
           # Provide a valid icon at the top level so appimagetool accepts .DirIcon.
           ICON="$APPDIR/scattered-keyhole.png"
           if [ -f "$APPDIR/usr/bin/data/flutter_assets/assets/icon.png" ]; then

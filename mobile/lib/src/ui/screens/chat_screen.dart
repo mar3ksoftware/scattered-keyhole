@@ -300,9 +300,8 @@ class _ChatScreenState extends State<ChatScreen> {
   /// user hits Send with the caption. A cancelled picker returns true
   /// (nothing to do, no error to show).
   Future<bool> _attach() async {
-    final picked = await FilePicker.platform.pickFiles(
+    final files = await FilePicker.pickFiles(
       type: FileType.custom,
-      allowMultiple: true,
       allowedExtensions: const <String>[
         'jpg',
         'jpeg',
@@ -325,13 +324,16 @@ class _ChatScreenState extends State<ChatScreen> {
         'odt',
         'zip',
       ],
-      withData: true,
     );
-    if (picked == null || picked.files.isEmpty) return true;
+    if (files.isEmpty) return true;
     final additions = <StagedAttachment>[];
-    for (final file in picked.files) {
-      final bytes = file.bytes;
-      if (bytes == null) return false;
+    for (final file in files) {
+      final Uint8List bytes;
+      try {
+        bytes = await file.readAsBytes();
+      } on Exception {
+        return false;
+      }
       additions.add((
         bytes: bytes,
         mime: mimeForFileName(file.name) ?? '',
