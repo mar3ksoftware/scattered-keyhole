@@ -5,6 +5,8 @@
 // own; the pipeline (crop/resize/re-encode/encrypt/upload) runs inside
 // controller.setAvatar and failures surface through the app error banner.
 
+import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
@@ -23,14 +25,17 @@ class AvatarSettingsPanel extends StatefulWidget {
 
 class _AvatarSettingsPanelState extends State<AvatarSettingsPanel> {
   Future<void> _choosePhoto() async {
-    final picked = await FilePicker.platform.pickFiles(
+    final picked = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const <String>['jpg', 'jpeg', 'png', 'webp'],
-      withData: true,
     );
-    if (picked == null || picked.files.isEmpty) return;
-    final bytes = picked.files.first.bytes;
-    if (bytes == null) return;
+    if (picked == null) return;
+    final Uint8List bytes;
+    try {
+      bytes = await picked.readAsBytes();
+    } on Exception {
+      return;
+    }
     await widget.controller.setAvatar(bytes);
     if (mounted) setState(() {});
   }

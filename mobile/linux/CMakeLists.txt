@@ -13,6 +13,15 @@ set(APPLICATION_ID "com.mar3ksoftware.private_chat_mobile")
 # versions of CMake.
 cmake_policy(SET CMP0063 NEW)
 
+# media_kit_libs_linux still calls the long-superseded make_directory()
+# command (unfixed upstream), which recent CMake versions report as a
+# deprecation warning on every fresh configure. Shadow the built-in with its
+# documented replacement — identical semantics — so plugin subdirectories
+# pick up the warning-free form.
+macro(make_directory)
+  file(MAKE_DIRECTORY ${ARGN})
+endmacro()
+
 # Load bundled libraries from the lib/ directory relative to the binary.
 set(CMAKE_INSTALL_RPATH "$ORIGIN/lib")
 
@@ -42,6 +51,11 @@ endif()
 function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_features(${TARGET} PUBLIC cxx_std_14)
   target_compile_options(${TARGET} PRIVATE -Wall -Werror)
+  # flutter_webrtc keeps g_host_messenger alive only for its _WIN32 read
+  # path, so newer clang (23+) reports it as set-but-unused under -Wall and
+  # -Werror turns that into a hard build failure on Linux. GCC never warns
+  # here and accepts the -Wno form silently, so this is safe everywhere.
+  target_compile_options(${TARGET} PRIVATE -Wno-unused-but-set-global)
   target_compile_options(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-O3>")
   target_compile_definitions(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:NDEBUG>")
 endfunction()
