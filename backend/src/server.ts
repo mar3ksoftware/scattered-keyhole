@@ -7,6 +7,7 @@ import type { AbuseReportStore } from './abuse-report-store';
 import type { AccountStore } from './account-store';
 import type { LivekitConfig } from './config';
 import type { DmSettingsStore } from './dm-settings-store';
+import { GroupCallHandState } from './group-call-hand';
 import { GroupCallRoster } from './group-call-roster';
 import type { GroupInvite, GroupInviteStore } from './group-invite-store';
 import type { GroupStore } from './group-store';
@@ -33,7 +34,9 @@ import type { UserDirectory } from './user-directory';
 import type { UserRegistry } from './user-registry';
 import {
   validateCallAnswerPayload,
+  validateCallChatPayload,
   validateCallEndPayload,
+  validateCallHandPayload,
   validateCallIcePayload,
   validateCallOfferPayload,
   validateCallRejectPayload,
@@ -41,8 +44,11 @@ import {
   validateE2eePublicKeyPayload,
   validateGroupAnnounceSetPayload,
   validateGroupCallAnswerPayload,
+  validateGroupCallChatPayload,
+  validateGroupCallHandPayload,
   validateGroupCallIcePayload,
   validateGroupCallJoinPayload,
+  validateGroupCallKeyPayload,
   validateGroupCallLeavePayload,
   validateGroupCallOfferPayload,
   validateGroupCallSfuTokenPayload,
@@ -179,6 +185,9 @@ export function createServer(
   // Who is currently in a mesh call, per room. SFU rooms track membership on
   // the media server, so nothing is recorded for them here.
   const groupCallRoster = new GroupCallRoster();
+
+  // Item 13: raised-hand state per room (mesh + SFU), also memory-only.
+  const groupCallHands = new GroupCallHandState();
 
   // Last relayed typing event per (sender, target, active). Duplicate bursts
   // inside the debounce window collapse; keys are pruned once the map grows.
@@ -2626,6 +2635,7 @@ export function createServer(
           peers: peers
             .filter((peerId) => peerId !== sender.userId)
             .map((peerId) => ({ userId: peerId, username: memberUsername(group, peerId) })),
+          hands: groupCallHands.hands(groupId),
         });
         return;
       }
@@ -2644,6 +2654,7 @@ export function createServer(
           userId: peerId,
           username: memberUsername(group, peerId),
         })),
+        hands: groupCallHands.hands(groupId),
       });
 
       // Everyone else learns about the new participant so their UI can show
@@ -2688,6 +2699,7 @@ export function createServer(
       }
 
       if (!groupCallRoster.remove(groupId, sender.userId)) return;
+      groupCallHands.remove(groupId, sender.userId);
 
       for (const member of group.members) {
         io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_CALL_LEFT, {
@@ -2871,6 +2883,12 @@ export function createServer(
           url: livekit.livekitUrl,
           token: jwt,
         });
+        // Item 13: SFU joiners never receive a roster, so hand state ships
+        // as its own snapshot right after the credentials.
+        socket.emit(EVENTS.SERVER.GROUP_CALL_HAND_STATE, {
+          groupId: String(groupId),
+          hands: groupCallHands.hands(groupId),
+        });
         logger.info({ groupId }, 'sfu token issued');
       } catch (err) {
         logger.error({ groupId, err }, 'sfu token mint failed');
@@ -2878,6 +2896,167 @@ export function createServer(
           message: 'SFU calls are not configured on this server.',
         });
       }
+    });
+
+    // ── Item 13: in-call chat — pure relay, never stored or queued ──
+    socket.on(EVENTS.CLIENT.CALL_CHAT, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateCallChatPayload(payload);
+      if (!valResult.success) return;
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+      const target = userRegistry.getUserByUsername(valResult.data.to);
+      if (target === undefined) return;
+      const relay = {
+        from: sender.userId,
+        fromUsername: sender.username,
+        ciphertext: valResult.data.ciphertext,
+        iv: valResult.data.iv,
+        at: Date.now(),
+      };
+      // Echo to the sender so both sides render from the same event; an
+      // offline target simply has no socket in the room and never receives
+      // it — nothing is persisted anywhere.
+      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_CHAT, relay);
+      socket.emit(EVENTS.SERVER.CALL_CHAT, relay);
+    });
+
+    socket.on(EVENTS.CLIENT.GROUP_CALL_CHAT, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateGroupCallChatPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+      const groupId = GroupId(valResult.data.groupId);
+      const group = groupStore.getGroup(groupId);
+      if (group === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Group not found' });
+        return;
+      }
+      if (!group.members.some((m) => m.userId === sender.userId)) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'You are not a member of this group' });
+        return;
+      }
+      const relay = {
+        groupId: String(groupId),
+        from: sender.userId,
+        fromUsername: sender.username,
+        ciphertexts: valResult.data.ciphertexts,
+        at: Date.now(),
+      };
+      for (const member of group.members) {
+        if (member.userId === sender.userId) continue;
+        io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_CALL_CHAT, relay);
+      }
+      socket.emit(EVENTS.SERVER.GROUP_CALL_CHAT, relay);
+    });
+
+    // ── Item 13: raise-hand — ephemeral boolean state, topology-agnostic ──
+    socket.on(EVENTS.CLIENT.CALL_HAND, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateCallHandPayload(payload);
+      if (!valResult.success) return;
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+      const target = userRegistry.getUserByUsername(valResult.data.to);
+      if (target === undefined) return;
+      const relay = {
+        from: sender.userId,
+        fromUsername: sender.username,
+        raised: valResult.data.raised,
+      };
+      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_HAND, relay);
+      socket.emit(EVENTS.SERVER.CALL_HAND, relay);
+    });
+
+    socket.on(EVENTS.CLIENT.GROUP_CALL_HAND, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateGroupCallHandPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+      const groupId = GroupId(valResult.data.groupId);
+      const group = groupStore.getGroup(groupId);
+      if (group === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Group not found' });
+        return;
+      }
+      if (!group.members.some((m) => m.userId === sender.userId)) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'You are not a member of this group' });
+        return;
+      }
+      // Repeat toggles that don't change state skip the fan-out; joiners
+      // still learn the current set from roster / hand_state snapshots.
+      if (!groupCallHands.set(groupId, sender.userId, valResult.data.raised)) return;
+      for (const member of group.members) {
+        io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_CALL_HAND, {
+          groupId: String(groupId),
+          from: sender.userId,
+          fromUsername: sender.username,
+          raised: valResult.data.raised,
+        });
+      }
+      logger.debug({ groupId, userId: sender.userId }, 'group call hand toggled');
+    });
+
+    // ── Item 13: transient SFU media-key distribution — relay-only ──
+    socket.on(EVENTS.CLIENT.GROUP_CALL_KEY, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateGroupCallKeyPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+      const groupId = GroupId(valResult.data.groupId);
+      const group = groupStore.getGroup(groupId);
+      if (group === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Group not found' });
+        return;
+      }
+      if (!group.members.some((m) => m.userId === sender.userId)) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'You are not a member of this group' });
+        return;
+      }
+      const relay = {
+        groupId: String(groupId),
+        from: sender.userId,
+        fromUsername: sender.username,
+        ciphertexts: valResult.data.ciphertexts,
+        at: Date.now(),
+      };
+      for (const member of group.members) {
+        if (member.userId === sender.userId) continue;
+        io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_CALL_KEY, relay);
+      }
+      // The sender's own client derives/keeps its copy locally; no echo.
     });
 
     socket.on('disconnect', (reason: string) => {
@@ -2904,6 +3083,22 @@ export function createServer(
             groupId: String(groupId),
             from: user.userId,
             fromUsername: user.username,
+          });
+        }
+      }
+
+      // Item 13: a dropped socket also lowers any raised hand. Mesh rooms
+      // already heard GROUP_CALL_LEFT above; the explicit false fan-out
+      // keeps SFU rooms (absent from the roster) from showing a stale badge.
+      for (const groupId of groupCallHands.removeEverywhere(user.userId)) {
+        const group = groupStore.getGroup(groupId);
+        if (group === undefined) continue;
+        for (const member of group.members) {
+          io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_CALL_HAND, {
+            groupId: String(groupId),
+            from: user.userId,
+            fromUsername: user.username,
+            raised: false,
           });
         }
       }

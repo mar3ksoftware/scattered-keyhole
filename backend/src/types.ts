@@ -158,6 +158,9 @@ export type GroupCallPeer = {
 export type GroupCallRosterPayload = {
   readonly groupId: string;
   readonly peers: readonly GroupCallPeer[];
+  // Item 13: users with a raised hand, snapshot for joiners. Only raised
+  // entries appear (absent = hand down).
+  readonly hands: Readonly<Record<string, boolean>>;
 };
 
 export type GroupCallJoinedPayload = {
@@ -197,6 +200,81 @@ export type SfuCredentialsPayload = {
   readonly groupId: string;
   readonly url: string;
   readonly token: string;
+};
+
+// ── Item 13: in-call chat, raise-hand, SFU E2EE key relay ──
+// Call chat and the SFU key ride the same pairwise ciphertext shape as
+// messages; the server relays them verbatim and never stores either.
+export type CallChatPayload = {
+  readonly to: string;
+  readonly ciphertext: string;
+  readonly iv: string;
+};
+export type CallChatRelay = {
+  readonly from: UserId;
+  readonly fromUsername: string;
+  readonly ciphertext: string;
+  readonly iv: string;
+  readonly at: number;
+};
+
+export type GroupCallCiphertextEntry = {
+  readonly to: string;
+  readonly ciphertext: string;
+  readonly iv: string;
+};
+
+export type GroupCallChatPayload = {
+  readonly groupId: string;
+  readonly ciphertexts: readonly GroupCallCiphertextEntry[];
+};
+export type GroupCallChatRelay = {
+  readonly groupId: string;
+  readonly from: UserId;
+  readonly fromUsername: string;
+  readonly ciphertexts: readonly GroupCallCiphertextEntry[];
+  readonly at: number;
+};
+
+export type CallHandPayload = {
+  readonly to: string;
+  readonly raised: boolean;
+};
+export type CallHandRelay = {
+  readonly from: UserId;
+  readonly fromUsername: string;
+  readonly raised: boolean;
+};
+
+export type GroupCallHandPayload = {
+  readonly groupId: string;
+  readonly raised: boolean;
+};
+export type GroupCallHandRelay = {
+  readonly groupId: string;
+  readonly from: UserId;
+  readonly fromUsername: string;
+  readonly raised: boolean;
+};
+
+// Transient SFU media-key distribution (13.2): relay-only, never stored.
+export type GroupCallKeyPayload = {
+  readonly groupId: string;
+  readonly ciphertexts: readonly GroupCallCiphertextEntry[];
+};
+export type GroupCallKeyRelay = {
+  readonly groupId: string;
+  readonly from: UserId;
+  readonly fromUsername: string;
+  readonly ciphertexts: readonly GroupCallCiphertextEntry[];
+  readonly at: number;
+};
+
+// Snapshot handed to SFU joiners right after sfu_credentials (mesh joiners
+// get the same data inside group_call:roster).
+export type GroupCallHandStatePayload = {
+  readonly groupId: string;
+  readonly hands: Readonly<Record<string, boolean>>;
 };
 
 export type RegisterPayload = {
@@ -845,6 +923,11 @@ export const EVENTS = {
     GROUP_CALL_ANSWER: 'group_call:answer',
     GROUP_CALL_ICE: 'group_call:ice',
     GROUP_CALL_SFU_TOKEN: 'group_call:sfu_token',
+    CALL_CHAT: 'call:chat',
+    GROUP_CALL_CHAT: 'group_call:chat',
+    CALL_HAND: 'call:hand',
+    GROUP_CALL_HAND: 'group_call:hand',
+    GROUP_CALL_KEY: 'group_call:key',
   },
   SERVER: {
     USER_JOINED: 'user:joined',
@@ -905,6 +988,12 @@ export const EVENTS = {
     GROUP_CALL_ANSWER: 'group_call:answer',
     GROUP_CALL_ICE: 'group_call:ice',
     GROUP_CALL_SFU_CREDENTIALS: 'group_call:sfu_credentials',
+    CALL_CHAT: 'call:chat',
+    GROUP_CALL_CHAT: 'group_call:chat',
+    CALL_HAND: 'call:hand',
+    GROUP_CALL_HAND: 'group_call:hand',
+    GROUP_CALL_KEY: 'group_call:key',
+    GROUP_CALL_HAND_STATE: 'group_call:hand_state',
   },
 } as const;
 
@@ -981,6 +1070,12 @@ export type ServerToClientEvents = {
   readonly [EVENTS.SERVER.GROUP_CALL_ANSWER]: (payload: GroupCallAnswerRelay) => void;
   readonly [EVENTS.SERVER.GROUP_CALL_ICE]: (payload: GroupCallIceRelay) => void;
   readonly [EVENTS.SERVER.GROUP_CALL_SFU_CREDENTIALS]: (payload: SfuCredentialsPayload) => void;
+  readonly [EVENTS.SERVER.CALL_CHAT]: (relay: CallChatRelay) => void;
+  readonly [EVENTS.SERVER.GROUP_CALL_CHAT]: (relay: GroupCallChatRelay) => void;
+  readonly [EVENTS.SERVER.CALL_HAND]: (relay: CallHandRelay) => void;
+  readonly [EVENTS.SERVER.GROUP_CALL_HAND]: (relay: GroupCallHandRelay) => void;
+  readonly [EVENTS.SERVER.GROUP_CALL_KEY]: (relay: GroupCallKeyRelay) => void;
+  readonly [EVENTS.SERVER.GROUP_CALL_HAND_STATE]: (payload: GroupCallHandStatePayload) => void;
 };
 
 export type ClientToServerEvents = {
@@ -1042,6 +1137,11 @@ export type ClientToServerEvents = {
   readonly [EVENTS.CLIENT.GROUP_CALL_ANSWER]: (payload: GroupCallAnswerPayload) => void;
   readonly [EVENTS.CLIENT.GROUP_CALL_ICE]: (payload: GroupCallIcePayload) => void;
   readonly [EVENTS.CLIENT.GROUP_CALL_SFU_TOKEN]: (payload: GroupCallSfuTokenPayload) => void;
+  readonly [EVENTS.CLIENT.CALL_CHAT]: (payload: CallChatPayload) => void;
+  readonly [EVENTS.CLIENT.GROUP_CALL_CHAT]: (payload: GroupCallChatPayload) => void;
+  readonly [EVENTS.CLIENT.CALL_HAND]: (payload: CallHandPayload) => void;
+  readonly [EVENTS.CLIENT.GROUP_CALL_HAND]: (payload: GroupCallHandPayload) => void;
+  readonly [EVENTS.CLIENT.GROUP_CALL_KEY]: (payload: GroupCallKeyPayload) => void;
 };
 
 // ── Utility ───────────────────────────────────────────────────────────

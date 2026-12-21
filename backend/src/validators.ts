@@ -712,3 +712,75 @@ export function validateGroupCallIcePayload(input: unknown): ValidationResult<{
   const schema = groupCallTargetSchema.extend({ candidate: z.string().min(1) });
   return toValidationResult(schema, input);
 }
+
+// ── Item 13: in-call chat, raise-hand, SFU key validators ──
+// Call chat never carries plaintext: only the pairwise ciphertext shape the
+// message path already uses, so the server stays ciphertext-only.
+const callCiphertextSchema = z.strictObject({
+  to: z.string().min(1).max(CONSTANTS.MAX_USERNAME_LENGTH),
+  ciphertext: z.string().min(1).max(CONSTANTS.MAX_CIPHERTEXT_LENGTH),
+  iv: ivSchema,
+});
+
+const groupCiphertextsSchema = z
+  .array(
+    z.strictObject({
+      to: z.string().min(1).max(CONSTANTS.MAX_USERNAME_LENGTH),
+      ciphertext: z.string().min(1).max(CONSTANTS.MAX_CIPHERTEXT_LENGTH),
+      iv: ivSchema,
+    }),
+  )
+  .min(1)
+  .max(CONSTANTS.MAX_GROUP_CIPHERTEXTS);
+
+export function validateCallChatPayload(input: unknown): ValidationResult<{
+  readonly to: string;
+  readonly ciphertext: string;
+  readonly iv: string;
+}> {
+  return toValidationResult(callCiphertextSchema, input);
+}
+
+export function validateGroupCallChatPayload(input: unknown): ValidationResult<{
+  readonly groupId: string;
+  readonly ciphertexts: readonly {
+    readonly to: string;
+    readonly ciphertext: string;
+    readonly iv: string;
+  }[];
+}> {
+  const schema = z.strictObject({
+    groupId: z.string().min(1),
+    ciphertexts: groupCiphertextsSchema,
+  });
+  return toValidationResult(schema, input);
+}
+
+export function validateCallHandPayload(
+  input: unknown,
+): ValidationResult<{ readonly to: string; readonly raised: boolean }> {
+  const schema = callTargetSchema.extend({ raised: z.boolean() });
+  return toValidationResult(schema, input);
+}
+
+export function validateGroupCallHandPayload(
+  input: unknown,
+): ValidationResult<{ readonly groupId: string; readonly raised: boolean }> {
+  const schema = z.strictObject({ groupId: z.string().min(1), raised: z.boolean() });
+  return toValidationResult(schema, input);
+}
+
+export function validateGroupCallKeyPayload(input: unknown): ValidationResult<{
+  readonly groupId: string;
+  readonly ciphertexts: readonly {
+    readonly to: string;
+    readonly ciphertext: string;
+    readonly iv: string;
+  }[];
+}> {
+  const schema = z.strictObject({
+    groupId: z.string().min(1),
+    ciphertexts: groupCiphertextsSchema,
+  });
+  return toValidationResult(schema, input);
+}
