@@ -34,6 +34,21 @@ import {
   readBlocked as readBlockedList,
   removeBlocked,
 } from '../lib/blocks';
+import {
+  appendCallChat,
+  type CallChatMessage,
+  clipCallChatText,
+  decryptCallChatEntry,
+  encryptCallChatDm,
+  encryptCallChatGroup,
+} from '../lib/call-chat';
+import { type InputDeviceKind, setStreamKindEnabled, swapInputDevice } from '../lib/call-controls';
+import {
+  applyCallHandPair,
+  CALL_HAND_DOWN,
+  type CallHandPair,
+  type HandState,
+} from '../lib/call-hand';
 import { addTracks, createPeerConnection, getUserMedia } from '../lib/calls';
 import { conversationKeyFor, conversationKeyOfMessage, relayKeyFor } from '../lib/conversation';
 import { E2eeSession } from '../lib/e2ee-session';
@@ -60,6 +75,8 @@ import { ballotToWire, validateBallot, wireToBallot } from '../lib/polls';
 import { validateProfile } from '../lib/profile';
 import { createPttController, isTypingTarget, type PttController } from '../lib/ptt';
 import { purgeExpired, shouldStoreAtIngestion, startPurgeInterval } from '../lib/purge';
+import { pushRecentCall, type RecentCall } from '../lib/recent-calls';
+import { createMeshShareController, type MeshShareController } from '../lib/screen-share';
 import { getSocket } from '../lib/socket';
 import {
   applyDisappearing,
@@ -139,9 +156,16 @@ type ChatState = {
   // DM timer seconds keyed by conversation key; group timers live on
   // GroupInfo.disappearing so snapshots stay the single source for groups.
   readonly dmDisappearing: Readonly<Record<string, number>>;
+  // ── Item 13: in-call state (client RAM only, wiped with the call) ──
+  readonly callChat: readonly CallChatMessage[];
+  readonly groupCallChat: readonly CallChatMessage[];
+  readonly recentCalls: readonly RecentCall[];
+  readonly callHand: CallHandPair;
 };
 
-const initialState: ChatState = {
+// Exported for the reducer unit tests (chat wipe on call end, redial
+// logout wipe) — the provider is the only production consumer.
+export const initialState: ChatState = {
   user: null,
   users: [],
   messages: [],
@@ -165,6 +189,10 @@ const initialState: ChatState = {
   dmDisappearing: {},
   callState: 'idle',
   callPeer: null,
+  callChat: [],
+  groupCallChat: [],
+  recentCalls: [],
+  callHand: CALL_HAND_DOWN,
 };
 
 type ChatAction =
@@ -279,9 +307,15 @@ type ChatAction =
         readonly state: 'idle' | 'calling' | 'incoming' | 'connected';
         readonly peer: string | null;
       };
-    };
+    }
+  // ── Item 13 ──
+  | { type: 'SET_CALL_CHAT'; payload: CallChatMessage }
+  | { type: 'WIPE_GROUP_CALL_CHAT' }
+  | { type: 'SET_GROUP_CALL_CHAT'; payload: CallChatMessage }
+  | { type: 'PUSH_RECENT_CALL'; payload: RecentCall }
+  | { type: 'SET_CALL_HAND'; payload: { readonly who: 'self' | 'peer'; readonly raised: boolean } };
 
-function reducer(state: ChatState, action: ChatAction): ChatState {
+export function reducer(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case 'SET_USER':
       return { ...state, user: action.payload };
@@ -305,6 +339,14 @@ function reducer(state: ChatState, action: ChatAction): ChatState {
         polls: {},
         pins: {},
         dmDisappearing: {},
+        // Item 13: redial + in-call transcripts are RAM-only; logout wipes
+        // them by construction (never persisted anywhere).
+        callChat: [],
+        groupCallChat: [],
+        recentCalls: [],
+        callHand: CALL_HAND_DOWN,
+        callState: 'idle',
+        callPeer: null,
       };
     case 'SET_USERS':
       return { ...state, users: action.payload };
@@ -585,8 +627,48 @@ function reducer(state: ChatState, action: ChatAction): ChatState {
     }
     case 'UPDATE_GROUP':
       return { ...state, groups: applyGroupUpdated(state.groups, action.payload) };
-    case 'SET_CALL_STATE':
+    case 'SET_CALL_STATE': {
+      // Item 13: going idle tears down everything call-scoped — the
+      // transcript and hand flags live only while the call exists.
+      if (action.payload.state === 'idle') {
+        return {
+          ...state,
+          callState: 'idle',
+          callPeer: null,
+          callChat: [],
+          callHand: CALL_HAND_DOWN,
+        };
+      }
+      // A fresh call starts with a clean slate (decision 3: hands reset
+      // at call start; any stale transcript from a previous call is gone).
+      if (state.callState === 'idle') {
+        return {
+          ...state,
+          callState: action.payload.state,
+          callPeer: action.payload.peer,
+          callChat: [],
+          callHand: CALL_HAND_DOWN,
+        };
+      }
       return { ...state, callState: action.payload.state, callPeer: action.payload.peer };
+    }
+    case 'SET_CALL_CHAT':
+      return { ...state, callChat: appendCallChat(state.callChat, action.payload) };
+    case 'WIPE_GROUP_CALL_CHAT':
+      if (state.groupCallChat.length === 0) return state;
+      return { ...state, groupCallChat: [] };
+    case 'SET_GROUP_CALL_CHAT':
+      return { ...state, groupCallChat: appendCallChat(state.groupCallChat, action.payload) };
+    case 'PUSH_RECENT_CALL':
+      return {
+        ...state,
+        recentCalls: pushRecentCall(state.recentCalls, action.payload.peer, action.payload.at),
+      };
+    case 'SET_CALL_HAND':
+      return {
+        ...state,
+        callHand: applyCallHandPair(state.callHand, action.payload.who, action.payload.raised),
+      };
     default:
       return state;
   }
@@ -913,6 +995,36 @@ export type ChatContextValue = {
   readonly connectionStatus: 'connecting' | 'connected' | 'disconnected';
   readonly callState: 'idle' | 'calling' | 'incoming' | 'connected';
   readonly callPeer: string | null;
+  // ── Item 13: in-call chat, raise-hand, redial, 1:1 controls ──
+  // Transcripts live in RAM only and are wiped by the reducer when the
+  // call goes idle; recentCalls is the memory-only redial list.
+  readonly callChat: readonly CallChatMessage[];
+  readonly groupCallChat: readonly CallChatMessage[];
+  readonly recentCalls: readonly RecentCall[];
+  readonly callHand: CallHandPair;
+  readonly callCameraOff: boolean;
+  readonly callSharing: boolean;
+  readonly callPeerSharing: boolean;
+  readonly callLocalStream: MediaStream | null;
+  readonly sendCallChat: (text: string) => Promise<boolean>;
+  readonly sendGroupCallChat: (text: string) => Promise<boolean>;
+  readonly toggleCallHand: () => void;
+  readonly toggleCallCamera: () => void;
+  readonly startCallShare: () => Promise<boolean>;
+  readonly stopCallShare: () => Promise<void>;
+  readonly setCallInputDevice: (kind: InputDeviceKind, deviceId: string) => Promise<boolean>;
+  // ── Item 13: group-call control bar state + actions ──
+  readonly groupCallHands: HandState;
+  readonly groupCallMuted: boolean;
+  readonly groupCallCameraOff: boolean;
+  readonly groupCallSharing: boolean;
+  readonly groupCallSpeakingUserId: string | null;
+  readonly groupCallLocalScreenStream: MediaStream | null;
+  readonly toggleGroupMute: () => void;
+  readonly toggleGroupCamera: () => void;
+  readonly toggleGroupShare: () => Promise<void>;
+  readonly toggleGroupHand: () => void;
+  readonly setGroupInputDevice: (kind: InputDeviceKind, deviceId: string) => Promise<boolean>;
   readonly error: string | null;
   // ── Tier-1 features ──
   readonly unread: Readonly<Record<string, UnreadEntry>>;
@@ -1012,11 +1124,22 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   const [callMuted, setCallMutedState] = useState(false);
   const callMutedRef = useRef(false);
   const [callRemoteStream, setCallRemoteStream] = useState<MediaStream | null>(null);
+  // ── Item 13: 1:1 call surface (floating window) state ──
+  const [callLocalStream, setCallLocalStream] = useState<MediaStream | null>(null);
+  const [callCameraOff, setCallCameraOff] = useState(false);
+  const callCameraOffRef = useRef(false);
+  const [callSharing, setCallSharing] = useState(false);
+  // Peer's share flag, pushed over the P2P `sk-share` channel (no server).
+  const [callPeerSharing, setCallPeerSharing] = useState(false);
+  const callShareRef = useRef<MeshShareController | null>(null);
   const pttRef = useRef<PttController | null>(null);
   // Group calls keep their own state and peer map; the 1:1 refs above are
   // never touched by the group-call controller.
   const [groupCall, setGroupCall] = useState<GroupCallSnapshot>(EMPTY_GROUP_CALL);
   const groupCallRef = useRef<GroupCallController | null>(null);
+  // Mirror of the snapshot for callbacks that must not re-subscribe on
+  // every call-state change (socket handlers, chat sends).
+  const groupCallSnapshotRef = useRef<GroupCallSnapshot>(EMPTY_GROUP_CALL);
   const stateRef = useRef(state);
   // ── Deferred DM decryption ──
   // A flushed offline message (or one racing the key exchange on a fresh
@@ -1127,13 +1250,26 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     if (controller === null) {
       controller = createGroupCallController({
         selfUserId: stateRef.current.user?.userId ?? '',
+        // Item 13: username addresses pairwise SFU key envelopes; the
+        // E2EE session encrypts them (undefined session = banner-only).
+        selfUsername: stateRef.current.user?.username ?? '',
+        e2ee: e2eeRef.current,
         emit: (event, payload) => {
           (socketRef.current.emit as (name: string, body: unknown) => void)(event, payload);
         },
         createPeerConnection,
         getUserMedia: () => getUserMedia(true, true),
         addTracks,
-        onChange: setGroupCall,
+        onChange: (snapshot) => {
+          const previous = groupCallSnapshotRef.current;
+          groupCallSnapshotRef.current = snapshot;
+          // Leaving the call wipes the in-call transcript (RAM-only by
+          // construction; the reducer owns the wipe).
+          if (previous.state !== 'idle' && snapshot.state === 'idle') {
+            dispatch({ type: 'WIPE_GROUP_CALL_CHAT' });
+          }
+          setGroupCall(snapshot);
+        },
         onError: showError,
       });
       groupCallRef.current = controller;
@@ -1144,7 +1280,9 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   const teardownGroupCall = useCallback(() => {
     groupCallRef.current?.dispose();
     groupCallRef.current = null;
+    groupCallSnapshotRef.current = EMPTY_GROUP_CALL;
     setGroupCall(EMPTY_GROUP_CALL);
+    dispatch({ type: 'WIPE_GROUP_CALL_CHAT' });
   }, []);
 
   const login = useCallback(
@@ -1674,6 +1812,20 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     applyMuteToLocalStream(false);
     callRemoteStreamRef.current = null;
     setCallRemoteStream(null);
+    // Item 13: the whole 1:1 surface dies with the call — screen share
+    // (abort: no camera re-acquire, the stream dies anyway), control state
+    // and the local video state the floating window renders.
+    callShareRef.current?.abort();
+    setCallSharing(false);
+    setCallPeerSharing(false);
+    callCameraOffRef.current = false;
+    setCallCameraOff(false);
+    const local = callLocalStreamRef.current;
+    if (local !== null) {
+      for (const track of local.getTracks()) track.stop();
+      callLocalStreamRef.current = null;
+    }
+    setCallLocalStream(null);
   }, [applyMuteToLocalStream]);
 
   // Focused-tab PTT/PTM: the browser only delivers key events to the active
@@ -1717,6 +1869,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
         const settings = audioSettingsRef.current;
         const stream = await getUserMedia(buildAudioConstraints(settings), true);
         callLocalStreamRef.current = stream;
+        setCallLocalStream(stream);
         applyMuteToLocalStream(pttRef.current?.snapshot().muted ?? false);
         const pc = createPeerConnection({
           onIceCandidate: (c) => {
@@ -1736,6 +1889,9 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
               dispatch({ type: 'SET_CALL_STATE', payload: { state: 'idle', peer: null } });
             }
           },
+          // Item 13: peer's screen-share badge rides the sk-share channel.
+          onShareState: (sharing) => setCallPeerSharing(sharing),
+          shareState: () => callShareRef.current?.sharing ?? false,
         });
         addTracks(pc, stream);
         void applyBitrateToConnection(pc, settings.bitrate);
@@ -1762,6 +1918,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       const settings = audioSettingsRef.current;
       const stream = await getUserMedia(buildAudioConstraints(settings), true);
       callLocalStreamRef.current = stream;
+      setCallLocalStream(stream);
       applyMuteToLocalStream(pttRef.current?.snapshot().muted ?? false);
       const pc = createPeerConnection({
         onIceCandidate: (c) => {
@@ -1781,6 +1938,9 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
             dispatch({ type: 'SET_CALL_STATE', payload: { state: 'idle', peer: null } });
           }
         },
+        // Item 13: peer's screen-share badge rides the sk-share channel.
+        onShareState: (sharing) => setCallPeerSharing(sharing),
+        shareState: () => callShareRef.current?.sharing ?? false,
       });
       addTracks(pc, stream);
       void applyBitrateToConnection(pc, settings.bitrate);
@@ -1794,6 +1954,8 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       await pc.setLocalDescription(answer);
       socketRef.current.emit(EVENTS.CLIENT.CALL_ANSWER, { to: peer, sdp: answer.sdp ?? '' });
       dispatch({ type: 'SET_CALL_STATE', payload: { state: 'connected', peer } });
+      // Item 13: redial list — pushed on call connect, RAM only.
+      dispatch({ type: 'PUSH_RECENT_CALL', payload: { peer, at: Date.now() } });
     } catch {
       teardownCallAudio();
       dispatch({ type: 'SET_CALL_STATE', payload: { state: 'idle', peer: null } });
@@ -1833,6 +1995,199 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     pendingIceRef.current = [];
     dispatch({ type: 'SET_CALL_STATE', payload: { state: 'idle', peer: null } });
   }, [teardownCallAudio]);
+
+  // ── Item 13: in-call chat, raise-hand, screen share (1:1) ──
+
+  // The mesh share controller for the 1:1 call. Built lazily so its
+  // closures read the refs live (the pc/stream change per call).
+  const ensureCallShare = useCallback((): MeshShareController => {
+    let controller = callShareRef.current;
+    if (controller === null) {
+      controller = createMeshShareController({
+        targets: () => {
+          const pc = callPcRef.current;
+          if (pc === null) return [];
+          const sender = pc.getSenders().find((candidate) => candidate.track?.kind === 'video');
+          return sender !== undefined ? [sender] : [];
+        },
+        getDisplayMedia: () => navigator.mediaDevices.getDisplayMedia({ video: true }),
+        acquireCamera: () => getUserMedia(false, true),
+        currentLocalVideo: () => callLocalStreamRef.current?.getVideoTracks()[0] ?? null,
+        onLocalStreamTrack: (next, previous) => {
+          const stream = callLocalStreamRef.current;
+          if (stream !== null) {
+            if (previous !== null) stream.removeTrack(previous);
+            if (next !== null) {
+              // A re-acquired camera comes back enabled; respect a camera
+              // the user turned off before sharing.
+              next.enabled = !callCameraOffRef.current;
+              stream.addTrack(next);
+            }
+            setCallLocalStream(stream);
+          }
+        },
+        // The OS share bar can stop the share without going through us.
+        onSharingChange: (sharing) => setCallSharing(sharing),
+        onError: showError,
+      });
+      callShareRef.current = controller;
+    }
+    return controller;
+  }, [showError]);
+
+  const sendCallChat = useCallback(
+    async (text: string): Promise<boolean> => {
+      const peer = stateRef.current.callPeer;
+      const self = stateRef.current.user?.username;
+      if (peer === null || self === undefined || stateRef.current.callState === 'idle') {
+        return false;
+      }
+      const clipped = clipCallChatText(text.trim());
+      if (clipped.length === 0) return false;
+      const encrypted = await encryptCallChatDm(e2eeRef.current, peer, clipped);
+      if (encrypted === null) {
+        showError('Secure session not ready. Please try again.');
+        return false;
+      }
+      socketRef.current.emit(EVENTS.CLIENT.CALL_CHAT, { to: peer, ...encrypted });
+      // Local append; the server's echo back to us is skipped in the
+      // receive handler (the payload is encrypted to the peer, so we could
+      // not decrypt our own copy anyway).
+      dispatch({
+        type: 'SET_CALL_CHAT',
+        payload: {
+          id: crypto.randomUUID(),
+          fromUsername: self,
+          text: clipped,
+          at: Date.now(),
+          self: true,
+        },
+      });
+      return true;
+    },
+    [showError],
+  );
+
+  const sendGroupCallChat = useCallback(
+    async (text: string): Promise<boolean> => {
+      const groupId = groupCallSnapshotRef.current.groupId;
+      const self = stateRef.current.user?.username;
+      if (groupId === null || self === undefined) return false;
+      const group = stateRef.current.groups.find((g) => g.groupId === groupId);
+      if (group === undefined) return false;
+      const clipped = clipCallChatText(text.trim());
+      if (clipped.length === 0) return false;
+      const ciphertexts = await encryptCallChatGroup(
+        e2eeRef.current,
+        self,
+        group.members.map((member) => member.username),
+        clipped,
+      );
+      if (ciphertexts === null) {
+        showError('Secure session not ready. Please try again.');
+        return false;
+      }
+      socketRef.current.emit(EVENTS.CLIENT.GROUP_CALL_CHAT, { groupId, ciphertexts });
+      dispatch({
+        type: 'SET_GROUP_CALL_CHAT',
+        payload: {
+          id: crypto.randomUUID(),
+          fromUsername: self,
+          text: clipped,
+          at: Date.now(),
+          self: true,
+        },
+      });
+      return true;
+    },
+    [showError],
+  );
+
+  // 1:1 raise-hand is a pure relay (no server state); the server echoes
+  // back to us, so the echo is the single source of truth for both sides.
+  const toggleCallHand = useCallback(() => {
+    const peer = stateRef.current.callPeer;
+    if (peer === null || stateRef.current.callState !== 'connected') return;
+    socketRef.current.emit(EVENTS.CLIENT.CALL_HAND, {
+      to: peer,
+      raised: !stateRef.current.callHand.self,
+    });
+  }, []);
+
+  const toggleCallCamera = useCallback(() => {
+    const stream = callLocalStreamRef.current;
+    if (stream === null) return;
+    const next = !callCameraOffRef.current;
+    callCameraOffRef.current = next;
+    setCallCameraOff(next);
+    // While sharing the camera track is gone; the stop-share re-acquire
+    // reads callCameraOffRef to restore the right enabled state.
+    if (callShareRef.current?.sharing !== true) setStreamKindEnabled(stream, 'video', !next);
+  }, []);
+
+  const startCallShare = useCallback(async (): Promise<boolean> => {
+    if (stateRef.current.callState !== 'connected') return false;
+    const started = await ensureCallShare().start();
+    setCallSharing(callShareRef.current?.sharing ?? false);
+    return started;
+  }, [ensureCallShare]);
+
+  const stopCallShare = useCallback(async (): Promise<void> => {
+    const controller = callShareRef.current;
+    if (controller === null || !controller.sharing) return;
+    await controller.stop();
+    setCallSharing(controller.sharing);
+  }, []);
+
+  // Device hot-swap for the 1:1 call (decision 6): local replaceTrack, no
+  // wire. Video swaps are refused while sharing — the screen track owns
+  // the sender until the share stops.
+  const setCallInputDevice = useCallback(
+    async (kind: InputDeviceKind, deviceId: string): Promise<boolean> => {
+      const pc = callPcRef.current;
+      if (pc === null) return false;
+      if (kind === 'video' && callShareRef.current?.sharing === true) return false;
+      return swapInputDevice({
+        pcs: [pc],
+        localStream: callLocalStreamRef.current,
+        kind,
+        deviceId,
+        wasEnabled: kind === 'audio' ? !callMutedRef.current : !callCameraOffRef.current,
+      });
+    },
+    [],
+  );
+
+  // ── Item 13: group control-bar actions (state rides the snapshot) ──
+
+  const toggleGroupMute = useCallback(() => {
+    groupCallRef.current?.toggleMute();
+  }, []);
+
+  const toggleGroupCamera = useCallback(() => {
+    groupCallRef.current?.toggleCamera();
+  }, []);
+
+  const toggleGroupShare = useCallback(async (): Promise<void> => {
+    const controller = groupCallRef.current;
+    if (controller === null) return;
+    if (groupCallSnapshotRef.current.localSharing) await controller.stopShare();
+    else await controller.startShare();
+  }, []);
+
+  const toggleGroupHand = useCallback(() => {
+    const controller = groupCallRef.current;
+    if (controller === null) return;
+    const selfUserId = stateRef.current.user?.userId ?? '';
+    const raised = groupCallSnapshotRef.current.hands[selfUserId] !== true;
+    controller.setHand(raised);
+  }, []);
+
+  const setGroupInputDevice = useCallback(
+    (kind: InputDeviceKind, deviceId: string): Promise<boolean> =>
+      groupCallRef.current?.setInputDevice(kind, deviceId) ?? Promise.resolve(false),
+    [],
+  );
 
   const joinGroupCall = useCallback(
     (groupId: string) => {
@@ -3015,6 +3370,13 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
         type: 'SET_CALL_STATE',
         payload: { state: 'connected', peer: stateRef.current.callPeer },
       });
+      // Item 13: redial list — pushed on call connect, RAM only.
+      if (stateRef.current.callPeer !== null) {
+        dispatch({
+          type: 'PUSH_RECENT_CALL',
+          payload: { peer: stateRef.current.callPeer, at: Date.now() },
+        });
+      }
     });
 
     socket.on(EVENTS.SERVER.CALL_ICE, async (payload) => {
@@ -3078,6 +3440,82 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     });
     socket.on(EVENTS.SERVER.GROUP_CALL_SFU_CREDENTIALS, (payload) => {
       void ensureGroupCall().sfuCredentials(payload);
+    });
+
+    // ── Item 13: in-call chat / raise-hand / SFU key relays ──
+    socket.on(EVENTS.SERVER.CALL_CHAT, (payload) => {
+      void (async () => {
+        const self = stateRef.current.user?.username;
+        if (self === undefined || stateRef.current.callState === 'idle') return;
+        // The server relays to any online user; only the live call peer's
+        // messages (and never our own echo — see sendCallChat) render.
+        if (payload.fromUsername === self) return;
+        if (payload.fromUsername !== stateRef.current.callPeer) return;
+        const text = await decryptCallChatEntry(
+          e2eeRef.current,
+          payload.fromUsername,
+          [{ to: self, ciphertext: payload.ciphertext, iv: payload.iv }],
+          self,
+        );
+        if (text === null) return;
+        dispatch({
+          type: 'SET_CALL_CHAT',
+          payload: {
+            id: crypto.randomUUID(),
+            fromUsername: payload.fromUsername,
+            text,
+            at: payload.at,
+            self: false,
+          },
+        });
+      })();
+    });
+    socket.on(EVENTS.SERVER.CALL_HAND, (payload) => {
+      const self = stateRef.current.user?.username;
+      if (self === undefined || stateRef.current.callState === 'idle') return;
+      if (payload.fromUsername === self) {
+        dispatch({ type: 'SET_CALL_HAND', payload: { who: 'self', raised: payload.raised } });
+        return;
+      }
+      if (payload.fromUsername !== stateRef.current.callPeer) return;
+      dispatch({ type: 'SET_CALL_HAND', payload: { who: 'peer', raised: payload.raised } });
+    });
+    socket.on(EVENTS.SERVER.GROUP_CALL_CHAT, (payload) => {
+      void (async () => {
+        const self = stateRef.current.user?.username;
+        if (self === undefined) return;
+        const snapshot = groupCallSnapshotRef.current;
+        // Rendered only while this call is live (spec 13.1); anything
+        // relayed outside the call is dropped on the floor.
+        if (snapshot.state === 'idle' || snapshot.groupId !== payload.groupId) return;
+        if (payload.fromUsername === self) return; // own echo, appended at send
+        const text = await decryptCallChatEntry(
+          e2eeRef.current,
+          payload.fromUsername,
+          payload.ciphertexts,
+          self,
+        );
+        if (text === null) return;
+        dispatch({
+          type: 'SET_GROUP_CALL_CHAT',
+          payload: {
+            id: crypto.randomUUID(),
+            fromUsername: payload.fromUsername,
+            text,
+            at: payload.at,
+            self: false,
+          },
+        });
+      })();
+    });
+    socket.on(EVENTS.SERVER.GROUP_CALL_HAND, (payload) => {
+      ensureGroupCall().hand(payload);
+    });
+    socket.on(EVENTS.SERVER.GROUP_CALL_HAND_STATE, (payload) => {
+      ensureGroupCall().handState(payload);
+    });
+    socket.on(EVENTS.SERVER.GROUP_CALL_KEY, (payload) => {
+      void ensureGroupCall().sfuKey(payload);
     });
 
     socket.connect();
@@ -3212,6 +3650,33 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     dmDisappearing: state.dmDisappearing,
     callState: state.callState,
     callPeer: state.callPeer,
+    // ── Item 13 ──
+    callChat: state.callChat,
+    groupCallChat: state.groupCallChat,
+    recentCalls: state.recentCalls,
+    callHand: state.callHand,
+    callCameraOff,
+    callSharing,
+    callPeerSharing,
+    callLocalStream,
+    sendCallChat,
+    sendGroupCallChat,
+    toggleCallHand,
+    toggleCallCamera,
+    startCallShare,
+    stopCallShare,
+    setCallInputDevice,
+    groupCallHands: groupCall.hands,
+    groupCallMuted: groupCall.muted,
+    groupCallCameraOff: groupCall.cameraOff,
+    groupCallSharing: groupCall.localSharing,
+    groupCallSpeakingUserId: groupCall.speakingUserId,
+    groupCallLocalScreenStream: groupCall.localScreenStream,
+    toggleGroupMute,
+    toggleGroupCamera,
+    toggleGroupShare,
+    toggleGroupHand,
+    setGroupInputDevice,
     sendPin,
     getSafetyNumber,
     setDisappearing,

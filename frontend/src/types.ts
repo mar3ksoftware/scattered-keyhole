@@ -600,6 +600,8 @@ export type GroupCallPeerPayload = {
 export type GroupCallRosterPayload = {
   readonly groupId: string;
   readonly peers: readonly GroupCallPeerPayload[];
+  // Item 13: users with a raised hand (absent = hand down).
+  readonly hands?: Readonly<Record<string, boolean>>;
 };
 
 export type GroupCallJoinedPayload = {
@@ -639,6 +641,86 @@ export type SfuCredentialsPayload = {
   readonly groupId: string;
   readonly url: string;
   readonly token: string;
+};
+
+// ── Item 13: in-call chat, raise-hand, SFU key relay ──
+// Same pairwise ciphertext shape as messages; the server relays verbatim
+// and never stores any of it.
+
+export type CallChatCipherEntry = {
+  readonly to: string;
+  readonly ciphertext: string;
+  readonly iv: string;
+};
+
+export type CallChatPayload = {
+  readonly to: string;
+  readonly ciphertext: string;
+  readonly iv: string;
+};
+
+export type CallChatRelay = {
+  readonly from: string;
+  readonly fromUsername: string;
+  readonly ciphertext: string;
+  readonly iv: string;
+  readonly at: number;
+};
+
+export type GroupCallChatPayload = {
+  readonly groupId: string;
+  readonly ciphertexts: readonly CallChatCipherEntry[];
+};
+
+export type GroupCallChatRelay = {
+  readonly groupId: string;
+  readonly from: string;
+  readonly fromUsername: string;
+  readonly ciphertexts: readonly CallChatCipherEntry[];
+  readonly at: number;
+};
+
+export type CallHandPayload = {
+  readonly to: string;
+  readonly raised: boolean;
+};
+
+export type CallHandRelay = {
+  readonly from: string;
+  readonly fromUsername: string;
+  readonly raised: boolean;
+};
+
+export type GroupCallHandPayload = {
+  readonly groupId: string;
+  readonly raised: boolean;
+};
+
+export type GroupCallHandRelay = {
+  readonly groupId: string;
+  readonly from: string;
+  readonly fromUsername: string;
+  readonly raised: boolean;
+};
+
+// Transient SFU media-key distribution — relay-only, never stored.
+export type GroupCallKeyPayload = {
+  readonly groupId: string;
+  readonly ciphertexts: readonly CallChatCipherEntry[];
+};
+
+export type GroupCallKeyRelay = {
+  readonly groupId: string;
+  readonly from: string;
+  readonly fromUsername: string;
+  readonly ciphertexts: readonly CallChatCipherEntry[];
+  readonly at: number;
+};
+
+// Snapshot handed to SFU joiners right after sfu_credentials.
+export type GroupCallHandStatePayload = {
+  readonly groupId: string;
+  readonly hands: Readonly<Record<string, boolean>>;
 };
 
 export type MessagePinPayload = {
@@ -835,6 +917,11 @@ export type ClientToServerEvents = {
   'group_call:answer': (payload: GroupCallAnswerPayload) => void;
   'group_call:ice': (payload: GroupCallIcePayload) => void;
   'group_call:sfu_token': (payload: GroupCallSfuTokenPayload) => void;
+  'call:chat': (payload: CallChatPayload) => void;
+  'group_call:chat': (payload: GroupCallChatPayload) => void;
+  'call:hand': (payload: CallHandPayload) => void;
+  'group_call:hand': (payload: GroupCallHandPayload) => void;
+  'group_call:key': (payload: GroupCallKeyPayload) => void;
   'group:member:promote': (payload: GroupTargetPayload) => void;
   'group:member:demote': (payload: GroupTargetPayload) => void;
   'group:member:role': (payload: GroupRoleSetPayload) => void;
@@ -944,6 +1031,12 @@ export type ServerToClientEvents = {
   'group_call:answer': (payload: GroupCallAnswerRelay) => void;
   'group_call:ice': (payload: GroupCallIceRelay) => void;
   'group_call:sfu_credentials': (payload: SfuCredentialsPayload) => void;
+  'call:chat': (payload: CallChatRelay) => void;
+  'group_call:chat': (payload: GroupCallChatRelay) => void;
+  'call:hand': (payload: CallHandRelay) => void;
+  'group_call:hand': (payload: GroupCallHandRelay) => void;
+  'group_call:key': (payload: GroupCallKeyRelay) => void;
+  'group_call:hand_state': (payload: GroupCallHandStatePayload) => void;
   'poll:voted': (payload: PollVotedPayload) => void;
   'poll:closed': (payload: PollClosedPayload) => void;
   'profile:updated': (payload: ProfileUpdatedPayload) => void;
@@ -990,6 +1083,11 @@ export const EVENTS = {
     GROUP_CALL_ANSWER: 'group_call:answer',
     GROUP_CALL_ICE: 'group_call:ice',
     GROUP_CALL_SFU_TOKEN: 'group_call:sfu_token',
+    CALL_CHAT: 'call:chat',
+    GROUP_CALL_CHAT: 'group_call:chat',
+    CALL_HAND: 'call:hand',
+    GROUP_CALL_HAND: 'group_call:hand',
+    GROUP_CALL_KEY: 'group_call:key',
     GROUP_MEMBER_PROMOTE: 'group:member:promote',
     GROUP_MEMBER_DEMOTE: 'group:member:demote',
     GROUP_MEMBER_ROLE: 'group:member:role',
@@ -1063,6 +1161,12 @@ export const EVENTS = {
     GROUP_CALL_ANSWER: 'group_call:answer',
     GROUP_CALL_ICE: 'group_call:ice',
     GROUP_CALL_SFU_CREDENTIALS: 'group_call:sfu_credentials',
+    CALL_CHAT: 'call:chat',
+    GROUP_CALL_CHAT: 'group_call:chat',
+    CALL_HAND: 'call:hand',
+    GROUP_CALL_HAND: 'group_call:hand',
+    GROUP_CALL_KEY: 'group_call:key',
+    GROUP_CALL_HAND_STATE: 'group_call:hand_state',
     POLL_VOTED: 'poll:voted',
     POLL_CLOSED: 'poll:closed',
     PROFILE_UPDATED: 'profile:updated',

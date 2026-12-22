@@ -63,7 +63,14 @@ function fakeStream(): { stream: MediaStream; allStopped: () => boolean } {
       },
     },
   ];
-  const stream = { getTracks: () => tracks } as unknown as MediaStream;
+  const stream = {
+    getTracks: () => tracks,
+    // Item 13: mute/camera toggles read the per-kind lists.
+    getAudioTracks: () => tracks.slice(0, 1),
+    getVideoTracks: () => tracks.slice(1, 2),
+    addTrack: () => {},
+    removeTrack: () => {},
+  } as unknown as MediaStream;
   return { stream, allStopped: () => tracks.every((track) => track.stopped) };
 }
 
@@ -89,6 +96,7 @@ function harness(): Harness {
 
   const controller = createGroupCallController({
     selfUserId: 'me',
+    selfUsername: 'alice',
     emit: (event, payload) => emitted.push({ event, payload }),
     createPeerConnection: (handlers) => {
       const pc = new FakePc(handlers);
