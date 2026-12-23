@@ -319,6 +319,26 @@ class FakeSocketService implements SocketService {
   void sendGroupCallSfuToken(GroupCallSfuTokenPayload payload) =>
       _record(ChatEvents.groupCallSfuToken, payload);
 
+  @override
+  void sendCallChat(CallChatPayload payload) =>
+      _record(ChatEvents.callChat, payload);
+
+  @override
+  void sendGroupCallChat(GroupCallChatPayload payload) =>
+      _record(ChatEvents.groupCallChat, payload);
+
+  @override
+  void sendCallHand(CallHandPayload payload) =>
+      _record(ChatEvents.callHand, payload);
+
+  @override
+  void sendGroupCallHand(GroupCallHandPayload payload) =>
+      _record(ChatEvents.groupCallHand, payload);
+
+  @override
+  void sendGroupCallKey(GroupCallKeyPayload payload) =>
+      _record(ChatEvents.groupCallKey, payload);
+
   // ── Inbound ────────────────────────────────────────────────────────────
 
   @override
@@ -724,6 +744,50 @@ class FakeSocketService implements SocketService {
   ) {
     return _register(ChatEvents.groupCallSfuCredentials, (data) {
       handler(data! as SfuCredentialsPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onCallChat(void Function(CallChatRelay relay) handler) {
+    return _register(ChatEvents.callChat, (data) {
+      handler(data! as CallChatRelay);
+    });
+  }
+
+  @override
+  Unsubscribe onGroupCallChat(void Function(GroupCallChatRelay relay) handler) {
+    return _register(ChatEvents.groupCallChat, (data) {
+      handler(data! as GroupCallChatRelay);
+    });
+  }
+
+  @override
+  Unsubscribe onCallHand(void Function(CallHandRelay relay) handler) {
+    return _register(ChatEvents.callHand, (data) {
+      handler(data! as CallHandRelay);
+    });
+  }
+
+  @override
+  Unsubscribe onGroupCallHand(void Function(GroupCallHandRelay relay) handler) {
+    return _register(ChatEvents.groupCallHand, (data) {
+      handler(data! as GroupCallHandRelay);
+    });
+  }
+
+  @override
+  Unsubscribe onGroupCallKey(void Function(GroupCallKeyRelay relay) handler) {
+    return _register(ChatEvents.groupCallKey, (data) {
+      handler(data! as GroupCallKeyRelay);
+    });
+  }
+
+  @override
+  Unsubscribe onGroupCallHandState(
+    void Function(GroupCallHandStatePayload payload) handler,
+  ) {
+    return _register(ChatEvents.groupCallHandState, (data) {
+      handler(data! as GroupCallHandStatePayload);
     });
   }
 

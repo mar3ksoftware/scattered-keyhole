@@ -260,24 +260,39 @@ class GroupCallPeer {
 
 /// Inbound `group_call:roster` — sent to a joiner with the peers already in
 /// the call. The joiner answers their offers and never offers first.
+/// Item 13: carries the ephemeral raised-hand snapshot as well.
 class GroupCallRosterPayload {
-  const GroupCallRosterPayload({required this.groupId, required this.peers});
+  const GroupCallRosterPayload({
+    required this.groupId,
+    required this.peers,
+    this.hands = const <String, bool>{},
+  });
 
   factory GroupCallRosterPayload.fromJson(Map<String, dynamic> json) {
+    final hands = <String, bool>{};
+    final rawHands = json['hands'];
+    if (rawHands is Map) {
+      rawHands.forEach((key, value) {
+        if (key is String && value == true) hands[key] = true;
+      });
+    }
     return GroupCallRosterPayload(
       groupId: readString(json['groupId']),
       peers: readList(
         json['peers'],
       ).map((entry) => GroupCallPeer.fromJson(asJsonMap(entry))).toList(),
+      hands: hands,
     );
   }
 
   final String groupId;
   final List<GroupCallPeer> peers;
+  final Map<String, bool> hands;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'groupId': groupId,
     'peers': peers.map((peer) => peer.toJson()).toList(),
+    'hands': hands,
   };
 }
 

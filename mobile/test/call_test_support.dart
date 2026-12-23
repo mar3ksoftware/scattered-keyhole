@@ -28,6 +28,23 @@ class FakeCallTransport implements CallTransport {
   void Function(String candidateJson)? _onIceCandidate;
   void Function()? _onTrack;
   void Function(String state)? _onConnectionStateChange;
+  void Function(bool sharing)? _onShareState;
+  bool Function()? _shareStateSnapshot;
+
+  /// Last share state pushed over the (fake) `sk-share` channel.
+  bool? lastSentShareState;
+
+  /// When true, [getDisplayMedia] throws as a cancelled picker would.
+  bool denyDisplayMedia = false;
+
+  /// Stream returned by [getDisplayMedia] when sharing is allowed.
+  MediaStream? displayStream;
+
+  /// Track returned by [acquireCamera] on share stop.
+  MediaStreamTrack? cameraTrack;
+
+  /// Inbound audio level reported by [audioLevel].
+  double remoteAudioLevel = 0;
 
   @override
   MediaStream? localStream;
@@ -50,12 +67,46 @@ class FakeCallTransport implements CallTransport {
     required void Function(String candidateJson) onIceCandidate,
     required void Function() onTrack,
     required void Function(String state) onConnectionStateChange,
+    void Function(bool sharing)? onShareState,
+    bool Function()? shareState,
   }) async {
     log.add('createPeerConnection');
     _onIceCandidate = onIceCandidate;
     _onTrack = onTrack;
     _onConnectionStateChange = onConnectionStateChange;
+    _onShareState = onShareState;
+    _shareStateSnapshot = shareState;
   }
+
+  @override
+  Future<MediaStream> getDisplayMedia() async {
+    log.add('getDisplayMedia');
+    if (denyDisplayMedia) throw Exception('picker cancelled');
+    final stream = displayStream;
+    if (stream == null) throw StateError('no display stream configured');
+    return stream;
+  }
+
+  @override
+  Future<MediaStreamTrack> acquireCamera() async {
+    log.add('acquireCamera');
+    final track = cameraTrack;
+    if (track == null) throw StateError('no camera track configured');
+    return track;
+  }
+
+  @override
+  Future<void> replaceVideoTrack(MediaStreamTrack? track) async =>
+      log.add(track == null ? 'replaceVideoTrack:null' : 'replaceVideoTrack');
+
+  @override
+  void sendShareState(bool sharing) {
+    lastSentShareState = sharing;
+    log.add('sendShareState:$sharing');
+  }
+
+  @override
+  Future<double> audioLevel() async => remoteAudioLevel;
 
   @override
   Future<void> addTracks({MediaStream? stream}) async =>
@@ -126,5 +177,16 @@ class FakeCallTransport implements CallTransport {
   /// Reports the arrival of a remote track.
   void emitTrack() {
     _onTrack?.call();
+  }
+
+  /// Delivers a peer's share badge, as the `sk-share` channel would.
+  void emitShareState(bool sharing) {
+    _onShareState?.call(sharing);
+  }
+
+  /// Re-sends our snapshot, as the channel does when it opens.
+  void emitShareChannelOpen() {
+    final snapshot = _shareStateSnapshot;
+    if (snapshot != null) sendShareState(snapshot());
   }
 }
