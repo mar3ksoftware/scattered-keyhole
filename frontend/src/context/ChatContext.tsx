@@ -49,7 +49,7 @@ import {
   type CallHandPair,
   type HandState,
 } from '../lib/call-hand';
-import { addTracks, createPeerConnection, getUserMedia } from '../lib/calls';
+import { addTracks, createPeerConnection, getUserMedia, sendShareState } from '../lib/calls';
 import { conversationKeyFor, conversationKeyOfMessage, relayKeyFor } from '../lib/conversation';
 import { E2eeSession } from '../lib/e2ee-session';
 import { expForTimer, parseEnvelope, wrapPollEnvelope, wrapTextEnvelope } from '../lib/envelope';
@@ -2027,7 +2027,14 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
           }
         },
         // The OS share bar can stop the share without going through us.
-        onSharingChange: (sharing) => setCallSharing(sharing),
+        // The badge rides the P2P `sk-share` channel: push every change so
+        // the peer's tile updates mid-call (the channel re-sends the
+        // snapshot when it opens).
+        onSharingChange: (sharing) => {
+          setCallSharing(sharing);
+          const pc = callPcRef.current;
+          if (pc !== null) sendShareState(pc, sharing);
+        },
         onError: showError,
       });
       callShareRef.current = controller;
