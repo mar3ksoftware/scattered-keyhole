@@ -49,6 +49,7 @@ abstract interface class CallTransport {
     required bool audio,
     required bool video,
     Map<String, dynamic>? audioConstraints,
+    Map<String, dynamic>? videoConstraints,
   });
 
   /// Creates the peer connection and wires its events.
@@ -77,11 +78,25 @@ abstract interface class CallTransport {
 
   /// Re-acquires the camera after a share stops and merges the fresh track
   /// into the capture stream (a stopped track can never be reused).
-  Future<webrtc.MediaStreamTrack> acquireCamera();
+  /// [deviceId] pins the re-acquire to the camera chosen in audio settings
+  /// (Item 13, decision 6); null keeps the platform default.
+  Future<webrtc.MediaStreamTrack> acquireCamera({String? deviceId});
 
   /// Swaps the video sender's track ([null] to clear) — same kind, same
   /// m-line, so zero renegotiation on the frozen signaling wire.
   Future<void> replaceVideoTrack(webrtc.MediaStreamTrack? track);
+
+  /// Swaps the audio sender's track ([null] to clear) — device hot-swap
+  /// (Item 13, decision 6: local replaceTrack, no wire).
+  Future<void> replaceAudioTrack(webrtc.MediaStreamTrack? track);
+
+  /// Acquires a fresh track from the chosen input device ([deviceId] empty
+  /// = platform default); sibling tracks of the temp stream are stopped so
+  /// nothing lingers. Throws when the platform denies access.
+  Future<webrtc.MediaStreamTrack> acquireInputTrack(
+    String kind,
+    String deviceId,
+  );
 
   /// Sends our share state over the `sk-share` channel; a channel that is
   /// not open yet simply drops the frame (the state is re-sent on open).
@@ -157,14 +172,18 @@ class WebRtcCallTransport implements CallTransport {
     required bool audio,
     required bool video,
     Map<String, dynamic>? audioConstraints,
+    Map<String, dynamic>? videoConstraints,
   }) async {
     final audioValue = audio
         ? (audioConstraints ?? true)
         : false;
+    final videoValue = video
+        ? (videoConstraints ?? true)
+        : false;
     _localStream =
         await webrtc.navigator.mediaDevices.getUserMedia(<String, dynamic>{
       'audio': audioValue,
-      'video': video,
+      'video': videoValue,
     });
   }
 
@@ -256,9 +275,14 @@ class WebRtcCallTransport implements CallTransport {
   }
 
   @override
-  Future<webrtc.MediaStreamTrack> acquireCamera() async {
+  Future<webrtc.MediaStreamTrack> acquireCamera({String? deviceId}) async {
+    final dynamic videoValue = deviceId == null || deviceId.isEmpty
+        ? true
+        : <String, dynamic>{
+            'deviceId': <String, dynamic>{'exact': deviceId},
+          };
     final temp = await webrtc.navigator.mediaDevices.getUserMedia(
-      <String, dynamic>{'audio': false, 'video': true},
+      <String, dynamic>{'audio': false, 'video': videoValue},
     );
     final track = temp.getVideoTracks().firstOrNull;
     if (track == null) {
@@ -285,6 +309,54 @@ class WebRtcCallTransport implements CallTransport {
       await sender.replaceTrack(track);
       return;
     }
+  }
+
+  @override
+  Future<void> replaceAudioTrack(webrtc.MediaStreamTrack? track) async {
+    final pc = _pc;
+    if (pc == null) return;
+    final senders = await pc.getSenders();
+    for (final sender in senders) {
+      if (sender.track?.kind != 'audio') continue;
+      await sender.replaceTrack(track);
+      return;
+    }
+  }
+
+  @override
+  Future<webrtc.MediaStreamTrack> acquireInputTrack(
+    String kind,
+    String deviceId,
+  ) async {
+    final dynamic value = deviceId.isEmpty
+        ? true
+        : <String, dynamic>{
+            'deviceId': <String, dynamic>{'exact': deviceId},
+          };
+    final stream = await webrtc.navigator.mediaDevices
+        .getUserMedia(<String, dynamic>{kind: value});
+    final tracks =
+        kind == 'audio' ? stream.getAudioTracks() : stream.getVideoTracks();
+    final track = tracks.firstOrNull;
+    if (track == null) {
+      for (final other in stream.getTracks()) {
+        try {
+          await other.stop();
+        } catch (_) {
+          // Nothing to release.
+        }
+      }
+      throw StateError('no $kind track acquired');
+    }
+    for (final other in stream.getTracks()) {
+      if (identical(other, track)) continue;
+      try {
+        await other.stop();
+      } catch (_) {
+        // A sibling that already ended needs no stop.
+      }
+    }
+    return track;
   }
 
   @override

@@ -22,6 +22,7 @@ class AudioSettings {
     this.autoGainControl = true,
     this.inputDeviceId,
     this.outputDeviceId,
+    this.cameraDeviceId,
     this.pttKey = '',
     this.ptmKey = '',
   });
@@ -32,6 +33,10 @@ class AudioSettings {
   final bool autoGainControl;
   final String? inputDeviceId;
   final String? outputDeviceId;
+
+  /// Camera used for call capture and hot-swapped mid-call (Item 13).
+  final String? cameraDeviceId;
+
   // `event.code`-style label, empty string = unbound.
   final String pttKey;
   final String ptmKey;
@@ -58,6 +63,10 @@ class AudioSettings {
               (json['outputDeviceId'] as String).isNotEmpty
           ? json['outputDeviceId'] as String
           : null,
+      cameraDeviceId: json['cameraDeviceId'] is String &&
+              (json['cameraDeviceId'] as String).isNotEmpty
+          ? json['cameraDeviceId'] as String
+          : null,
       pttKey: json['pttKey'] is String ? json['pttKey'] as String : '',
       ptmKey: json['ptmKey'] is String ? json['ptmKey'] as String : '',
     );
@@ -70,6 +79,7 @@ class AudioSettings {
         'autoGainControl': autoGainControl,
         'inputDeviceId': inputDeviceId,
         'outputDeviceId': outputDeviceId,
+        'cameraDeviceId': cameraDeviceId,
         'pttKey': pttKey,
         'ptmKey': ptmKey,
       };
@@ -83,6 +93,8 @@ class AudioSettings {
     bool clearInput = false,
     String? outputDeviceId,
     bool clearOutput = false,
+    String? cameraDeviceId,
+    bool clearCamera = false,
     String? pttKey,
     String? ptmKey,
   }) {
@@ -93,6 +105,8 @@ class AudioSettings {
       autoGainControl: autoGainControl ?? this.autoGainControl,
       inputDeviceId: clearInput ? null : (inputDeviceId ?? this.inputDeviceId),
       outputDeviceId: clearOutput ? null : (outputDeviceId ?? this.outputDeviceId),
+      cameraDeviceId:
+          clearCamera ? null : (cameraDeviceId ?? this.cameraDeviceId),
       pttKey: pttKey ?? this.pttKey,
       ptmKey: ptmKey ?? this.ptmKey,
     );
@@ -118,6 +132,7 @@ class AudioSettings {
         autoGainControl,
         inputDeviceId,
         outputDeviceId,
+        cameraDeviceId,
         pttKey,
         ptmKey,
       );
@@ -181,6 +196,15 @@ Map<String, dynamic> buildAudioConstraints(
         'ideal': settings.bitrate == AudioBitrate.music ? 2 : 1,
       },
     };
+
+// getUserMedia video constraints for the selected camera (Item 13);
+// null keeps the platform default.
+Map<String, dynamic>? videoConstraintsFor(AudioSettings settings) =>
+    settings.cameraDeviceId == null
+        ? null
+        : <String, dynamic>{
+            'deviceId': <String, dynamic>{'exact': settings.cameraDeviceId},
+          };
 
 // Opus bitrate ceiling on the live transport.
 Map<String, dynamic> audioEncodingFor(AudioBitrate bitrate) => <String, dynamic>{

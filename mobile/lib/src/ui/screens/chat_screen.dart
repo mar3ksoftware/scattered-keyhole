@@ -12,7 +12,9 @@ import '../../state/voice_recorder.dart';
 import '../../utils/conversation_keys.dart';
 import '../../utils/envelope.dart';
 import '../theme/app_theme.dart';
+import '../widgets/call_chat_sheet.dart';
 import '../widgets/call_details_sheet.dart';
+import '../widgets/call_entry_sheet.dart';
 import '../widgets/call_overlay.dart';
 import '../widgets/connection_status.dart';
 import '../widgets/conversation_settings_sheet.dart';
@@ -586,7 +588,11 @@ class _ChatScreenState extends State<ChatScreen> {
                     }
                   },
                   onCall: peer != null && callState == CallState.idle
-                      ? () => _controller.startCall(peer)
+                      ? () => showCallEntrySheet(
+                            context,
+                            controller: _controller,
+                            peer: peer,
+                          )
                       : null,
                   callLabel: switch (callState) {
                     CallState.calling => 'Calling…',
@@ -796,6 +802,23 @@ class _ChatScreenState extends State<ChatScreen> {
                               peerName: callPeer == null ? '' : _controller.displayNameOf(callPeer),
                             ),
                             onMinimize: () => setState(() => _callMinimized = true),
+                            localPreview: _controller.callLocalPreview,
+                            sharing: _controller.callSharing,
+                            onToggleShare: () => _controller.toggleCallShare(),
+                            hand: _controller.callHand,
+                            onToggleHand: _controller.toggleCallHand,
+                            peerSharing: _controller.callPeerSharing,
+                            onChat: callPeer == null
+                                ? null
+                                : () => showCallChatSheet(
+                                      context,
+                                      title:
+                                          'Chat with ${_controller.displayNameOf(callPeer)}',
+                                      listenable: _controller,
+                                      readMessages: () => _controller.callChat,
+                                      onSend: _controller.sendCallChat,
+                                      nameOf: _controller.displayNameOf,
+                                    ),
                           ),
                         ),
                       if (callActive && _callMinimized)
@@ -820,6 +843,26 @@ class _ChatScreenState extends State<ChatScreen> {
                             cameraOff: _controller.callVideoOff,
                             onToggleCamera: _controller.toggleCallVideo,
                             onLeave: _controller.leaveGroupCall,
+                            muted: _controller.callMuted,
+                            onToggleMute: _controller.toggleCallMute,
+                            sharing: _controller.groupCallSharing,
+                            onToggleShare: () =>
+                                _controller.toggleGroupShare(),
+                            handRaised:
+                                _controller.groupCallHands[_controller.me?.userId ?? ''] ==
+                                    true,
+                            onToggleHand: _controller.toggleGroupHand,
+                            hands: _controller.groupCallHands,
+                            speakingUserId: _controller.groupSpeakingUserId,
+                            peerSharing: _controller.groupCallPeerSharing,
+                            onChat: () => showCallChatSheet(
+                              context,
+                              title: 'Group call chat',
+                              listenable: _controller,
+                              readMessages: () => _controller.groupCallChat,
+                              onSend: _controller.sendGroupCallChat,
+                              nameOf: _controller.displayNameOf,
+                            ),
                           ),
                         ),
                     ],

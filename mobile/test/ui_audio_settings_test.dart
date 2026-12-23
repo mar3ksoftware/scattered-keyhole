@@ -67,6 +67,10 @@ void main() {
 
     await tester.tap(find.byKey(const Key('start-call')));
     await tester.pumpAndSettle();
+    // The header button opens the call entry sheet (redial list lives
+    // there); the primary action starts the actual dial.
+    await tester.tap(find.byKey(const Key('call-entry-dial')));
+    await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('mute-toggle')), findsOneWidget);
 
@@ -87,6 +91,10 @@ void main() {
     await openDm(tester);
 
     await tester.tap(find.byKey(const Key('start-call')));
+    await tester.pumpAndSettle();
+    // The header button opens the call entry sheet (redial list lives
+    // there); the primary action starts the actual dial.
+    await tester.tap(find.byKey(const Key('call-entry-dial')));
     await tester.pumpAndSettle();
 
     // Baseline: manually mute so the hold-to-talk override is observable.

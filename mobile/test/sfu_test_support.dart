@@ -68,6 +68,16 @@ class FakeSfuTransport implements SfuTransport {
   /// When true, [setScreenShareEnabled] throws as a cancelled picker would.
   bool failScreenShare = false;
 
+  /// Last device swap requested via [setInputDevice], as `kind:deviceId`.
+  String? lastInputDevice;
+
+  @override
+  Future<bool> setInputDevice(String kind, String deviceId) async {
+    lastInputDevice = '$kind:$deviceId';
+    log.add('setInputDevice:$kind:$deviceId');
+    return true;
+  }
+
   /// Key registered via [setKey], for assertions.
   Uint8List? lastKey;
 

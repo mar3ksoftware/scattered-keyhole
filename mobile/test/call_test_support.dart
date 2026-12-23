@@ -7,6 +7,81 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:scattered_keyhole/src/calls/call_transport.dart';
 import 'package:scattered_keyhole/src/state/audio_settings.dart';
 
+/// Track double: the abstract WebRTC track with every platform hook
+/// stubbed, so share/hot-swap flows run without a platform channel.
+class FakeMediaStreamTrack extends MediaStreamTrack {
+  FakeMediaStreamTrack({this.kind = 'audio', this.id = 'fake-track'});
+
+  @override
+  final String kind;
+
+  @override
+  final String id;
+
+  @override
+  String get label => 'fake-$kind';
+
+  @override
+  bool enabled = true;
+
+  @override
+  bool? get muted => false;
+
+  /// Set once [stop] runs (the OS share bar "ended" path uses it too).
+  bool stopped = false;
+
+  @override
+  Future<void> stop() async {
+    stopped = true;
+  }
+
+  @override
+  @Deprecated('stubbed for tests')
+  Future<void> dispose() async {
+    stopped = true;
+  }
+}
+
+/// Stream double carrying [FakeMediaStreamTrack]s; add/remove track are
+/// in-memory only (the native mediaStream* calls never run in tests).
+class FakeMediaStream extends MediaStream {
+  FakeMediaStream({String id = 'fake-stream', String ownerTag = 'test'})
+      : super(id, ownerTag);
+
+  final List<MediaStreamTrack> tracks = <MediaStreamTrack>[];
+
+  @override
+  bool? get active => tracks.any(
+        (t) => t is! FakeMediaStreamTrack || !t.stopped,
+      );
+
+  @override
+  @Deprecated('stubbed for tests')
+  Future<void> getMediaTracks() async {}
+
+  @override
+  Future<void> addTrack(MediaStreamTrack track, {bool addToNative = true}) async {
+    tracks.add(track);
+  }
+
+  @override
+  Future<void> removeTrack(MediaStreamTrack track,
+      {bool removeFromNative = true}) async {
+    tracks.remove(track);
+  }
+
+  @override
+  List<MediaStreamTrack> getTracks() => List<MediaStreamTrack>.of(tracks);
+
+  @override
+  List<MediaStreamTrack> getAudioTracks() =>
+      tracks.where((t) => t.kind == 'audio').toList();
+
+  @override
+  List<MediaStreamTrack> getVideoTracks() =>
+      tracks.where((t) => t.kind == 'video').toList();
+}
+
 /// Records every transport step and lets tests drive the callbacks the real
 /// peer connection would fire.
 class FakeCallTransport implements CallTransport {
@@ -57,8 +132,10 @@ class FakeCallTransport implements CallTransport {
     required bool audio,
     required bool video,
     Map<String, dynamic>? audioConstraints,
+    Map<String, dynamic>? videoConstraints,
   }) async {
     log.add('getUserMedia:$audio:$video');
+    if (videoConstraints != null) log.add('videoConstraints');
     if (denyMedia) throw Exception('permission denied');
   }
 
@@ -88,8 +165,8 @@ class FakeCallTransport implements CallTransport {
   }
 
   @override
-  Future<MediaStreamTrack> acquireCamera() async {
-    log.add('acquireCamera');
+  Future<MediaStreamTrack> acquireCamera({String? deviceId}) async {
+    log.add(deviceId == null ? 'acquireCamera' : 'acquireCamera:$deviceId');
     final track = cameraTrack;
     if (track == null) throw StateError('no camera track configured');
     return track;
@@ -98,6 +175,25 @@ class FakeCallTransport implements CallTransport {
   @override
   Future<void> replaceVideoTrack(MediaStreamTrack? track) async =>
       log.add(track == null ? 'replaceVideoTrack:null' : 'replaceVideoTrack');
+
+  @override
+  Future<void> replaceAudioTrack(MediaStreamTrack? track) async =>
+      log.add(track == null ? 'replaceAudioTrack:null' : 'replaceAudioTrack');
+
+  /// Track handed out by [acquireInputTrack]; null = platform default fake.
+  MediaStreamTrack? acquiredTrack;
+
+  /// When true, [acquireInputTrack] throws as a denied picker would.
+  bool denyInputAcquire = false;
+
+  @override
+  Future<MediaStreamTrack> acquireInputTrack(String kind, String deviceId) async {
+    log.add('acquireInputTrack:$kind:$deviceId');
+    if (denyInputAcquire) throw Exception('permission denied');
+    final track = acquiredTrack;
+    if (track == null) throw StateError('no $kind track configured');
+    return track;
+  }
 
   @override
   void sendShareState(bool sharing) {

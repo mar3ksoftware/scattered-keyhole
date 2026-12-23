@@ -63,6 +63,12 @@ abstract interface class SfuTransport {
   /// Publishes or mutes our microphone (control-bar mute, Item 13).
   Future<void> setMicrophoneEnabled(bool enabled);
 
+  /// Swaps to the chosen input device (Item 13, decision 6). The Dart SDK
+  /// exposes no `switchActiveDevice`, so the track is re-published with the
+  /// device id in its capture options — a brief mute, still no wire signal.
+  /// Returns false when the room is down or the platform refuses.
+  Future<bool> setInputDevice(String kind, String deviceId);
+
   /// Starts or stops our screen share as a native LiveKit publication
   /// (Item 13). Throws when the platform denies the picker — the caller
   /// treats that as a cancelled picker, not an error.
@@ -212,6 +218,34 @@ class LiveKitSfuTransport implements SfuTransport {
       await local.setMicrophoneEnabled(enabled);
     } catch (_) {
       // Best-effort; a rejected toggle leaves the last published state.
+    }
+  }
+
+  @override
+  Future<bool> setInputDevice(String kind, String deviceId) async {
+    final local = _room?.localParticipant;
+    if (local == null) return false;
+    try {
+      if (kind == 'audio') {
+        await local.setMicrophoneEnabled(false);
+        await local.setMicrophoneEnabled(
+          true,
+          audioCaptureOptions: lk.AudioCaptureOptions(
+            deviceId: deviceId.isEmpty ? null : deviceId,
+          ),
+        );
+      } else {
+        await local.setCameraEnabled(false);
+        await local.setCameraEnabled(
+          true,
+          cameraCaptureOptions: lk.CameraCaptureOptions(
+            deviceId: deviceId.isEmpty ? null : deviceId,
+          ),
+        );
+      }
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

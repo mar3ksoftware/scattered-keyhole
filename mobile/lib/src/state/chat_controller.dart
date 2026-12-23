@@ -486,6 +486,11 @@ class ChatController extends ChangeNotifier implements AvatarSource {
   /// Sequence for preview stream identities.
   int _previewSeq = 0;
 
+  /// Generation guards: a preview refresh that finishes after a newer one
+  /// started must not clobber the fresher surface.
+  int _localPreviewGen = 0;
+  int _groupPreviewGen = 0;
+
   /// Guards overlapping mesh speaker stat polls.
   bool _speakerSampling = false;
 
@@ -2067,6 +2072,139 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     if (sfu != null) unawaited(sfu.setVideoEnabled(enabled));
   }
 
+  /// Persists the chosen input device and hot-swaps it into the live call
+  /// (decision 6): mesh `replaceTrack` on every sender, SFU re-publish with
+  /// the device in its capture options — no wire signal either way. Video
+  /// swaps are refused while sharing: the screen track owns the sender.
+  /// Returns false when a live swap was attempted and failed.
+  Future<bool> setInputDevice(String kind, String? deviceId) async {
+    final id = (deviceId == null || deviceId.isEmpty) ? null : deviceId;
+    _audioSettings = sanitizeAudioSettings(
+      kind == 'audio'
+          ? _audioSettings.copyWith(inputDeviceId: id, clearInput: id == null)
+          : _audioSettings.copyWith(cameraDeviceId: id, clearCamera: id == null),
+    );
+    await AudioSettingsStore.save(_audioSettings);
+    _notify();
+
+    // Desktop routes the mic globally; apply immediately (no-op elsewhere).
+    if (kind == 'audio') unawaited(selectCallInputDevice(id));
+
+    // Nothing live yet — the saved id applies at the next capture.
+    final call = _call;
+    final sfu = _sfu;
+    final capture = _groupCallCapture;
+    if (call == null && sfu == null && capture == null) return true;
+
+    // The screen track owns the video sender while a share is live.
+    if (kind == 'video' && (_callSharing || _groupSharing)) return false;
+
+    final wasEnabled =
+        kind == 'audio' ? (!_callMuted || _pttHeld) : !_callVideoOff;
+    if (call != null && _callState != CallState.idle) {
+      return _swapMeshInputDevice(
+        call,
+        <CallTransport>[call],
+        kind,
+        id ?? '',
+        wasEnabled,
+      );
+    }
+    if (sfu != null) return sfu.setInputDevice(kind, id ?? '');
+    if (capture != null) {
+      return _swapMeshInputDevice(
+        capture,
+        _groupCallTransports.values.toList(),
+        kind,
+        id ?? '',
+        wasEnabled,
+      );
+    }
+    return true;
+  }
+
+  /// Swaps one input device across a mesh capture: fresh track in the
+  /// local stream, then `replaceTrack` on every sender in [senders],
+  /// preserving the mute/camera state and stopping the displaced track.
+  Future<bool> _swapMeshInputDevice(
+    CallTransport capture,
+    List<CallTransport> senders,
+    String kind,
+    String deviceId,
+    bool wasEnabled,
+  ) async {
+    webrtc.MediaStreamTrack track;
+    try {
+      track = await capture.acquireInputTrack(kind, deviceId);
+    } catch (_) {
+      return false; // denied or unplugged — keep the current device
+    }
+    track.enabled = wasEnabled;
+    final stream = capture.localStream;
+    webrtc.MediaStreamTrack? previous;
+    if (stream != null) {
+      final current =
+          kind == 'audio' ? stream.getAudioTracks() : stream.getVideoTracks();
+      previous = current.firstOrNull;
+      if (previous != null) {
+        try {
+          await stream.removeTrack(previous);
+        } catch (_) {
+          // Stream already torn down mid-swap.
+        }
+      }
+      try {
+        await stream.addTrack(track);
+      } catch (_) {
+        // Stream already torn down mid-swap.
+      }
+    }
+    for (final transport in senders) {
+      try {
+        if (kind == 'audio') {
+          await transport.replaceAudioTrack(track);
+        } else {
+          await transport.replaceVideoTrack(track);
+        }
+      } catch (_) {
+        // A peer whose connection just closed fails here; the rest swap.
+      }
+    }
+    if (previous != null) {
+      try {
+        await previous.stop();
+      } catch (_) {
+        // Already ended.
+      }
+    }
+    if (kind == 'video') {
+      if (identical(capture, _call)) {
+        unawaited(_refreshLocalPreview());
+      } else {
+        unawaited(_refreshGroupPreview());
+      }
+    }
+    return true;
+  }
+
+  /// Flips the 1:1 share (start when idle, stop while live).
+  Future<void> toggleCallShare() async {
+    if (_callSharing) {
+      await stopCallShare();
+    } else {
+      await startCallShare();
+    }
+  }
+
+  /// Flips the group share (mesh replaceTrack or SFU publication).
+  Future<void> toggleGroupShare() async {
+    if (_groupSharing) {
+      await stopGroupShare();
+    } else {
+      await startGroupShare();
+    }
+  }
+
   Future<void> updateAudioSettings(AudioSettings next) async {
     final sanitized = sanitizeAudioSettings(next);
     _audioSettings = sanitized;
@@ -2140,8 +2278,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
         audio: true,
         video: true,
         audioConstraints: await _prepareAudioCapture(),
+        videoConstraints: videoConstraintsFor(_audioSettings),
       );
-      await _refreshLocalPreview();
+      unawaited(_refreshLocalPreview());
       await transport.createPeerConnection(
         onIceCandidate: (candidateJson) {
           if (!identical(_call, transport)) return;
@@ -2203,8 +2342,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
         audio: true,
         video: true,
         audioConstraints: await _prepareAudioCapture(),
+        videoConstraints: videoConstraintsFor(_audioSettings),
       );
-      await _refreshLocalPreview();
+      unawaited(_refreshLocalPreview());
       await transport.createPeerConnection(
         onIceCandidate: (candidateJson) {
           if (!identical(_call, transport)) return;
@@ -2607,35 +2747,63 @@ class ChatController extends ChangeNotifier implements AvatarSource {
 
   /// Rebuilds the 1:1 preview with a fresh stream identity so renderers
   /// re-bind to whichever track is live (camera ↔ screen).
+  ///
+  /// Fire-and-forget: callers must never `await` this. The stream channel
+  /// is cosmetic and can stall (denied permission, headless platform), so
+  /// it must not gate signaling — the state flip + `_notify()` happen on
+  /// the caller's side, and this refresh re-notifies once it lands.
   Future<void> _refreshLocalPreview() async {
-    final video = _callSharing
-        ? _callShareStream?.getVideoTracks().firstOrNull
-        : _call?.localStream?.getVideoTracks().firstOrNull;
-    if (video == null) {
+    final gen = ++_localPreviewGen;
+    try {
+      final video = _callSharing
+          ? _callShareStream?.getVideoTracks().firstOrNull
+          : _call?.localStream?.getVideoTracks().firstOrNull;
+      if (video == null) {
+        _localPreview = null;
+        _notify();
+        return;
+      }
+      final preview = await webrtc.createLocalMediaStream(
+        'local-preview-${++_previewSeq}',
+      );
+      await preview.addTrack(video);
+      if (gen != _localPreviewGen) return; // a newer refresh won
+      _localPreview = preview;
+      _notify();
+    } catch (_) {
+      // The preview is cosmetic; a platform without the stream channel
+      // falls back to the placeholder instead of breaking the share.
+      if (gen != _localPreviewGen) return;
       _localPreview = null;
-      return;
+      _notify();
     }
-    final preview = await webrtc.createLocalMediaStream(
-      'local-preview-${++_previewSeq}',
-    );
-    await preview.addTrack(video);
-    _localPreview = preview;
   }
 
   /// Same re-bind contract as [_refreshLocalPreview], for the group call.
   Future<void> _refreshGroupPreview() async {
-    final video = _groupSharing
-        ? _groupShareStream?.getVideoTracks().firstOrNull
-        : _groupCallCapture?.localStream?.getVideoTracks().firstOrNull;
-    if (video == null) {
+    final gen = ++_groupPreviewGen;
+    try {
+      final video = _groupSharing
+          ? _groupShareStream?.getVideoTracks().firstOrNull
+          : _groupCallCapture?.localStream?.getVideoTracks().firstOrNull;
+      if (video == null) {
+        _groupLocalPreview = null;
+        _notify();
+        return;
+      }
+      final preview = await webrtc.createLocalMediaStream(
+        'group-preview-${++_previewSeq}',
+      );
+      await preview.addTrack(video);
+      if (gen != _groupPreviewGen) return; // a newer refresh won
+      _groupLocalPreview = preview;
+      _notify();
+    } catch (_) {
+      // Cosmetic surface only — see [_refreshLocalPreview].
+      if (gen != _groupPreviewGen) return;
       _groupLocalPreview = null;
-      return;
+      _notify();
     }
-    final preview = await webrtc.createLocalMediaStream(
-      'group-preview-${++_previewSeq}',
-    );
-    await preview.addTrack(video);
-    _groupLocalPreview = preview;
   }
 
   /// Starts the 1:1 screen share: camera replacement on the frozen wire —
@@ -2679,7 +2847,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     screenTrack.onEnded = () => unawaited(stopCallShare());
     _callShareStream = screen;
     _callSharing = true;
-    await _refreshLocalPreview();
+    unawaited(_refreshLocalPreview());
     transport.sendShareState(true);
     _notify();
     return true;
@@ -2696,7 +2864,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     if (transport != null) {
       webrtc.MediaStreamTrack? cameraTrack;
       try {
-        cameraTrack = await transport.acquireCamera();
+        cameraTrack = await transport.acquireCamera(
+          deviceId: _audioSettings.cameraDeviceId,
+        );
         cameraTrack.enabled = !_callVideoOff;
       } catch (_) {
         _showError('Could not access camera or microphone.');
@@ -2710,7 +2880,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       transport.sendShareState(false);
     }
     if (screen != null) await _stopStreamTracks(screen);
-    await _refreshLocalPreview();
+    unawaited(_refreshLocalPreview());
     _notify();
   }
 
@@ -2775,7 +2945,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     screenTrack.onEnded = () => unawaited(stopGroupShare());
     _groupShareStream = screen;
     _groupSharing = true;
-    await _refreshGroupPreview();
+    unawaited(_refreshGroupPreview());
     _broadcastGroupShareState(true);
     _notify();
     return true;
@@ -2804,7 +2974,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     webrtc.MediaStreamTrack? cameraTrack;
     if (capture != null) {
       try {
-        cameraTrack = await capture.acquireCamera();
+        cameraTrack = await capture.acquireCamera(
+          deviceId: _audioSettings.cameraDeviceId,
+        );
         cameraTrack.enabled = !_callVideoOff;
       } catch (_) {
         _showError('Could not access camera or microphone.');
@@ -2819,7 +2991,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     }
     if (screen != null) await _stopStreamTracks(screen);
     _broadcastGroupShareState(false);
-    await _refreshGroupPreview();
+    unawaited(_refreshGroupPreview());
     _notify();
   }
 
@@ -3495,6 +3667,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
         audio: true,
         video: true,
         audioConstraints: await _prepareAudioCapture(),
+        videoConstraints: videoConstraintsFor(_audioSettings),
       );
     } catch (_) {
       if (identical(_groupCallCapture, capture)) _groupCallCapture = null;
@@ -3507,7 +3680,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       unawaited(_cleanupGroupCall());
       return null;
     }
-    await _refreshGroupPreview();
+    unawaited(_refreshGroupPreview());
     return capture.localStream;
   }
 
