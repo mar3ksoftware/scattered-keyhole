@@ -6,11 +6,13 @@
 // through this interface so widget tests never need the platform channels the
 // LiveKit SDK opens.
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart' as webrtc;
 import 'package:livekit_client/livekit_client.dart' as lk;
 
+import 'sfu_media_gate.dart';
 import 'speaker.dart';
 
 /// One remote participant of an SFU room, reduced to what the call surface
@@ -43,8 +45,10 @@ abstract interface class SfuTransport {
   void Function(String? userId)? get onSpeaking;
   set onSpeaking(void Function(String? userId)? value);
 
-  /// Joins the room described by [url] and [token] and publishes our mic and
-  /// camera. Throws when the connection or capture fails.
+  /// Joins the room described by [url] and [token]. Publishes our mic and
+  /// camera once the first SFrame key lands (Item 13 media gate — no media
+  /// flows before then in either direction). Throws when the connection
+  /// fails.
   Future<void> connect(String url, String token);
 
   /// Remote participants, in the order the SDK reports them.
@@ -93,6 +97,13 @@ class LiveKitSfuTransport implements SfuTransport {
   lk.BaseKeyProvider? _keyProvider;
   final Map<String, lk.RemoteParticipant> _remotes =
       <String, lk.RemoteParticipant>{};
+
+  // Item 13 media gate: no media in either direction before the first
+  // SFrame key lands (LiveKit drops and logs keyless frames). Device
+  // swaps requested pre-key ride along on the deferred first publish.
+  final SfuMediaGate _gate = SfuMediaGate();
+  String? _pendingAudioDevice;
+  String? _pendingVideoDevice;
 
   @override
   void Function()? onChanged;
@@ -144,6 +155,11 @@ class LiveKitSfuTransport implements SfuTransport {
     // can bring a new video tile into the surface.
     listener.on<lk.TrackSubscribedEvent>((_) => onChanged?.call());
     listener.on<lk.TrackUnsubscribedEvent>((_) => onChanged?.call());
+    // Tracks published after our key arrived get subscribed right away;
+    // ones published earlier are covered by the subscribe-all effect.
+    listener.on<lk.TrackPublishedEvent>((event) {
+      if (_gate.keyReady) unawaited(event.publication.subscribe());
+    });
     // Item 13: LiveKit's own levels drive the speaker ring (decision 5).
     listener.on<lk.ActiveSpeakersChangedEvent>((event) {
       final levels = <String, double>{};
@@ -153,7 +169,13 @@ class LiveKitSfuTransport implements SfuTransport {
       onSpeaking?.call(pickActiveSpeaker(levels));
     });
 
-    await room.connect(url, token);
+    // autoSubscribe: false — inbound tracks stay unsubscribed until the
+    // gate opens (see _applyGate); the join itself is unaffected.
+    await room.connect(
+      url,
+      token,
+      connectOptions: lk.ConnectOptions(autoSubscribe: false),
+    );
     // Flip to encrypted publishing BEFORE the first tracks go up; a failure
     // degrades to unencrypted media (the frozen banner already discloses
     // that this server forwards call media).
@@ -165,9 +187,52 @@ class LiveKitSfuTransport implements SfuTransport {
     for (final participant in room.remoteParticipants.values) {
       _remotes[participant.identity] = participant;
     }
-    await room.localParticipant?.setMicrophoneEnabled(true);
-    await room.localParticipant?.setCameraEnabled(true);
     onChanged?.call();
+  }
+
+  /// Applies gate effects: outbound publishes (honouring any device swap
+  /// requested before the key) and the inbound subscribe-all.
+  Future<void> _applyGate(List<SfuMediaEffect> effects) async {
+    final room = _room;
+    final local = room?.localParticipant;
+    for (final effect in effects) {
+      if (effect is SfuSubscribeAll) {
+        for (final participant in room?.remoteParticipants.values ??
+            const <lk.RemoteParticipant>[]) {
+          for (final publication in participant.trackPublications.values) {
+            await publication.subscribe();
+          }
+        }
+        continue;
+      }
+      if (effect is! SfuPublish || local == null) continue;
+      try {
+        switch (effect.kind) {
+          case SfuMediaKind.mic:
+            await local.setMicrophoneEnabled(
+              effect.enabled,
+              audioCaptureOptions: _pendingAudioDevice == null
+                  ? null
+                  : lk.AudioCaptureOptions(deviceId: _pendingAudioDevice),
+            );
+          case SfuMediaKind.camera:
+            await local.setCameraEnabled(
+              effect.enabled,
+              cameraCaptureOptions: _pendingVideoDevice == null
+                  ? null
+                  : lk.CameraCaptureOptions(deviceId: _pendingVideoDevice),
+            );
+          case SfuMediaKind.screen:
+            // Screen audio stays off — mirrors the web client's
+            // `{audio: false}`. Best-effort here: a denied picker would
+            // otherwise surface from setKey with nobody awaiting it.
+            await local.setScreenShareEnabled(effect.enabled,
+                captureScreenAudio: false);
+        }
+      } catch (_) {
+        // Best-effort; a rejected toggle leaves the last published state.
+      }
+    }
   }
 
   @override
@@ -201,30 +266,31 @@ class LiveKitSfuTransport implements SfuTransport {
 
   @override
   Future<void> setVideoEnabled(bool enabled) async {
-    final local = _room?.localParticipant;
-    if (local == null) return;
-    try {
-      await local.setCameraEnabled(enabled);
-    } catch (_) {
-      // Best-effort; a rejected toggle leaves the last published state.
-    }
+    final effects = _gate.want(SfuMediaKind.camera, enabled);
+    if (effects.isEmpty) return;
+    await _applyGate(effects);
   }
 
   @override
   Future<void> setMicrophoneEnabled(bool enabled) async {
-    final local = _room?.localParticipant;
-    if (local == null) return;
-    try {
-      await local.setMicrophoneEnabled(enabled);
-    } catch (_) {
-      // Best-effort; a rejected toggle leaves the last published state.
-    }
+    final effects = _gate.want(SfuMediaKind.mic, enabled);
+    if (effects.isEmpty) return;
+    await _applyGate(effects);
   }
 
   @override
   Future<bool> setInputDevice(String kind, String deviceId) async {
     final local = _room?.localParticipant;
     if (local == null) return false;
+    if (!_gate.keyReady) {
+      // The first publish is still pending: ride the swap along on it.
+      if (kind == 'audio') {
+        _pendingAudioDevice = deviceId;
+      } else {
+        _pendingVideoDevice = deviceId;
+      }
+      return true;
+    }
     try {
       if (kind == 'audio') {
         await local.setMicrophoneEnabled(false);
@@ -251,12 +317,12 @@ class LiveKitSfuTransport implements SfuTransport {
 
   @override
   Future<void> setScreenShareEnabled(bool enabled) async {
-    final local = _room?.localParticipant;
-    if (local == null) {
+    if (_room?.localParticipant == null) {
       throw StateError('SFU room is not connected');
     }
-    // Screen audio stays off — mirrors the web client's `{audio: false}`.
-    await local.setScreenShareEnabled(enabled, captureScreenAudio: false);
+    final effects = _gate.want(SfuMediaKind.screen, enabled);
+    if (effects.isEmpty) return; // pre-key: replayed when the key lands
+    await _applyGate(effects);
   }
 
   @override
@@ -269,6 +335,13 @@ class LiveKitSfuTransport implements SfuTransport {
     // `setSharedKey(String)` stores `codeUnits`, so a Latin-1 string of the
     // same bytes reaches the native provider identically.
     await provider.setSharedKey(String.fromCharCodes(key));
+    // Item 13 media gate: the first key opens both directions — pending
+    // publishes replay and every remote publication gets subscribed.
+    final effects = _gate.onKeyReady();
+    if (effects.isNotEmpty) {
+      await _applyGate(effects);
+      onChanged?.call();
+    }
   }
 
   /// First subscribed track of [source] — camera and screen share render as

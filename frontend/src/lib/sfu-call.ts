@@ -18,6 +18,12 @@ import {
 } from 'livekit-client';
 import E2eeWorker from 'livekit-client/e2ee-worker?worker';
 import { buildSfuE2eeOptions } from './sfu-e2ee';
+import {
+  createSfuMediaGate,
+  type SfuMediaGateResult,
+  sfuMediaKeyReady,
+  sfuMediaWant,
+} from './sfu-media';
 import { pickActiveSpeaker } from './speaker';
 
 export type SfuPeer = {
@@ -97,10 +103,46 @@ export async function connectSfuRoom(params: SfuConnectParams): Promise<SfuHandl
     params.onPeers(snapshot(room));
   };
 
+  // Item 13 media gate: no media flows until the first SFrame key lands —
+  // the cryptor drops (and logs) frames that arrive keyless, in both
+  // directions. Outbound publish and inbound subscribe are replayed from
+  // this gate the moment setKey succeeds.
+  let gate = createSfuMediaGate();
+  const applyGate = (result: SfuMediaGateResult): void => {
+    gate = result.gate;
+    for (const effect of result.effects) {
+      switch (effect.kind) {
+        case 'subscribe-all':
+          for (const participant of Array.from(room.remoteParticipants.values())) {
+            for (const publication of participant.trackPublications.values()) {
+              publication.setSubscribed(true);
+            }
+          }
+          break;
+        case 'publish-mic':
+          void room.localParticipant.setTrackEnabled(Track.Source.Microphone, effect.enabled);
+          break;
+        case 'publish-camera':
+          void room.localParticipant.setTrackEnabled(Track.Source.Camera, effect.enabled);
+          break;
+        case 'publish-screen':
+          void room.localParticipant.setTrackEnabled(Track.Source.ScreenShare, effect.enabled, {
+            audio: false,
+          });
+          break;
+      }
+    }
+  };
+
   room.on(RoomEvent.ParticipantConnected, emitPeers);
   room.on(RoomEvent.ParticipantDisconnected, emitPeers);
   room.on(RoomEvent.TrackSubscribed, emitPeers);
   room.on(RoomEvent.TrackUnsubscribed, emitPeers);
+  // Tracks published after our key arrived get subscribed right away; ones
+  // published earlier are covered by the subscribe-all effect.
+  room.on(RoomEvent.TrackPublished, (publication) => {
+    if (gate.keyReady) publication.setSubscribed(true);
+  });
   room.on(RoomEvent.Disconnected, params.onDisconnected);
   if (params.onSpeaking !== undefined) {
     const onSpeaking = params.onSpeaking;
@@ -111,7 +153,9 @@ export async function connectSfuRoom(params: SfuConnectParams): Promise<SfuHandl
     });
   }
 
-  await room.connect(params.url, params.token);
+  // autoSubscribe: false — inbound tracks stay unsubscribed until the
+  // gate opens (see applyGate above); the join itself is unaffected.
+  await room.connect(params.url, params.token, { autoSubscribe: false });
   // Flip the local participant to encrypted publishing BEFORE the first
   // tracks go up; a failure here degrades to unencrypted media (the frozen
   // banner already discloses that this server forwards call media).
@@ -120,8 +164,6 @@ export async function connectSfuRoom(params: SfuConnectParams): Promise<SfuHandl
   } catch {
     // E2EE stack unavailable on this platform — banner-only fallback.
   }
-  await room.localParticipant.setMicrophoneEnabled(true);
-  await room.localParticipant.setCameraEnabled(true);
   emitPeers();
 
   const localStream = (): MediaStream | null => {
@@ -145,15 +187,13 @@ export async function connectSfuRoom(params: SfuConnectParams): Promise<SfuHandl
     localStream,
     localScreenStream,
     setMicrophone: async (enabled) => {
-      await room.localParticipant.setTrackEnabled(Track.Source.Microphone, enabled);
+      applyGate(sfuMediaWant(gate, 'mic', enabled));
     },
     setCamera: async (enabled) => {
-      await room.localParticipant.setTrackEnabled(Track.Source.Camera, enabled);
+      applyGate(sfuMediaWant(gate, 'camera', enabled));
     },
     setScreenShare: async (enabled) => {
-      await room.localParticipant.setTrackEnabled(Track.Source.ScreenShare, enabled, {
-        audio: false,
-      });
+      applyGate(sfuMediaWant(gate, 'screen', enabled));
       emitPeers();
     },
     switchDevice: async (kind, deviceId) => {
@@ -168,6 +208,10 @@ export async function connectSfuRoom(params: SfuConnectParams): Promise<SfuHandl
       await keyProvider.setKey(
         key.buffer.slice(key.byteOffset, key.byteOffset + key.byteLength) as ArrayBuffer,
       );
+      const wasReady = gate.keyReady;
+      applyGate(sfuMediaKeyReady(gate));
+      // The local preview (and every tile) appears with the first key.
+      if (!wasReady && gate.keyReady) emitPeers();
     },
   };
 }
