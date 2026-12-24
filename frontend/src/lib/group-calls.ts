@@ -107,6 +107,10 @@ export type GroupCallController = {
   readonly setInputDevice: (kind: InputDeviceKind, deviceId: string) => Promise<boolean>;
   readonly sfuKey: (payload: GroupCallKeyRelay) => Promise<void>;
   readonly leave: () => void;
+  // A rejected join (membership, topology, rate limit, SFU not
+  // configured) surfaces only as a generic server error — abort the
+  // pending join instead of sticking on "Joining call…".
+  readonly serverError: () => void;
   readonly dispose: () => void;
 };
 
@@ -843,6 +847,10 @@ export function createGroupCallController(deps: GroupCallControllerDeps): GroupC
     reset();
   };
 
+  const serverError = (): void => {
+    if (phase === 'joining') leave();
+  };
+
   const dispose = (): void => {
     disposed = true;
     clearResources();
@@ -880,6 +888,7 @@ export function createGroupCallController(deps: GroupCallControllerDeps): GroupC
     setInputDevice,
     sfuKey,
     leave,
+    serverError,
     dispose,
   };
 }

@@ -275,6 +275,34 @@ test('an SFU room requests a token instead of joining the mesh roster', () => {
   assert.equal(lastSnapshot(h).topology, 'sfu');
 });
 
+test('a generic server error aborts a pending join instead of sticking', () => {
+  const sfu = harness();
+  sfu.controller.join('g1', 'sfu');
+  assert.equal(lastSnapshot(sfu).state, 'joining');
+  sfu.controller.serverError();
+  assert.equal(lastSnapshot(sfu).state, 'idle');
+
+  const mesh = harness();
+  mesh.controller.join('g1', 'mesh');
+  assert.equal(lastSnapshot(mesh).state, 'joining');
+  mesh.controller.serverError();
+  assert.equal(lastSnapshot(mesh).state, 'idle');
+  // The aborted mesh join tells the server we are gone — a no-op when the
+  // rejection already kept us out of the roster.
+  assert.ok(mesh.emitted.some((entry) => entry.event === 'group_call:leave'));
+});
+
+test('serverError outside a pending join changes nothing', () => {
+  const h = harness();
+  h.controller.join('g1', 'mesh');
+  h.controller.roster({ groupId: 'g1', peers: [] });
+  assert.equal(lastSnapshot(h).state, 'active');
+  const before = h.emitted.length;
+  h.controller.serverError();
+  assert.equal(lastSnapshot(h).state, 'active');
+  assert.equal(h.emitted.length, before);
+});
+
 test('a joiner that is not in a call keeps a pc-less indicator', async () => {
   const h = harness();
   await h.controller.joined({ groupId: 'g1', from: 'u2', fromUsername: 'bob' });

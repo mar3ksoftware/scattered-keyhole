@@ -5546,6 +5546,12 @@ class ChatController extends ChangeNotifier implements AvatarSource {
 
   void _handleErrorEvent(ErrorPayload payload) {
     _showError(friendlyErrorText(payload.message));
+    // A rejected join (membership, topology, rate limit, SFU not
+    // configured) only surfaces as this generic error — abort the
+    // pending join rather than sticking in `joining`.
+    if (_groupCallState == GroupCallState.joining) {
+      leaveGroupCall();
+    }
   }
 
   void _handleGroupError(GroupErrorPayload payload) {

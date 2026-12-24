@@ -3119,6 +3119,9 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
 
     socket.on(EVENTS.SERVER.ERROR, (data) => {
       showError(data.message);
+      // A rejected join only surfaces as this generic error — abort the
+      // pending join rather than sticking on "Joining call…".
+      groupCallRef.current?.serverError();
     });
 
     // ── Tier-1 events ──
