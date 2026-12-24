@@ -654,7 +654,10 @@ export function createGroupCallController(deps: GroupCallControllerDeps): GroupC
       notify();
       scheduleSfuKeySync();
     } catch {
-      deps.onError('SFU calls are not configured on this server.');
+      // Any failure here is a connect/publish problem (LiveKit unreachable,
+      // ICE timeout, no camera) — the backend's "not configured" error
+      // travels separately over the socket error event.
+      deps.onError('Could not join the group call.');
       reset();
     }
   };
