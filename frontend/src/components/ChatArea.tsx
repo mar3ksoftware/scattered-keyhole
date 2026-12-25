@@ -3,6 +3,7 @@ import { useChat } from '../context/ChatContext';
 import { conversationKeyFor } from '../lib/conversation';
 import { replyExcerptFor } from '../lib/envelope';
 import { isAdminOf, isModeratorOf } from '../lib/permissions';
+import { recentCallTargets } from '../lib/recent-calls';
 import { effectiveTimerSeconds } from '../lib/timer';
 import type {
   ConversationTarget,
@@ -13,6 +14,7 @@ import type {
 } from '../types';
 import { CallDetailsModal } from './CallDetailsModal';
 import { CallMuteButton } from './CallMuteButton';
+import { CallWindow } from './CallWindow';
 import { ChatHeader } from './ChatHeader';
 import { EditGroupModal } from './EditGroupModal';
 import { GroupCallControls } from './GroupCallControls';
@@ -104,6 +106,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
     callMuted,
     callRemoteStream,
     toggleCallMute,
+    recentCalls,
     audioSettings,
     startCall,
     acceptCall,
@@ -394,13 +397,27 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
             Verify safety number
           </button>
           {callState === 'idle' && (
-            <button
-              type="button"
-              onClick={() => startCall(selectedUser)}
-              className="text-xs text-emerald-500 hover:text-emerald-300"
-            >
-              Call
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => startCall(selectedUser)}
+                className="text-xs text-emerald-500 hover:text-emerald-300"
+              >
+                Call
+              </button>
+              {/* Item 13: memory-only redial list — up to 3 recent peers,
+                  the most recent labelled `Redial <name>`; click = call. */}
+              {recentCallTargets(recentCalls, 3).map((entry, index) => (
+                <button
+                  key={entry.peer}
+                  type="button"
+                  onClick={() => startCall(entry.peer)}
+                  className="text-xs text-zinc-600 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+                >
+                  {index === 0 ? `Redial ${entry.peer}` : entry.peer}
+                </button>
+              ))}
+            </>
           )}
           {callState === 'calling' && (
             <span className="text-xs text-zinc-600 dark:text-zinc-400">Calling…</span>
@@ -565,6 +582,8 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
         />
       )}
       <CallDetailsModal isOpen={showCallDetails} onClose={() => setShowCallDetails(false)} />
+      {/* Item 13: floating 1:1 window while connected (decision 8). */}
+      <CallWindow />
       {showMediaGallery && (
         <MediaGallery items={galleryItems} onClose={() => setShowMediaGallery(false)} />
       )}

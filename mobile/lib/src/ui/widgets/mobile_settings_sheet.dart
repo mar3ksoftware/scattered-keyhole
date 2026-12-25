@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' as webrtc;
 
 import '../../state/chat_controller.dart';
 import '../theme/app_theme.dart';
@@ -34,6 +37,30 @@ class MobileSettingsSheet extends StatefulWidget {
 
 class _MobileSettingsSheetState extends State<MobileSettingsSheet> {
   int _tab = 0;
+  List<webrtc.MediaDeviceInfo> _microphones = <webrtc.MediaDeviceInfo>[];
+  List<webrtc.MediaDeviceInfo> _cameras = <webrtc.MediaDeviceInfo>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDevices();
+  }
+
+  /// Labels fill in only after a permission grant; enumeration itself can
+  /// fail (no platform channel in tests) — the pickers then stay empty.
+  Future<void> _loadDevices() async {
+    try {
+      final microphones = await webrtc.Helper.enumerateDevices('audioinput');
+      final cameras = await webrtc.Helper.enumerateDevices('videoinput');
+      if (!mounted) return;
+      setState(() {
+        _microphones = microphones;
+        _cameras = cameras;
+      });
+    } catch (_) {
+      // Enumeration can fail without permission.
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -99,6 +126,39 @@ class _MobileSettingsSheetState extends State<MobileSettingsSheet> {
                 value: settings.autoGainControl,
                 onChanged: (v) {
                   widget.controller.updateAudioSettings(settings.copyWith(autoGainControl: v));
+                  setState(() {});
+                },
+              ),
+              // Item 13, decision 6: device hot-swap is local-only — the
+              // selection persists and is replaceTrack-ed into a live call.
+              const SizedBox(height: 12),
+              const Text(
+                'Devices',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 6),
+              _DevicePicker(
+                label: 'Microphone',
+                key: const Key('microphone-picker'),
+                value: settings.inputDeviceId,
+                devices: _microphones,
+                onChanged: (id) {
+                  unawaited(widget.controller.setInputDevice('audio', id));
+                  setState(() {});
+                },
+              ),
+              const SizedBox(height: 8),
+              _DevicePicker(
+                label: 'Camera',
+                key: const Key('camera-picker'),
+                value: settings.cameraDeviceId,
+                devices: _cameras,
+                onChanged: (id) {
+                  unawaited(widget.controller.setInputDevice('video', id));
                   setState(() {});
                 },
               ),
@@ -195,6 +255,59 @@ class _MobileSettingsSheetState extends State<MobileSettingsSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Dropdown for one input device (Item 13); null = platform default.
+class _DevicePicker extends StatelessWidget {
+  const _DevicePicker({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.devices,
+    required this.onChanged,
+  });
+
+  final String label;
+  final String? value;
+  final List<webrtc.MediaDeviceInfo> devices;
+  final void Function(String? id) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: 4),
+        DropdownButtonFormField<String?>(
+          initialValue: value,
+          onChanged: onChanged,
+          items: <DropdownMenuItem<String?>>[
+            const DropdownMenuItem<String?>(
+              value: null,
+              child: Text('System default'),
+            ),
+            for (final d in devices)
+              DropdownMenuItem<String?>(
+                value: d.deviceId,
+                child: Text(
+                  d.label.isEmpty ? d.deviceId : d.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          decoration: const InputDecoration(
+            border: OutlineInputBorder(),
+            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          ),
+        ),
+      ],
     );
   }
 }

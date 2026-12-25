@@ -23,6 +23,27 @@ function count(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
 }
 
+// Minimal context value for the Item 13 group-call overlay: only the
+// fields the overlay actually reads (cast once, here).
+function callOverlayChat(): ChatContextValue {
+  return {
+    user: { userId: 'u1', username: 'alice', isGuest: false },
+    groupCallMuted: false,
+    toggleGroupMute: () => {},
+    groupCallCameraOff: false,
+    toggleGroupCamera: () => {},
+    groupCallSharing: false,
+    toggleGroupShare: async () => {},
+    groupCallHands: {},
+    toggleGroupHand: () => {},
+    groupCallSpeakingUserId: null,
+    groupCallLocalScreenStream: null,
+    groupCallChat: [],
+    sendGroupCallChat: async () => true,
+    setGroupInputDevice: async () => false,
+  } as unknown as ChatContextValue;
+}
+
 test('pin banner shows the excerpt and the Unpin button when allowed', () => {
   const html = render(<PinBanner excerpt="Pinned reply excerpt" canUnpin onUnpin={() => {}} />);
   assert.ok(html.includes('Pinned reply excerpt'));
@@ -223,14 +244,16 @@ test('group call header reports the joining state', () => {
 
 test('SFU group call overlay carries the frozen disclosure copy', () => {
   const html = render(
-    <GroupCallOverlay
-      groupName="Team"
-      state="active"
-      topology="sfu"
-      peers={[]}
-      localStream={null}
-      onLeave={() => {}}
-    />,
+    <ChatContext.Provider value={callOverlayChat()}>
+      <GroupCallOverlay
+        groupName="Team"
+        state="active"
+        topology="sfu"
+        peers={[]}
+        localStream={null}
+        onLeave={() => {}}
+      />
+    </ChatContext.Provider>,
   );
   assert.ok(html.includes('Team'));
   assert.ok(html.includes('SFU room — this server forwards call media (less private than mesh).'));
@@ -238,16 +261,51 @@ test('SFU group call overlay carries the frozen disclosure copy', () => {
 
 test('mesh group call overlay does not show the SFU disclosure', () => {
   const html = render(
-    <GroupCallOverlay
-      groupName="Team"
-      state="active"
-      topology="mesh"
-      peers={[]}
-      localStream={null}
-      onLeave={() => {}}
-    />,
+    <ChatContext.Provider value={callOverlayChat()}>
+      <GroupCallOverlay
+        groupName="Team"
+        state="active"
+        topology="mesh"
+        peers={[]}
+        localStream={null}
+        onLeave={() => {}}
+      />
+    </ChatContext.Provider>,
   );
   assert.ok(!html.includes('less private than mesh'));
+});
+
+test('group call overlay exposes the Item 13 control bar, badges and ring', () => {
+  const chat = {
+    ...callOverlayChat(),
+    groupCallHands: { u2: true },
+    groupCallSpeakingUserId: 'u2',
+    groupCallMuted: true,
+  } as ChatContextValue;
+  const html = render(
+    <ChatContext.Provider value={chat}>
+      <GroupCallOverlay
+        groupName="Team"
+        state="active"
+        topology="mesh"
+        peers={[{ userId: 'u2', username: 'bob' }]}
+        localStream={null}
+        onLeave={() => {}}
+      />
+    </ChatContext.Provider>,
+  );
+  // Control bar (mute shows its active label, camera/share/hand/chat ride along).
+  assert.ok(html.includes('Unmute'));
+  assert.ok(html.includes('Camera off'));
+  assert.ok(html.includes('Raise hand'));
+  assert.ok(html.includes('Chat'));
+  // Device pickers (labels come from enumerateDevices at runtime; the
+  // placeholder options are static).
+  assert.ok(html.includes('Microphone…'));
+  assert.ok(html.includes('Camera…'));
+  // Peer hand badge + active-speaker ring.
+  assert.ok(html.includes('aria-label="bob raised hand"'));
+  assert.ok(html.includes('ring-2 ring-emerald-500/90'));
 });
 
 test('settings menu exposes the admin topology switch only when wired', () => {

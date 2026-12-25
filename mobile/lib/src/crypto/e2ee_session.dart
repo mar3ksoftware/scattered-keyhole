@@ -16,6 +16,7 @@ import 'dart:typed_data';
 import 'package:pointycastle/digests/sha256.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../calls/call_chat.dart';
 import 'e2ee.dart';
 import 'e2ee.dart'
     as crypto
@@ -32,7 +33,10 @@ import 'e2ee.dart'
 import 'pq_kem.dart';
 
 /// Manages the local ECDH keypair and per-peer shared AES keys.
-class E2eeSession {
+///
+/// Implements [CallChatCrypto] so the in-call chat helpers can encrypt
+/// without knowing about the session's PQ internals.
+class E2eeSession implements CallChatCrypto {
   E2eeSession({PqKem? pqKem}) : _pqKem = pqKem ?? MlkemNativeKem();
 
   E2eeKeyPair? _keyPair;
@@ -301,6 +305,7 @@ class E2eeSession {
 
   /// Derives a shared key with ourselves so group messages echoed back to the
   /// sender (and group self-decryption) work without a network round-trip.
+  @override
   Future<void> ensureSelfKey(String username) async {
     if (_sharedKeys.containsKey(username)) return;
     final publicKey = await getPublicKey();
@@ -338,6 +343,7 @@ class E2eeSession {
   ///
   /// Protocol v1: uses the hybrid key once available, otherwise the
   /// ECDH-only key.
+  @override
   Future<EncryptedPayload> encrypt(
     String peerUsername,
     String plaintext,
@@ -357,6 +363,7 @@ class E2eeSession {
   /// ECDH-only key (messages sent before the hybrid key existed, or by a
   /// peer without ML-KEM). The ECDH key is never destroyed, so the fallback
   /// always has something to try.
+  @override
   Future<String> decrypt(
     String peerUsername,
     String ciphertext,
@@ -397,6 +404,7 @@ class E2eeSession {
     throw lastError ?? StateError('No shared key for $peerUsername');
   }
 
+  @override
   bool hasSharedKey(String peerUsername) =>
       _sharedKeys.containsKey(peerUsername);
 

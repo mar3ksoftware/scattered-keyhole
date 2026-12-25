@@ -78,6 +78,28 @@ function waitEvent<T>(c: TestClient, ev: string, ms = 5000): Promise<T> {
     });
   });
 }
+/// Waits for the first `ev` that satisfies [pred]. Needed when a member's
+/// inbox may still hold an older copy of the same event (a group member's
+/// creation snapshot can land after the listener for a later update was
+/// already attached — FIFO delivery makes the stale copy win a plain
+/// `once`).
+function waitEventWhere<T>(
+  c: TestClient,
+  ev: string,
+  pred: (p: T) => boolean,
+  ms = 5000,
+): Promise<T> {
+  return new Promise<T>((res, rej) => {
+    const t = setTimeout(() => rej(new Error(`timeout ${ev}`)), ms);
+    const handler = (p: T) => {
+      if (!pred(p)) return;
+      clearTimeout(t);
+      c.off(ev, handler);
+      res(p);
+    };
+    c.on(ev, handler);
+  });
+}
 async function join(c: TestClient, name: string) {
   c.emit(EVENTS.CLIENT.USER_JOIN, { username: name });
   await waitEvent(c, EVENTS.SERVER.USER_JOINED);
@@ -672,7 +694,13 @@ describe('Item 12.3 — announce channel', () => {
     const group = await createGroup(a, 'AN1 group', ['an1_b']);
 
     // Toggle broadcast: every member gets the full snapshot with the flag.
-    const snapB = waitEvent<GroupInfo>(b, EVENTS.SERVER.GROUP_CREATED);
+    // b was a member at creation, so its inbox may still hold the stale
+    // creation snapshot (announceOnly false) — wait for the flagged one.
+    const snapB = waitEventWhere<GroupInfo>(
+      b,
+      EVENTS.SERVER.GROUP_CREATED,
+      (g) => g.announceOnly === true,
+    );
     a.emit(EVENTS.CLIENT.GROUP_ANNOUNCE_SET, { groupId: group.groupId, enabled: true });
     expect((await snapB).announceOnly).toBe(true);
 

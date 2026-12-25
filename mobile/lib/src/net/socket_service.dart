@@ -187,6 +187,22 @@ abstract interface class SocketService {
   /// `group_call:sfu_token` — ask for LiveKit credentials for an SFU room.
   void sendGroupCallSfuToken(GroupCallSfuTokenPayload payload);
 
+  /// `call:chat` — one pairwise ciphertext for the call peer (Item 13).
+  void sendCallChat(CallChatPayload payload);
+
+  /// `group_call:chat` — per-member fan-out of one in-call message.
+  void sendGroupCallChat(GroupCallChatPayload payload);
+
+  /// `call:hand` — raise/lower our hand in a 1:1 call (pure relay).
+  void sendCallHand(CallHandPayload payload);
+
+  /// `group_call:hand` — raise/lower our hand in a group call.
+  void sendGroupCallHand(GroupCallHandPayload payload);
+
+  /// `group_call:key` — transient SFU key fan-out (relay-only, never
+  /// stored).
+  void sendGroupCallKey(GroupCallKeyPayload payload);
+
   // ── Inbound: server -> client ──────────────────────────────────────────
 
   /// `user:joined` — a user (possibly us) joined; broadcast to everyone.
@@ -349,6 +365,27 @@ abstract interface class SocketService {
 
   /// `group_call:sfu_credentials` — LiveKit URL + token for an SFU room.
   Unsubscribe onGroupCallSfuCredentials(void Function(SfuCredentialsPayload payload) handler);
+
+  /// Inbound `call:chat` — echoed to the sender as well (Item 13).
+  Unsubscribe onCallChat(void Function(CallChatRelay relay) handler);
+
+  /// Inbound `group_call:chat` — echoed to the sender as well.
+  Unsubscribe onGroupCallChat(void Function(GroupCallChatRelay relay) handler);
+
+  /// Inbound `call:hand` — echoed to the sender as well.
+  Unsubscribe onCallHand(void Function(CallHandRelay relay) handler);
+
+  /// Inbound `group_call:hand` — fanned out to every member including the
+  /// sender.
+  Unsubscribe onGroupCallHand(void Function(GroupCallHandRelay relay) handler);
+
+  /// Inbound `group_call:key` — transient SFU key envelope relay.
+  Unsubscribe onGroupCallKey(void Function(GroupCallKeyRelay relay) handler);
+
+  /// Inbound `group_call:hand_state` — hand snapshot for SFU joiners.
+  Unsubscribe onGroupCallHandState(
+    void Function(GroupCallHandStatePayload payload) handler,
+  );
 
   // ── Connection lifecycle listeners ─────────────────────────────────────
 
@@ -674,6 +711,31 @@ class IoSocketService implements SocketService {
   @override
   void sendGroupCallSfuToken(GroupCallSfuTokenPayload payload) {
     _socket.emit(ChatEvents.groupCallSfuToken, payload.toJson());
+  }
+
+  @override
+  void sendCallChat(CallChatPayload payload) {
+    _socket.emit(ChatEvents.callChat, payload.toJson());
+  }
+
+  @override
+  void sendGroupCallChat(GroupCallChatPayload payload) {
+    _socket.emit(ChatEvents.groupCallChat, payload.toJson());
+  }
+
+  @override
+  void sendCallHand(CallHandPayload payload) {
+    _socket.emit(ChatEvents.callHand, payload.toJson());
+  }
+
+  @override
+  void sendGroupCallHand(GroupCallHandPayload payload) {
+    _socket.emit(ChatEvents.groupCallHand, payload.toJson());
+  }
+
+  @override
+  void sendGroupCallKey(GroupCallKeyPayload payload) {
+    _socket.emit(ChatEvents.groupCallKey, payload.toJson());
   }
 
   // ── Inbound ────────────────────────────────────────────────────────────
@@ -1081,6 +1143,50 @@ class IoSocketService implements SocketService {
   Unsubscribe onGroupCallSfuCredentials(void Function(SfuCredentialsPayload payload) handler) {
     return _on(ChatEvents.groupCallSfuCredentials, (data) {
       handler(SfuCredentialsPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onCallChat(void Function(CallChatRelay relay) handler) {
+    return _on(ChatEvents.callChat, (data) {
+      handler(CallChatRelay.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onGroupCallChat(void Function(GroupCallChatRelay relay) handler) {
+    return _on(ChatEvents.groupCallChat, (data) {
+      handler(GroupCallChatRelay.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onCallHand(void Function(CallHandRelay relay) handler) {
+    return _on(ChatEvents.callHand, (data) {
+      handler(CallHandRelay.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onGroupCallHand(void Function(GroupCallHandRelay relay) handler) {
+    return _on(ChatEvents.groupCallHand, (data) {
+      handler(GroupCallHandRelay.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onGroupCallKey(void Function(GroupCallKeyRelay relay) handler) {
+    return _on(ChatEvents.groupCallKey, (data) {
+      handler(GroupCallKeyRelay.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onGroupCallHandState(
+    void Function(GroupCallHandStatePayload payload) handler,
+  ) {
+    return _on(ChatEvents.groupCallHandState, (data) {
+      handler(GroupCallHandStatePayload.fromJson(asJsonMap(data)));
     });
   }
 

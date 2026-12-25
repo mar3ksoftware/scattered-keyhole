@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../../calls/call_hand.dart';
 import '../../calls/call_transport.dart';
 import '../../models/call.dart';
 import '../theme/app_theme.dart';
@@ -88,6 +89,13 @@ class CallOverlay extends StatelessWidget {
     this.onToggleSpeaker,
     this.onDetails,
     this.onMinimize,
+    this.localPreview,
+    this.sharing = false,
+    this.onToggleShare,
+    this.hand,
+    this.onToggleHand,
+    this.onChat,
+    this.peerSharing = false,
   });
 
   final CallState state;
@@ -108,6 +116,24 @@ class CallOverlay extends StatelessWidget {
   final VoidCallback? onToggleSpeaker;
   final VoidCallback? onDetails;
   final VoidCallback? onMinimize;
+
+  /// Re-bound local preview (camera ↔ screen while sharing); falls back to
+  /// the transport's raw capture stream when null.
+  final MediaStream? localPreview;
+
+  /// Whether *we* are sharing (button label flips to "Stop sharing").
+  final bool sharing;
+  final VoidCallback? onToggleShare;
+
+  /// Hand pair; null hides the raise-hand control.
+  final CallHandPair? hand;
+  final VoidCallback? onToggleHand;
+
+  /// Opens the in-call chat bottom sheet.
+  final VoidCallback? onChat;
+
+  /// Whether the peer is sharing their screen (badge under the name).
+  final bool peerSharing;
 
   @override
   Widget build(BuildContext context) {
@@ -137,7 +163,7 @@ class CallOverlay extends StatelessWidget {
             top: 16,
             right: 16,
             child: _LocalPreview(
-              stream: transport?.localStream,
+              stream: localPreview ?? transport?.localStream,
               cameraOff: cameraOff,
             ),
           ),
@@ -157,15 +183,50 @@ class CallOverlay extends StatelessWidget {
               top: 20,
               left: 56,
               right: 136,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      peerName,
+                      key: const Key('call-peer-name'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (hand?.peer == true)
+                    const Padding(
+                      padding: EdgeInsets.only(left: 6),
+                      child: Tooltip(
+                        message: 'Hand raised',
+                        child: Icon(
+                          Icons.back_hand,
+                          key: Key('call-peer-hand'),
+                          size: 18,
+                          color: AppColors.warning,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          if (connected && peerSharing)
+            Positioned(
+              top: 44,
+              left: 56,
+              right: 136,
               child: Text(
-                peerName,
-                key: const Key('call-peer-name'),
+                '$peerName is sharing',
+                key: const Key('call-peer-sharing'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
+                  fontSize: 12,
+                  color: AppColors.accentSoft,
                 ),
               ),
             ),
@@ -232,6 +293,48 @@ class CallOverlay extends StatelessWidget {
                 onPressed: onToggleCamera,
                 style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
                 child: Text(cameraOff ? 'Camera on' : 'Camera off'),
+              ),
+            ),
+          if (connected && onChat != null)
+            Positioned(
+              right: 16,
+              bottom: 96,
+              child: TextButton(
+                key: const Key('call-chat'),
+                onPressed: onChat,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.textSecondary,
+                ),
+                child: const Text('Chat'),
+              ),
+            ),
+          if (connected && onToggleShare != null)
+            Positioned(
+              right: 16,
+              bottom: 144,
+              child: TextButton(
+                key: const Key('call-share-toggle'),
+                onPressed: onToggleShare,
+                style: TextButton.styleFrom(
+                  foregroundColor:
+                      sharing ? AppColors.accentSoft : AppColors.textSecondary,
+                ),
+                child: Text(sharing ? 'Stop sharing' : 'Share screen'),
+              ),
+            ),
+          if (connected && onToggleHand != null && hand != null)
+            Positioned(
+              right: 16,
+              bottom: 192,
+              child: TextButton(
+                key: const Key('call-hand-toggle'),
+                onPressed: onToggleHand,
+                style: TextButton.styleFrom(
+                  foregroundColor: hand?.self == true
+                      ? AppColors.warning
+                      : AppColors.textSecondary,
+                ),
+                child: Text(hand?.self == true ? 'Hand raised' : 'Raise hand'),
               ),
             ),
           if (onPttDown != null)
@@ -422,11 +525,17 @@ class _CallVideoState extends State<_CallVideo> {
     final stream = widget.stream;
     if (stream == null) {
       final stale = _renderer;
+      final wasInitialized = _initialized;
       _renderer = null;
       _initialized = false;
       if (stale != null) {
-        stale.srcObject = null;
-        await stale.dispose();
+        // `srcObject=` throws on a renderer that never finished initialize().
+        if (wasInitialized) stale.srcObject = null;
+        try {
+          await stale.dispose();
+        } catch (_) {
+          // Already gone — nothing to release.
+        }
       }
       if (mounted) setState(() {});
       return;
@@ -434,20 +543,37 @@ class _CallVideoState extends State<_CallVideo> {
 
     final renderer = _renderer ?? RTCVideoRenderer();
     _renderer = renderer;
-    if (!_initialized) {
-      await renderer.initialize();
-      _initialized = true;
+    try {
+      if (!_initialized) {
+        await renderer.initialize();
+        _initialized = true;
+      }
+      renderer.srcObject = stream;
+    } catch (_) {
+      // No platform renderer available (denied permission, missing channel):
+      // fall back to the placeholder instead of crashing the overlay.
+      _renderer = null;
+      _initialized = false;
+      try {
+        await renderer.dispose();
+      } catch (_) {
+        // Nothing to release.
+      }
+      if (mounted) setState(() {});
+      return;
     }
-    renderer.srcObject = stream;
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     final renderer = _renderer;
+    final wasInitialized = _initialized;
     _renderer = null;
+    _initialized = false;
     if (renderer != null) {
-      renderer.srcObject = null;
+      // Never touch srcObject on a renderer that failed to initialize.
+      if (wasInitialized) renderer.srcObject = null;
       unawaited(renderer.dispose());
     }
     super.dispose();

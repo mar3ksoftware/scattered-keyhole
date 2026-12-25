@@ -23,8 +23,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as webrtc;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../calls/call_chat.dart';
+import '../calls/call_hand.dart';
 import '../calls/call_transport.dart';
+import '../calls/recent_calls.dart';
+import '../calls/sfu_e2ee.dart';
 import '../calls/sfu_transport.dart';
+import '../calls/speaker.dart';
 import '../crypto/e2ee.dart';
 import '../crypto/e2ee_session.dart';
 import '../crypto/media_crypto.dart';
@@ -421,6 +426,74 @@ class ChatController extends ChangeNotifier implements AvatarSource {
   /// `to` field (the server resolves it with `getUserByUsername`).
   final Map<String, String> _groupCallUsernames = <String, String>{};
 
+  // ── Item 13: in-call chat, hands, redial, share, speaker, SFU key ───────
+  //
+  // All call-scoped state is memory-only: wiped when the call ends, never
+  // persisted, and (except the redial list) wiped on logout as well.
+
+  /// 1:1 in-call transcript, wiped when the call ends.
+  final List<CallChatMessage> _callChat = <CallChatMessage>[];
+
+  /// 1:1 raised-hand pair (ours + the peer's), reset at call start.
+  CallHandPair _callHand = callHandDown;
+
+  /// Redial list — survives call end, wiped on logout (client RAM only).
+  final List<RecentCall> _recentCalls = <RecentCall>[];
+
+  /// Local screen-share stream for the 1:1 call, null while not sharing.
+  webrtc.MediaStream? _callShareStream;
+  bool _callSharing = false;
+
+  /// Remote peer's share badge (1:1), driven by the `sk-share` channel.
+  bool _callPeerSharing = false;
+
+  /// 1:1 local preview: a stream whose identity changes with the
+  /// previewed track so renderers re-bind (camera ↔ screen).
+  webrtc.MediaStream? _localPreview;
+
+  /// Group in-call transcript, wiped when the call ends.
+  final List<CallChatMessage> _groupCallChat = <CallChatMessage>[];
+
+  /// Raised hands keyed by wire userId (roster/relay shape).
+  final Map<String, bool> _groupCallHands = <String, bool>{};
+
+  /// Local screen-share stream for a mesh group call.
+  webrtc.MediaStream? _groupShareStream;
+  bool _groupSharing = false;
+
+  /// Mesh peers currently sharing, keyed by wire userId — the `sk-share`
+  /// data-channel badge (SFU badges come from the LiveKit publication).
+  final Map<String, bool> _groupPeerSharing = <String, bool>{};
+
+  /// Group local preview (mesh), same re-bind contract as [_localPreview].
+  webrtc.MediaStream? _groupLocalPreview;
+
+  /// Loudest mesh speaker above the threshold, or null.
+  String? _groupSpeakingUserId;
+
+  /// Last sampled inbound audio levels per mesh peer (userId → 0..1).
+  final Map<String, double> _meshLevels = <String, double>{};
+
+  /// Periodic mesh speaker sampler; active only while a mesh call is live.
+  Timer? _speakerTimer;
+
+  /// Active SFU SFrame key + generator, wiped on call end.
+  SfuKeyState? _sfuKeyState;
+
+  /// Debounced SFU key fan-out (same 400 ms cadence as the web client).
+  Timer? _sfuKeyTimer;
+
+  /// Sequence for preview stream identities.
+  int _previewSeq = 0;
+
+  /// Generation guards: a preview refresh that finishes after a newer one
+  /// started must not clobber the fresher surface.
+  int _localPreviewGen = 0;
+  int _groupPreviewGen = 0;
+
+  /// Guards overlapping mesh speaker stat polls.
+  bool _speakerSampling = false;
+
   // ── Getters ────────────────────────────────────────────────────────────
 
   ConnectionStatus get connectionStatus => _connectionStatus;
@@ -737,6 +810,8 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _mediaByFileId.clear();
     _mediaInFlight.clear();
     _avatars.clear();
+    // Item 13: the redial list is RAM-only and dies with the session.
+    _recentCalls.clear();
     _me = null;
     _selectedPeer = null;
     _selectedGroup = null;
@@ -1979,6 +2054,11 @@ class ChatController extends ChangeNotifier implements AvatarSource {
   void _applyMicEnabled() {
     final enabled = (!_callMuted) || _pttHeld;
     _call?.setMicEnabled(enabled);
+    // Item 13: the group control bar reuses the same mute flag — mesh
+    // shares one capture, SFU rooms toggle the published microphone.
+    _groupCallCapture?.setMicEnabled(enabled);
+    final sfu = _sfu;
+    if (sfu != null) unawaited(sfu.setMicrophoneEnabled(enabled));
   }
 
   /// Pushes the camera toggle onto whichever media path is live. Mesh group
@@ -1990,6 +2070,139 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _groupCallCapture?.setVideoEnabled(enabled);
     final sfu = _sfu;
     if (sfu != null) unawaited(sfu.setVideoEnabled(enabled));
+  }
+
+  /// Persists the chosen input device and hot-swaps it into the live call
+  /// (decision 6): mesh `replaceTrack` on every sender, SFU re-publish with
+  /// the device in its capture options — no wire signal either way. Video
+  /// swaps are refused while sharing: the screen track owns the sender.
+  /// Returns false when a live swap was attempted and failed.
+  Future<bool> setInputDevice(String kind, String? deviceId) async {
+    final id = (deviceId == null || deviceId.isEmpty) ? null : deviceId;
+    _audioSettings = sanitizeAudioSettings(
+      kind == 'audio'
+          ? _audioSettings.copyWith(inputDeviceId: id, clearInput: id == null)
+          : _audioSettings.copyWith(cameraDeviceId: id, clearCamera: id == null),
+    );
+    await AudioSettingsStore.save(_audioSettings);
+    _notify();
+
+    // Desktop routes the mic globally; apply immediately (no-op elsewhere).
+    if (kind == 'audio') unawaited(selectCallInputDevice(id));
+
+    // Nothing live yet — the saved id applies at the next capture.
+    final call = _call;
+    final sfu = _sfu;
+    final capture = _groupCallCapture;
+    if (call == null && sfu == null && capture == null) return true;
+
+    // The screen track owns the video sender while a share is live.
+    if (kind == 'video' && (_callSharing || _groupSharing)) return false;
+
+    final wasEnabled =
+        kind == 'audio' ? (!_callMuted || _pttHeld) : !_callVideoOff;
+    if (call != null && _callState != CallState.idle) {
+      return _swapMeshInputDevice(
+        call,
+        <CallTransport>[call],
+        kind,
+        id ?? '',
+        wasEnabled,
+      );
+    }
+    if (sfu != null) return sfu.setInputDevice(kind, id ?? '');
+    if (capture != null) {
+      return _swapMeshInputDevice(
+        capture,
+        _groupCallTransports.values.toList(),
+        kind,
+        id ?? '',
+        wasEnabled,
+      );
+    }
+    return true;
+  }
+
+  /// Swaps one input device across a mesh capture: fresh track in the
+  /// local stream, then `replaceTrack` on every sender in [senders],
+  /// preserving the mute/camera state and stopping the displaced track.
+  Future<bool> _swapMeshInputDevice(
+    CallTransport capture,
+    List<CallTransport> senders,
+    String kind,
+    String deviceId,
+    bool wasEnabled,
+  ) async {
+    webrtc.MediaStreamTrack track;
+    try {
+      track = await capture.acquireInputTrack(kind, deviceId);
+    } catch (_) {
+      return false; // denied or unplugged — keep the current device
+    }
+    track.enabled = wasEnabled;
+    final stream = capture.localStream;
+    webrtc.MediaStreamTrack? previous;
+    if (stream != null) {
+      final current =
+          kind == 'audio' ? stream.getAudioTracks() : stream.getVideoTracks();
+      previous = current.firstOrNull;
+      if (previous != null) {
+        try {
+          await stream.removeTrack(previous);
+        } catch (_) {
+          // Stream already torn down mid-swap.
+        }
+      }
+      try {
+        await stream.addTrack(track);
+      } catch (_) {
+        // Stream already torn down mid-swap.
+      }
+    }
+    for (final transport in senders) {
+      try {
+        if (kind == 'audio') {
+          await transport.replaceAudioTrack(track);
+        } else {
+          await transport.replaceVideoTrack(track);
+        }
+      } catch (_) {
+        // A peer whose connection just closed fails here; the rest swap.
+      }
+    }
+    if (previous != null) {
+      try {
+        await previous.stop();
+      } catch (_) {
+        // Already ended.
+      }
+    }
+    if (kind == 'video') {
+      if (identical(capture, _call)) {
+        unawaited(_refreshLocalPreview());
+      } else {
+        unawaited(_refreshGroupPreview());
+      }
+    }
+    return true;
+  }
+
+  /// Flips the 1:1 share (start when idle, stop while live).
+  Future<void> toggleCallShare() async {
+    if (_callSharing) {
+      await stopCallShare();
+    } else {
+      await startCallShare();
+    }
+  }
+
+  /// Flips the group share (mesh replaceTrack or SFU publication).
+  Future<void> toggleGroupShare() async {
+    if (_groupSharing) {
+      await stopGroupShare();
+    } else {
+      await startGroupShare();
+    }
   }
 
   Future<void> updateAudioSettings(AudioSettings next) async {
@@ -2050,6 +2263,14 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _callVideoOff = false;
     _pttHeld = false;
     _speakerOn = false;
+    // Item 13: every call starts with a clean transcript, hand pair and
+    // share state (redial history deliberately survives).
+    _callChat.clear();
+    _callHand = callHandDown;
+    _callSharing = false;
+    _callShareStream = null;
+    _callPeerSharing = false;
+    _localPreview = null;
     _notify();
 
     try {
@@ -2057,7 +2278,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
         audio: true,
         video: true,
         audioConstraints: await _prepareAudioCapture(),
+        videoConstraints: videoConstraintsFor(_audioSettings),
       );
+      unawaited(_refreshLocalPreview());
       await transport.createPeerConnection(
         onIceCandidate: (candidateJson) {
           if (!identical(_call, transport)) return;
@@ -2068,6 +2291,13 @@ class ChatController extends ChangeNotifier implements AvatarSource {
         onTrack: _notify,
         onConnectionStateChange: (state) =>
             _handleCallConnectionState(transport, state),
+        onShareState: (sharing) {
+          if (!identical(_call, transport)) return;
+          if (_callPeerSharing == sharing) return;
+          _callPeerSharing = sharing;
+          _notify();
+        },
+        shareState: () => _callSharing,
       );
       await transport.addTracks();
       await transport.applyBitrate(_audioSettings.bitrate);
@@ -2098,13 +2328,23 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     final transport = _callTransportFactory();
     _call = transport;
     _callRemoteDescriptionSet = false;
+    // Item 13: every accepted call starts with a clean transcript, hand
+    // pair and share state (redial history deliberately survives).
+    _callChat.clear();
+    _callHand = callHandDown;
+    _callSharing = false;
+    _callShareStream = null;
+    _callPeerSharing = false;
+    _localPreview = null;
 
     try {
       await transport.getUserMedia(
         audio: true,
         video: true,
         audioConstraints: await _prepareAudioCapture(),
+        videoConstraints: videoConstraintsFor(_audioSettings),
       );
+      unawaited(_refreshLocalPreview());
       await transport.createPeerConnection(
         onIceCandidate: (candidateJson) {
           if (!identical(_call, transport)) return;
@@ -2115,6 +2355,13 @@ class ChatController extends ChangeNotifier implements AvatarSource {
         onTrack: _notify,
         onConnectionStateChange: (state) =>
             _handleCallConnectionState(transport, state),
+        onShareState: (sharing) {
+          if (!identical(_call, transport)) return;
+          if (_callPeerSharing == sharing) return;
+          _callPeerSharing = sharing;
+          _notify();
+        },
+        shareState: () => _callSharing,
       );
       await transport.addTracks();
       await transport.applyBitrate(_audioSettings.bitrate);
@@ -2129,6 +2376,8 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       _pendingOfferSdp = null;
       _socket.sendCallAnswer(CallAnswerPayload(to: peer, sdp: answer));
       _callState = CallState.connected;
+      // Item 13: a connected call feeds the redial list (RAM only).
+      _pushRecentCall(peer);
       _notify();
     } catch (_) {
       if (!identical(_call, transport)) return;
@@ -2177,6 +2426,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     }
     if (_callState == CallState.idle) return;
     _callState = CallState.connected;
+    // Item 13: the caller's side of the redial push.
+    final peer = _callPeer;
+    if (peer != null) _pushRecentCall(peer);
     _notify();
   }
 
@@ -2226,6 +2478,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
   /// `idle` immediately; closing the transport is awaited afterwards.
   Future<void> _cleanupCall() async {
     final transport = _call;
+    final shareStream = _callShareStream;
     _call = null;
     _callState = CallState.idle;
     _callPeer = null;
@@ -2236,7 +2489,24 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _callVideoOff = false;
     _pttHeld = false;
     _speakerOn = false;
+    // Item 13: the transcript, hands and share state die with the call;
+    // the redial list deliberately survives (wiped on logout only).
+    _callChat.clear();
+    _callHand = callHandDown;
+    _callSharing = false;
+    _callShareStream = null;
+    _callPeerSharing = false;
+    _localPreview = null;
     _notify();
+    if (shareStream != null) {
+      try {
+        for (final track in shareStream.getVideoTracks()) {
+          track.stop();
+        }
+      } catch (_) {
+        // The platform may already have released the projection.
+      }
+    }
     if (transport == null) return;
     try {
       await transport.close();
@@ -2288,6 +2558,739 @@ class ChatController extends ChangeNotifier implements AvatarSource {
   CallTransport? groupCallTransportFor(String userId) =>
       _groupCallTransports[userId];
 
+  // ── Item 13 getters ─────────────────────────────────────────────────────
+
+  /// 1:1 in-call transcript (oldest first), wiped when the call ends.
+  List<CallChatMessage> get callChat => List<CallChatMessage>.unmodifiable(_callChat);
+
+  /// 1:1 raised-hand pair.
+  CallHandPair get callHand => _callHand;
+
+  /// Redial list, most recent first (client RAM only, wiped on logout).
+  List<RecentCall> get recentCalls => List<RecentCall>.unmodifiable(_recentCalls);
+
+  /// True while the 1:1 screen share is live.
+  bool get callSharing => _callSharing;
+
+  /// Screen stream for the 1:1 local preview while sharing.
+  webrtc.MediaStream? get callShareStream => _callShareStream;
+
+  /// Remote peer's share badge (1:1).
+  bool get callPeerSharing => _callPeerSharing;
+
+  /// 1:1 local preview (camera or screen); null before capture.
+  webrtc.MediaStream? get callLocalPreview => _localPreview;
+
+  /// Group in-call transcript (oldest first), wiped when the call ends.
+  List<CallChatMessage> get groupCallChat =>
+      List<CallChatMessage>.unmodifiable(_groupCallChat);
+
+  /// Raised hands keyed by wire userId.
+  Map<String, bool> get groupCallHands => Map<String, bool>.unmodifiable(_groupCallHands);
+
+  /// True while our mesh/SFU screen share is live.
+  bool get groupCallSharing => _groupSharing;
+
+  /// Screen stream for the group local preview while sharing (mesh).
+  webrtc.MediaStream? get groupShareStream => _groupShareStream;
+
+  /// Mesh peers currently sharing, keyed by wire userId.
+  Map<String, bool> get groupCallPeerSharing =>
+      Map<String, bool>.unmodifiable(_groupPeerSharing);
+
+  /// Group local preview (mesh); null before capture.
+  webrtc.MediaStream? get groupLocalPreview => _groupLocalPreview;
+
+  /// Loudest mesh speaker above the threshold, or null (rings a tile).
+  String? get groupSpeakingUserId => _groupSpeakingUserId;
+
+  // ── Item 13 actions: in-call chat, hands, redial, share, speaker, key ──
+  //
+  // Every helper here mirrors the web client's ChatContext / group-calls
+  // wiring; nothing call-scoped is ever persisted.
+
+  /// 1:1 in-call chat: encrypts to the live peer, appends locally and
+  /// relays. The server's echo back to us is skipped in the receive
+  /// handler (the payload is encrypted to the peer, so we could not
+  /// decrypt our own copy anyway).
+  Future<bool> sendCallChat(String text) async {
+    final peer = _callPeer;
+    final me = _me;
+    if (peer == null || me == null || _callState == CallState.idle) {
+      return false;
+    }
+    final clipped = clipCallChatText(text.trim());
+    if (clipped.isEmpty) return false;
+    final payload = await encryptCallChatDm(_e2ee, peer, clipped);
+    if (payload == null) {
+      _showError('Secure session not ready. Please try again.');
+      return false;
+    }
+    _socket.sendCallChat(
+      CallChatPayload(to: peer, ciphertext: payload.ciphertext, iv: payload.iv),
+    );
+    final next = appendCallChat(
+      _callChat,
+      CallChatMessage(
+        id: generateUuidV4(),
+        fromUsername: me.username,
+        text: clipped,
+        at: DateTime.now().millisecondsSinceEpoch,
+        self: true,
+      ),
+    );
+    _callChat
+      ..clear()
+      ..addAll(next);
+    _notify();
+    return true;
+  }
+
+  /// Group in-call chat: one plaintext, one pairwise ciphertext per member
+  /// (the `group:message:send` pattern), local append included.
+  Future<bool> sendGroupCallChat(String text) async {
+    final groupId = _groupCallId;
+    final me = _me;
+    if (groupId == null || me == null) return false;
+    if (_groupCallState == GroupCallState.idle) return false;
+    GroupInfo? group;
+    for (final candidate in _groups) {
+      if (candidate.groupId == groupId) {
+        group = candidate;
+        break;
+      }
+    }
+    if (group == null) return false;
+    final clipped = clipCallChatText(text.trim());
+    if (clipped.isEmpty) return false;
+    final members = <String>{
+      for (final member in group.members) member.username,
+      // The fan-out needs our own copy so the echo decrypts, even if the
+      // roster ever omits the sender.
+      me.username,
+    };
+    final entries = await encryptCallChatGroup(
+      _e2ee,
+      me.username,
+      members.toList(),
+      clipped,
+    );
+    if (entries == null) {
+      _showError('Secure session not ready. Please try again.');
+      return false;
+    }
+    _socket.sendGroupCallChat(
+      GroupCallChatPayload(
+        groupId: groupId,
+        ciphertexts: <GroupCallCiphertextEntry>[
+          for (final entry in entries)
+            GroupCallCiphertextEntry(
+              to: entry.to,
+              ciphertext: entry.ciphertext,
+              iv: entry.iv,
+            ),
+        ],
+      ),
+    );
+    final next = appendCallChat(
+      _groupCallChat,
+      CallChatMessage(
+        id: generateUuidV4(),
+        fromUsername: me.username,
+        text: clipped,
+        at: DateTime.now().millisecondsSinceEpoch,
+        self: true,
+      ),
+    );
+    _groupCallChat
+      ..clear()
+      ..addAll(next);
+    _notify();
+    return true;
+  }
+
+  /// 1:1 raise-hand: pure relay, no server state. The server echoes back
+  /// to us, so that echo is the single source of truth for both sides.
+  void toggleCallHand() {
+    final peer = _callPeer;
+    if (peer == null || _callState != CallState.connected) return;
+    _socket.sendCallHand(CallHandPayload(to: peer, raised: !_callHand.self));
+  }
+
+  /// Group raise-hand: the server fans our change out to every member
+  /// (ourselves included); we apply ours from that relay.
+  void toggleGroupHand() {
+    final groupId = _groupCallId;
+    final me = _me;
+    if (groupId == null || me == null) return;
+    if (_groupCallState == GroupCallState.idle) return;
+    _socket.sendGroupCallHand(
+      GroupCallHandPayload(
+        groupId: groupId,
+        raised: _groupCallHands[me.userId] != true,
+      ),
+    );
+  }
+
+  /// Pushes a connected 1:1 peer onto the RAM-only redial list (capped,
+  /// wiped on logout, never persisted).
+  void _pushRecentCall(String peer) {
+    final next = pushRecentCall(
+      _recentCalls,
+      peer,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    _recentCalls
+      ..clear()
+      ..addAll(next);
+  }
+
+  /// Rebuilds the 1:1 preview with a fresh stream identity so renderers
+  /// re-bind to whichever track is live (camera ↔ screen).
+  ///
+  /// Fire-and-forget: callers must never `await` this. The stream channel
+  /// is cosmetic and can stall (denied permission, headless platform), so
+  /// it must not gate signaling — the state flip + `_notify()` happen on
+  /// the caller's side, and this refresh re-notifies once it lands.
+  Future<void> _refreshLocalPreview() async {
+    final gen = ++_localPreviewGen;
+    try {
+      final video = _callSharing
+          ? _callShareStream?.getVideoTracks().firstOrNull
+          : _call?.localStream?.getVideoTracks().firstOrNull;
+      if (video == null) {
+        _localPreview = null;
+        _notify();
+        return;
+      }
+      final preview = await webrtc.createLocalMediaStream(
+        'local-preview-${++_previewSeq}',
+      );
+      await preview.addTrack(video);
+      if (gen != _localPreviewGen) return; // a newer refresh won
+      _localPreview = preview;
+      _notify();
+    } catch (_) {
+      // The preview is cosmetic; a platform without the stream channel
+      // falls back to the placeholder instead of breaking the share.
+      if (gen != _localPreviewGen) return;
+      _localPreview = null;
+      _notify();
+    }
+  }
+
+  /// Same re-bind contract as [_refreshLocalPreview], for the group call.
+  Future<void> _refreshGroupPreview() async {
+    final gen = ++_groupPreviewGen;
+    try {
+      final video = _groupSharing
+          ? _groupShareStream?.getVideoTracks().firstOrNull
+          : _groupCallCapture?.localStream?.getVideoTracks().firstOrNull;
+      if (video == null) {
+        _groupLocalPreview = null;
+        _notify();
+        return;
+      }
+      final preview = await webrtc.createLocalMediaStream(
+        'group-preview-${++_previewSeq}',
+      );
+      await preview.addTrack(video);
+      if (gen != _groupPreviewGen) return; // a newer refresh won
+      _groupLocalPreview = preview;
+      _notify();
+    } catch (_) {
+      // Cosmetic surface only — see [_refreshLocalPreview].
+      if (gen != _groupPreviewGen) return;
+      _groupLocalPreview = null;
+      _notify();
+    }
+  }
+
+  /// Starts the 1:1 screen share: camera replacement on the frozen wire —
+  /// `replaceTrack` keeps the same sender/m-line, so zero renegotiation.
+  /// Returns false when the picker is cancelled (not an error path) or
+  /// the call is not connected.
+  Future<bool> startCallShare() async {
+    if (_callState != CallState.connected) return false;
+    final transport = _call;
+    if (transport == null) return false;
+    if (_callSharing) return true;
+    final webrtc.MediaStream screen;
+    try {
+      screen = await transport.getDisplayMedia();
+    } catch (_) {
+      return false; // user cancelled the picker
+    }
+    final screenTrack = screen.getVideoTracks().firstOrNull;
+    if (screenTrack == null) {
+      await _stopStreamTracks(screen);
+      return false;
+    }
+    final capture = transport.localStream;
+    final cameraTrack = capture?.getVideoTracks().firstOrNull;
+    try {
+      await transport.replaceVideoTrack(screenTrack);
+    } catch (_) {
+      await _stopStreamTracks(screen);
+      return false;
+    }
+    // The camera is released while its frames are not being sent.
+    if (cameraTrack != null) {
+      try {
+        await cameraTrack.stop();
+      } catch (_) {
+        // Already ended.
+      }
+      await capture?.removeTrack(cameraTrack);
+    }
+    // The OS share bar can stop the share without going through us.
+    screenTrack.onEnded = () => unawaited(stopCallShare());
+    _callShareStream = screen;
+    _callSharing = true;
+    unawaited(_refreshLocalPreview());
+    transport.sendShareState(true);
+    _notify();
+    return true;
+  }
+
+  /// Stops the 1:1 share: the camera is re-acquired first so the swap
+  /// never shows a dead track, then the peer is re-told.
+  Future<void> stopCallShare() async {
+    if (!_callSharing && _callShareStream == null) return;
+    final transport = _call;
+    final screen = _callShareStream;
+    _callSharing = false;
+    _callShareStream = null;
+    if (transport != null) {
+      webrtc.MediaStreamTrack? cameraTrack;
+      try {
+        cameraTrack = await transport.acquireCamera(
+          deviceId: _audioSettings.cameraDeviceId,
+        );
+        cameraTrack.enabled = !_callVideoOff;
+      } catch (_) {
+        _showError('Could not access camera or microphone.');
+      }
+      try {
+        // Null clears the sender when the camera could not come back.
+        await transport.replaceVideoTrack(cameraTrack);
+      } catch (_) {
+        // The connection may already be closing.
+      }
+      transport.sendShareState(false);
+    }
+    if (screen != null) await _stopStreamTracks(screen);
+    unawaited(_refreshLocalPreview());
+    _notify();
+  }
+
+  /// Starts the group screen share. Mesh replaces the camera track on
+  /// every peer connection; SFU publishes a native LiveKit ScreenShare
+  /// track (decision 2).
+  Future<bool> startGroupShare() async {
+    if (_groupCallState != GroupCallState.active) return false;
+    if (_groupSharing) return true;
+    if (_groupCallTopology == CallTopology.sfu) {
+      final sfu = _sfu;
+      if (sfu == null) return false;
+      try {
+        await sfu.setScreenShareEnabled(true);
+      } catch (_) {
+        return false; // user cancelled the OS picker
+      }
+      final stream = sfu.localScreenStream;
+      if (stream == null) {
+        try {
+          await sfu.setScreenShareEnabled(false);
+        } catch (_) {
+          // Nothing to roll back.
+        }
+        return false;
+      }
+      _groupShareStream = stream;
+      _groupSharing = true;
+      _notify();
+      return true;
+    }
+    final capture = _groupCallCapture;
+    final captureStream = capture?.localStream;
+    if (capture == null || captureStream == null) return false;
+    final webrtc.MediaStream screen;
+    try {
+      screen = await capture.getDisplayMedia();
+    } catch (_) {
+      return false; // user cancelled the picker
+    }
+    final screenTrack = screen.getVideoTracks().firstOrNull;
+    if (screenTrack == null) {
+      await _stopStreamTracks(screen);
+      return false;
+    }
+    final cameraTrack = captureStream.getVideoTracks().firstOrNull;
+    for (final transport in List<CallTransport>.of(_groupCallTransports.values)) {
+      try {
+        await transport.replaceVideoTrack(screenTrack);
+      } catch (_) {
+        // A peer whose connection just closed fails here; the rest swap.
+      }
+    }
+    if (cameraTrack != null) {
+      try {
+        await cameraTrack.stop();
+      } catch (_) {
+        // Already ended.
+      }
+      await captureStream.removeTrack(cameraTrack);
+    }
+    screenTrack.onEnded = () => unawaited(stopGroupShare());
+    _groupShareStream = screen;
+    _groupSharing = true;
+    unawaited(_refreshGroupPreview());
+    _broadcastGroupShareState(true);
+    _notify();
+    return true;
+  }
+
+  /// Stops the group share (mesh swap-back or SFU unpublish) and re-tells
+  /// every mesh peer.
+  Future<void> stopGroupShare() async {
+    if (!_groupSharing && _groupShareStream == null) return;
+    final screen = _groupShareStream;
+    _groupSharing = false;
+    _groupShareStream = null;
+    if (_groupCallTopology == CallTopology.sfu) {
+      final sfu = _sfu;
+      if (sfu != null) {
+        try {
+          await sfu.setScreenShareEnabled(false);
+        } catch (_) {
+          // Best-effort; the publication dies with the room anyway.
+        }
+      }
+      _notify();
+      return;
+    }
+    final capture = _groupCallCapture;
+    webrtc.MediaStreamTrack? cameraTrack;
+    if (capture != null) {
+      try {
+        cameraTrack = await capture.acquireCamera(
+          deviceId: _audioSettings.cameraDeviceId,
+        );
+        cameraTrack.enabled = !_callVideoOff;
+      } catch (_) {
+        _showError('Could not access camera or microphone.');
+      }
+    }
+    for (final transport in List<CallTransport>.of(_groupCallTransports.values)) {
+      try {
+        await transport.replaceVideoTrack(cameraTrack);
+      } catch (_) {
+        // A peer whose connection just closed fails here.
+      }
+    }
+    if (screen != null) await _stopStreamTracks(screen);
+    _broadcastGroupShareState(false);
+    unawaited(_refreshGroupPreview());
+    _notify();
+  }
+
+  /// Pushes our share flag to every mesh peer over the P2P `sk-share`
+  /// channels (each channel also re-sends its snapshot on open).
+  void _broadcastGroupShareState(bool sharing) {
+    if (_groupCallTopology != CallTopology.mesh) return;
+    for (final transport
+        in List<CallTransport>.of(_groupCallTransports.values)) {
+      transport.sendShareState(sharing);
+    }
+  }
+
+  /// Remote peer's mesh share badge from the `sk-share` channel.
+  void _handlePeerShareState(String userId, bool sharing) {
+    if (_groupCallState == GroupCallState.idle) return;
+    if (_groupPeerSharing[userId] == sharing) return;
+    if (sharing) {
+      _groupPeerSharing[userId] = true;
+    } else {
+      _groupPeerSharing.remove(userId);
+    }
+    _notify();
+  }
+
+  /// Stops every track of a stream (screen teardown / cancelled picker).
+  Future<void> _stopStreamTracks(webrtc.MediaStream stream) async {
+    for (final track in stream.getTracks()) {
+      try {
+        await track.stop();
+      } catch (_) {
+        // A track that already ended needs no further cleanup.
+      }
+    }
+  }
+
+  // ── Item 13: mesh speaker sampling (decision 5, no wire) ───────────────
+
+  void _startSpeakerPolling() {
+    if (_speakerTimer != null) return;
+    _speakerTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      unawaited(_sampleSpeakerLevels());
+    });
+  }
+
+  void _stopSpeakerPolling() {
+    _speakerTimer?.cancel();
+    _speakerTimer = null;
+  }
+
+  Future<void> _sampleSpeakerLevels() async {
+    if (_speakerSampling) return;
+    if (_groupCallState != GroupCallState.active ||
+        _groupCallTopology != CallTopology.mesh) {
+      _stopSpeakerPolling();
+      return;
+    }
+    _speakerSampling = true;
+    try {
+      final levels = <String, double>{};
+      for (final entry in _groupCallTransports.entries) {
+        levels[entry.key] = await entry.value.audioLevel();
+      }
+      if (_groupCallState != GroupCallState.active ||
+          _groupCallTopology != CallTopology.mesh) {
+        return; // the call ended while stats were in flight
+      }
+      _meshLevels
+        ..clear()
+        ..addAll(levels);
+      final next = pickActiveSpeaker(_meshLevels);
+      if (next == _groupSpeakingUserId) return;
+      _groupSpeakingUserId = next;
+      _notify();
+    } finally {
+      _speakerSampling = false;
+    }
+  }
+
+  // ── Item 13: SFU SFrame key coordination (decision 4) ──────────────────
+
+  /// Debounced key fan-out — same 400 ms cadence as the web client.
+  void _scheduleSfuKeySync() {
+    if (_groupCallTopology != CallTopology.sfu || _sfu == null) return;
+    _sfuKeyTimer?.cancel();
+    _sfuKeyTimer = Timer(const Duration(milliseconds: 400), () {
+      _sfuKeyTimer = null;
+      unawaited(_sfuKeySync());
+    });
+  }
+
+  /// Runs the pure convergence rule: the min-userId participant generates
+  /// once, every key holder re-fans to sync late joiners, everyone else
+  /// waits. The envelope rides pairwise-encrypted `group_call:key` frames;
+  /// the server only relays them.
+  Future<void> _sfuKeySync() async {
+    final sfu = _sfu;
+    final groupId = _groupCallId;
+    final me = _me;
+    if (sfu == null || groupId == null || me == null) return;
+    if (_groupCallTopology != CallTopology.sfu) return;
+    if (_groupCallState == GroupCallState.idle) return;
+    final identities = <String>[
+      me.userId,
+      for (final participant in sfu.participants) participant.identity,
+    ];
+    final action = decideSfuKeyAction(me.userId, identities, _sfuKeyState);
+    if (action is SfuKeyWait) return;
+    if (action is SfuKeyGenerate) {
+      _sfuKeyState = SfuKeyState(key: action.key, generator: me.userId);
+      try {
+        await sfu.setKey(action.key);
+      } catch (_) {
+        _sfuKeyState = null;
+        return;
+      }
+    }
+    final state = _sfuKeyState;
+    if (state == null) return;
+    final envelope = encodeSfuKeyEnvelope(state.key, state.generator);
+    final ciphertexts = <GroupCallCiphertextEntry>[];
+    for (final participant in sfu.participants) {
+      // The LiveKit display name carries the pairwise-key username.
+      final username = participant.name;
+      if (!_e2ee.hasSharedKey(username)) continue;
+      try {
+        final payload = await _e2ee.encrypt(username, envelope);
+        ciphertexts.add(
+          GroupCallCiphertextEntry(
+            to: username,
+            ciphertext: payload.ciphertext,
+            iv: payload.iv,
+          ),
+        );
+      } catch (_) {
+        // No session with this peer yet — the next membership change retries.
+      }
+    }
+    if (ciphertexts.isEmpty) return;
+    _socket.sendGroupCallKey(
+      GroupCallKeyPayload(groupId: groupId, ciphertexts: ciphertexts),
+    );
+  }
+
+  /// Incoming key envelope: decrypt our entry, adopt only a strictly
+  /// smaller generator (the rule that prevents split-brain), register it
+  /// with the provider. No echo — the sender keeps its own copy.
+  Future<void> _handleGroupCallKey(GroupCallKeyRelay relay) async {
+    if (relay.groupId != _groupCallId) return;
+    if (_groupCallTopology != CallTopology.sfu) return;
+    if (_groupCallState == GroupCallState.idle) return;
+    final sfu = _sfu;
+    final me = _me;
+    if (sfu == null || me == null) return;
+    GroupCallCiphertextEntry? entry;
+    for (final candidate in relay.ciphertexts) {
+      if (candidate.to == me.username) {
+        entry = candidate;
+        break;
+      }
+    }
+    if (entry == null) return;
+    final String plaintext;
+    try {
+      plaintext = await _e2ee.decrypt(
+        relay.fromUsername,
+        entry.ciphertext,
+        entry.iv,
+      );
+    } catch (_) {
+      return;
+    }
+    final envelope = decodeSfuKeyEnvelope(plaintext);
+    if (envelope == null) return;
+    if (!shouldAdoptSfuKey(_sfuKeyState, envelope.generator)) return;
+    _sfuKeyState = envelope;
+    try {
+      await sfu.setKey(envelope.key);
+    } catch (_) {
+      _sfuKeyState = null;
+    }
+  }
+
+  // ── Item 13: socket receive handlers ───────────────────────────────────
+
+  Future<void> _handleCallChat(CallChatRelay relay) async {
+    final me = _me?.username;
+    if (me == null || _callState == CallState.idle) return;
+    if (relay.fromUsername == me) return; // own echo, appended at send
+    if (relay.fromUsername != _callPeer) return;
+    final text = await decryptCallChatEntry(
+      _e2ee,
+      relay.fromUsername,
+      <CallChatCipherEntry>[
+        CallChatCipherEntry(
+          to: me,
+          ciphertext: relay.ciphertext,
+          iv: relay.iv,
+        ),
+      ],
+      me,
+    );
+    if (text == null) return;
+    // The call may have ended (or moved on) while decrypting.
+    if (_callState == CallState.idle || _callPeer != relay.fromUsername) {
+      return;
+    }
+    final next = appendCallChat(
+      _callChat,
+      CallChatMessage(
+        id: generateUuidV4(),
+        fromUsername: relay.fromUsername,
+        text: text,
+        at: relay.at,
+        self: false,
+      ),
+    );
+    _callChat
+      ..clear()
+      ..addAll(next);
+    _notify();
+  }
+
+  void _handleCallHand(CallHandRelay relay) {
+    if (_callState == CallState.idle) return;
+    final me = _me?.username;
+    if (me == null) return;
+    if (relay.fromUsername == me) {
+      _callHand = applyCallHandPair(_callHand, CallHandWho.self, relay.raised);
+    } else if (relay.fromUsername == _callPeer) {
+      _callHand = applyCallHandPair(_callHand, CallHandWho.peer, relay.raised);
+    } else {
+      return;
+    }
+    _notify();
+  }
+
+  Future<void> _handleGroupCallChat(GroupCallChatRelay relay) async {
+    final me = _me?.username;
+    if (me == null) return;
+    if (_groupCallState == GroupCallState.idle) return;
+    if (relay.groupId != _groupCallId) return;
+    if (relay.fromUsername == me) return; // own echo, appended at send
+    final text = await decryptCallChatEntry(
+      _e2ee,
+      relay.fromUsername,
+      <CallChatCipherEntry>[
+        for (final entry in relay.ciphertexts)
+          CallChatCipherEntry(
+            to: entry.to,
+            ciphertext: entry.ciphertext,
+            iv: entry.iv,
+          ),
+      ],
+      me,
+    );
+    if (text == null) return;
+    // Rendered only while this call is live (spec 13.1).
+    if (_groupCallState == GroupCallState.idle) return;
+    if (relay.groupId != _groupCallId) return;
+    final next = appendCallChat(
+      _groupCallChat,
+      CallChatMessage(
+        id: generateUuidV4(),
+        fromUsername: relay.fromUsername,
+        text: text,
+        at: relay.at,
+        self: false,
+      ),
+    );
+    _groupCallChat
+      ..clear()
+      ..addAll(next);
+    _notify();
+  }
+
+  void _handleGroupCallHand(GroupCallHandRelay relay) {
+    if (_groupCallState == GroupCallState.idle) return;
+    if (relay.groupId != _groupCallId) return;
+    // Own relays included: the server fans the change out to every member,
+    // so the relay is the single source of truth for both sides.
+    final current = _groupCallHands;
+    final next = applyHandRelay(current, relay.from, relay.raised);
+    if (identical(next, current)) return;
+    current
+      ..clear()
+      ..addAll(next);
+    _notify();
+  }
+
+  void _handleGroupCallHandState(GroupCallHandStatePayload payload) {
+    if (_groupCallState == GroupCallState.idle) return;
+    if (payload.groupId != _groupCallId) return;
+    _groupCallHands
+      ..clear()
+      ..addAll(handsFromSnapshot(payload.hands));
+    _notify();
+  }
+
   /// Starts a group call in [groupId], or surfaces the 1:1 conflict guard.
   Future<void> joinGroupCall(String groupId) async {
     if (_groupCallState != GroupCallState.idle || groupId.isEmpty) return;
@@ -2315,6 +3318,20 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _groupCallRemoteReady.clear();
     _groupCallPendingIce.clear();
     _groupCallLateJoiners.clear();
+    // Item 13: every join starts with a clean transcript, hands, share
+    // state and SFU key (the roster / hand_state snapshots refill hands).
+    _groupCallChat.clear();
+    _groupCallHands.clear();
+    _groupSharing = false;
+    _groupShareStream = null;
+    _groupPeerSharing.clear();
+    _groupLocalPreview = null;
+    _groupSpeakingUserId = null;
+    _meshLevels.clear();
+    _stopSpeakerPolling();
+    _sfuKeyState = null;
+    _sfuKeyTimer?.cancel();
+    _sfuKeyTimer = null;
     _notify();
 
     if (topology == CallTopology.sfu) {
@@ -2391,6 +3408,13 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       ..clear()
       ..addAll(next);
     _groupCallState = GroupCallState.active;
+    // Item 13: the roster carries the ephemeral hand snapshot.
+    _groupCallHands
+      ..clear()
+      ..addAll(handsFromSnapshot(payload.hands));
+    // Mesh speaker ring: samples inbound audio stats locally (SFU rooms use
+    // LiveKit's own levels instead).
+    if (_groupCallTopology == CallTopology.mesh) _startSpeakerPolling();
     _notify();
 
     // The joiner answers incoming offers; capture once up front so the first
@@ -2462,6 +3486,8 @@ class ChatController extends ChangeNotifier implements AvatarSource {
           },
           onTrack: _notify,
           onConnectionStateChange: (_) {},
+          onShareState: (sharing) => _handlePeerShareState(peerUserId, sharing),
+          shareState: () => _groupSharing,
         );
         final stream = await _ensureGroupCapture();
         await created.addTracks(stream: stream);
@@ -2531,6 +3557,11 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _groupCallRemoteReady.remove(payload.from);
     _groupCallPendingIce.remove(payload.from);
     _groupCallLateJoiners.remove(payload.from);
+    // Item 13: a leaver's hand and share badge die with their tile.
+    if (_groupCallHands.remove(payload.from) != null) _notify();
+    final wasSharing = _groupPeerSharing.remove(payload.from);
+    if (wasSharing != null) _notify();
+    _meshLevels.remove(payload.from);
     if (transport != null) unawaited(transport.close());
     _notify();
   }
@@ -2544,7 +3575,19 @@ class ChatController extends ChangeNotifier implements AvatarSource {
 
     final sfu = _sfuTransportFactory();
     _sfu = sfu;
-    sfu.onChanged = _notify;
+    sfu.onChanged = () {
+      if (!identical(_sfu, sfu)) return;
+      _notify();
+      // Membership changed inside the room: re-run the SFU key rule.
+      _scheduleSfuKeySync();
+    };
+    // Item 13: LiveKit's own levels drive the speaker ring.
+    sfu.onSpeaking = (userId) {
+      if (!identical(_sfu, sfu)) return;
+      if (_groupSpeakingUserId == userId) return;
+      _groupSpeakingUserId = userId;
+      _notify();
+    };
     try {
       await sfu.connect(payload.url, payload.token);
       if (!identical(_sfu, sfu)) {
@@ -2553,6 +3596,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       }
       _groupCallState = GroupCallState.active;
       _notify();
+      _scheduleSfuKeySync();
     } catch (_) {
       if (identical(_sfu, sfu)) {
         _sfu = null;
@@ -2585,6 +3629,8 @@ class ChatController extends ChangeNotifier implements AvatarSource {
         },
         onTrack: _notify,
         onConnectionStateChange: (_) {},
+        onShareState: (sharing) => _handlePeerShareState(userId, sharing),
+        shareState: () => _groupSharing,
       );
       final stream = await _ensureGroupCapture();
       await transport.addTracks(stream: stream);
@@ -2621,6 +3667,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
         audio: true,
         video: true,
         audioConstraints: await _prepareAudioCapture(),
+        videoConstraints: videoConstraintsFor(_audioSettings),
       );
     } catch (_) {
       if (identical(_groupCallCapture, capture)) _groupCallCapture = null;
@@ -2633,6 +3680,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       unawaited(_cleanupGroupCall());
       return null;
     }
+    unawaited(_refreshGroupPreview());
     return capture.localStream;
   }
 
@@ -2656,6 +3704,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     final transports = List<CallTransport>.of(_groupCallTransports.values);
     final capture = _groupCallCapture;
     final sfu = _sfu;
+    final shareStream = _groupShareStream;
 
     _groupCallTransports.clear();
     _groupCallCapture = null;
@@ -2669,8 +3718,31 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _groupCallId = null;
     _groupCallTopology = CallTopology.mesh;
     _callVideoOff = false;
+    // Item 13: transcript, hands, share, speaker and SFU key all die with
+    // the call — nothing call-scoped outlives it.
+    _groupCallChat.clear();
+    _groupCallHands.clear();
+    _groupSharing = false;
+    _groupShareStream = null;
+    _groupPeerSharing.clear();
+    _groupLocalPreview = null;
+    _groupSpeakingUserId = null;
+    _meshLevels.clear();
+    _stopSpeakerPolling();
+    _sfuKeyState = null;
+    _sfuKeyTimer?.cancel();
+    _sfuKeyTimer = null;
     _notify();
 
+    if (shareStream != null) {
+      try {
+        for (final track in shareStream.getVideoTracks()) {
+          track.stop();
+        }
+      } catch (_) {
+        // The platform may already have released the projection.
+      }
+    }
     for (final transport in transports) {
       try {
         await transport.close();
@@ -3467,6 +4539,12 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       _socket.onGroupCallAnswer(_handleGroupCallAnswer),
       _socket.onGroupCallIce(_handleGroupCallIce),
       _socket.onGroupCallSfuCredentials(_handleGroupCallSfuCredentials),
+      _socket.onCallChat(_handleCallChat),
+      _socket.onGroupCallChat(_handleGroupCallChat),
+      _socket.onCallHand(_handleCallHand),
+      _socket.onGroupCallHand(_handleGroupCallHand),
+      _socket.onGroupCallHandState(_handleGroupCallHandState),
+      _socket.onGroupCallKey((relay) => unawaited(_handleGroupCallKey(relay))),
     ]);
   }
 
@@ -4468,6 +5546,12 @@ class ChatController extends ChangeNotifier implements AvatarSource {
 
   void _handleErrorEvent(ErrorPayload payload) {
     _showError(friendlyErrorText(payload.message));
+    // A rejected join (membership, topology, rate limit, SFU not
+    // configured) only surfaces as this generic error — abort the
+    // pending join rather than sticking in `joining`.
+    if (_groupCallState == GroupCallState.joining) {
+      leaveGroupCall();
+    }
   }
 
   void _handleGroupError(GroupErrorPayload payload) {
@@ -4510,6 +5594,10 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _purgeTimer = null;
     _typingRepeatTimer?.cancel();
     _typingRepeatTimer = null;
+    // Item 13: a call may still be live when the controller is disposed.
+    _stopSpeakerPolling();
+    _sfuKeyTimer?.cancel();
+    _sfuKeyTimer = null;
     for (final timer in _typingHideTimers.values) {
       timer.cancel();
     }

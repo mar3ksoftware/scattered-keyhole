@@ -88,9 +88,24 @@ decyduje, czy trwalosc jest w ogole dozwolona.
   do twoich kontaktow.
 - Polaczenia 1:1 glos/wideo przez WebRTC z szyfrowaniem end-to-end.
 - Polaczenia grupowe: mesh do 6 uczestnikow (najwyzsza prywatnosc) lub SFU
-  przez LiveKit dla wiekszych pokojow.
+  przez LiveKit dla wiekszych pokojow. Media SFU sa dodatkowo szyfrowane
+  na twoim urzadzeniu (SFrame), a baner ujawnia, ze serwer je przekazuje.
+- Czat w trakcie rozmowy: szyfrowane wiadomosci poboczne podczas rozmowy
+  1:1 lub grupowej; transkrypcja, podniesiete reki i stan udostepniania sa
+  kasowane w chwili zakonczenia rozmowy.
+- Podnoszenie reki w rozmowach 1:1 i grupowych; odznaki reki i
+  udostepniania ekranu przy kazdym uczestniku.
+- Udostepnianie ekranu w rozmowach 1:1 i grupowych - mesh podmienia tor
+  kamery na miejscu, bez renegocjacji SDP; peer widzi zywa odznake
+  udostepniania.
+- Panel rozmowy z lista oddzwoniania ("Recent calls") trzymana wylacznie
+  w RAM: kasowana przy wylogowaniu, nigdy nie zapisywana na dysku i nigdzie
+  nie wysylana.
+- Wskaznik aktywnego mowcy (analiza po stronie klienta w mesh, poziomy
+  LiveKit na SFU).
 - Ustawienia audio: bitrate Opus (voice 32 kbps / music 128 kbps), anulowanie
-  echa, tlumienie szumu, auto-wzmocnienie, wybor urzadzen, push-to-talk /
+  echa, tlumienie szumu, auto-wzmocnienie, wybor mikrofonu i kamery z
+  podmiana urzadzenia na zywo w trakcie rozmowy, push-to-talk /
   push-to-mute z przypisywalnymi klawiszami.
 
 ### Prywatnosc i kontrola
@@ -346,6 +361,13 @@ Wszystko, co serwer moze zobaczyc, po co to istnieje i jak jest ograniczane:
 | Szyfrogram avatarow | Zdjecia profilowe | Blok w pamieci/dysku, TTL 30 dni, re-kodowany do 256 px na urzadzeniu wiec zadne EXIF go nie opuszcza; klucz wedruje wylacznie w E2EE |
 | Kolejka szyfrogramu wiadomosci prywatnych | Dostarczenie po polaczeniu odbiorcy | Tylko szyfrogram, limit 500 na odbiorce, TTL 30 dni, kasowany przy dostarczeniu |
 | Szyfrogram pokojow trwalych | Opcjonalna historia przez restarty | Domyslne wylaczone; kontrola hosta per pokoj |
+| Czat w rozmowie (1:1/grupowy) | Szyfrowane wiadomosci poboczne w rozmowie | Szyfrogram parami + nadawca/odbiorca + `at`, czysty relay, nigdy nie zapisywany |
+| Stan podnoszenia reki | Pokazanie podniesionych rak uczestnikom | Boolean per pokoj, ephemeralna mapa czyszczona przy opuszczeniu lub rozlaczeniu, nigdy nie zapisywany |
+| Klucz E2EE dla SFU | Szyfrowanie mediow rozmowy SFU (SFrame) | Szyfrogram parami przez przejsciowy relay, nigdy nie zapisywany |
+| Udostepnianie ekranu | Przelaczenie rozmowy na ekran nadawcy | Tylko istniejacy relay SDP/ICE (media SFU przez LiveKit, szyfrowane SFrame na urzadzeniu); nic nowego nie zapisywane |
+| Lista oddzwoniania | Oddzwanianie z panelu rozmowy | Wylacznie RAM klienta, kasowana przy wylogowaniu, nigdy nie opuszcza urzadzenia |
+| Wskaznik aktywnego mowcy | Podswietlenie osoby mowiacej | Nic nowego: analiza po stronie klienta w mesh, poziomy LiveKit na SFU |
+| Podmiana urzadzenia w trakcie | Zmiana mikrofonu lub kamery w trakcie rozmowy | Nic nowego: lokalna podmiana toru (przelaczenie urzadzenia LiveKit); zadny sygnal nie trafia do serwera |
 
 ### Znane ograniczenia
 

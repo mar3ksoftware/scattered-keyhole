@@ -105,6 +105,12 @@ void main() {
     expect(find.byKey(const Key('group-participant-u-alice')), findsOneWidget);
     expect(find.text('Group call · 2'), findsOneWidget);
     expect(find.byKey(const Key('leave-group-call')), findsOneWidget);
+
+    // Leave before the test ends: the speaker sampler runs a periodic timer
+    // for as long as the mesh call is live.
+    await tester.tap(find.byKey(const Key('leave-group-call')));
+    await tester.pumpAndSettle();
+    expect(controller.groupCallState, GroupCallState.idle);
   });
 
   testWidgets('leaving from the header tears the call down', (tester) async {

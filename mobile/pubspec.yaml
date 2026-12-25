@@ -60,6 +60,11 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
 
+  # Live E2E on a real device (Item 13 mesh leg): runs the compiled app
+  # with real platform channels instead of the flutter_tester harness.
+  integration_test:
+    sdk: flutter
+
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
   # activated in the `analysis_options.yaml` file located at the root of your

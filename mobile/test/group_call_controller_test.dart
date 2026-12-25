@@ -457,6 +457,36 @@ void main() {
     expect(controller.error, contains('mesh call is full'));
   });
 
+  test('a server error while joining aborts the pending join', () async {
+    signIn();
+    socket.fire(ChatEvents.activeGroups, <GroupInfo>[group()]);
+
+    await controller.joinGroupCall('g1');
+    expect(controller.groupCallState, GroupCallState.joining);
+
+    socket.fire(
+      ChatEvents.error,
+      const ErrorPayload(message: 'SFU calls are not configured on this server.'),
+    );
+    await pumpEventQueue();
+
+    expect(controller.groupCallState, GroupCallState.idle);
+    expect(controller.error, contains('not configured'));
+  });
+
+  test('a server error outside a pending join leaves the call alone', () async {
+    await startMeshCall();
+    expect(controller.groupCallState, GroupCallState.active);
+
+    socket.fire(
+      ChatEvents.error,
+      const ErrorPayload(message: 'Rate limit exceeded'),
+    );
+    await pumpEventQueue();
+
+    expect(controller.groupCallState, GroupCallState.active);
+  });
+
   test('setGroupTopology emits the admin switch payload', () {
     controller.setGroupTopology('g1', 'sfu');
 

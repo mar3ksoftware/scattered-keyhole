@@ -10,11 +10,16 @@ export default defineConfig({
     // exceeds the 500 kB chunk warning no matter how it is grouped. The
     // published TypeScript source (same version, in "files") lets rolldown
     // tree-shake it down to what Room actually uses.
-    alias: {
-      'livekit-client': fileURLToPath(
-        new URL('./node_modules/livekit-client/src/index.ts', import.meta.url),
-      ),
-    },
+    // Exact match only: a string alias would also swallow the
+    // `livekit-client/e2ee-worker` subpath export and mangle its entry.
+    alias: [
+      {
+        find: /^livekit-client$/,
+        replacement: fileURLToPath(
+          new URL('./node_modules/livekit-client/src/index.ts', import.meta.url),
+        ),
+      },
+    ],
   },
   build: {
     // Keep every emitted chunk under the 500 kB warning threshold by

@@ -85,10 +85,23 @@ persistence is allowed at all.
   upload, and the key travels only inside E2EE messages to your contacts.
 - 1:1 voice/video calls over WebRTC with end-to-end encryption.
 - Group calls: mesh for up to 6 participants (strongest privacy) or SFU via
-  LiveKit for larger rooms.
+  LiveKit for larger rooms. SFU media is additionally encrypted on your
+  device (SFrame), and a banner discloses that the server forwards it.
+- In-call chat: an encrypted side conversation during a 1:1 or group call;
+  the transcript, raised hands and share state are wiped the moment the
+  call ends.
+- Raise hand in 1:1 and group calls; hand and screen-share badges on every
+  participant.
+- Screen sharing in 1:1 and group calls — mesh swaps the camera track in
+  place with no renegotiation; the peer sees a live sharing badge.
+- Call sheet with a "Recent calls" redial list kept in RAM only: wiped on
+  logout, never written to disk, never sent anywhere.
+- Live active-speaker indication (client-side analysis on mesh, LiveKit
+  levels on SFU).
 - Audio settings: Opus bitrate (voice 32 kbps / music 128 kbps), echo
-  cancellation, noise suppression, auto-gain, device selection, and
-  push-to-talk / push-to-mute with rebindable keys.
+  cancellation, noise suppression, auto-gain, microphone and camera
+  pickers with live device hot-swap mid-call, and push-to-talk /
+  push-to-mute with rebindable keys.
 
 ### Privacy & control
 - Guest and account authentication; optional 4–6 digit PIN.
@@ -347,6 +360,13 @@ minimum:
 | Avatar ciphertext | Profile pictures | Memory/disk blob, 30-day TTL, re-encoded to 256 px on device so no EXIF leaves it; the key travels only inside E2EE |
 | Offline DM ciphertext queue | Delivery to reconnecting peers | Ciphertext only, capped at 500 per recipient, 30-day TTL, deleted on delivery |
 | Persistent-room ciphertext | Opt-in history across restarts | Off by default; host-controlled per room |
+| Call chat (1:1/group) | Encrypted side messages during a call | Pairwise ciphertext + sender/receiver + timestamp, pure relay, never stored |
+| Raise-hand state | Showing raised hands to participants | Boolean per room, ephemeral map cleared on leave/disconnect, never stored |
+| SFU E2EE key | Encrypting SFU call media (SFrame) | Pairwise ciphertext over a transient relay, never stored |
+| Screen share | Switching a call to the sender's screen | Only the existing SDP/ICE relay (SFU media via LiveKit, SFrame-encrypted on the device); nothing new stored |
+| Redial list (recent calls) | Redialling from the call sheet | Client RAM only, wiped on logout, never leaves the device |
+| Active-speaker indication | Highlighting who is talking | Nothing new: client-side analysis on mesh, LiveKit levels on SFU |
+| Device hot-swap | Switching mic/camera mid-call | Nothing new: local track replacement (LiveKit device switch); no signal reaches the server |
 
 ### Accepted limitations
 

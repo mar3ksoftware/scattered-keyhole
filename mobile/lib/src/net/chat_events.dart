@@ -52,6 +52,14 @@ abstract final class ChatEvents {
   static const callEnd = 'call:end';
   static const callReject = 'call:reject';
 
+  // Item 13: in-call chat, raise-hand and SFU key relay.
+  static const callChat = 'call:chat';
+  static const groupCallChat = 'group_call:chat';
+  static const callHand = 'call:hand';
+  static const groupCallHand = 'group_call:hand';
+  static const groupCallKey = 'group_call:key';
+  static const groupCallHandState = 'group_call:hand_state';
+
   // Server -> client.
   static const mediaToken = 'media:token';
   static const userJoined = 'user:joined';

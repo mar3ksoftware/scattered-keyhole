@@ -52,6 +52,10 @@ void main() {
     expect(find.byKey(const Key('start-call')), findsOneWidget);
     await tester.tap(find.byKey(const Key('start-call')));
     await tester.pumpAndSettle();
+    // The header button opens the call entry sheet (redial list lives
+    // there); the primary action starts the actual dial.
+    await tester.tap(find.byKey(const Key('call-entry-dial')));
+    await tester.pumpAndSettle();
 
     expect(controller.callState, CallState.calling);
     expect(transport.log, contains('getUserMedia:true:true'));
