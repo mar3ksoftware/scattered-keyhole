@@ -19,6 +19,8 @@ const ivSchema = z.string().min(1).max(CONSTANTS.MAX_IV_LENGTH).regex(BASE64_PAT
 
 const userJoinPayloadSchema = z.strictObject({
   username: usernameSchema,
+  deviceId: z.string().min(1).max(CONSTANTS.MAX_DEVICE_ID_LENGTH).optional(),
+  name: z.string().min(1).max(CONSTANTS.MAX_DEVICE_NAME_LENGTH).optional(),
 });
 
 const messagePayloadSchema = z.strictObject({
@@ -37,12 +39,16 @@ const registerPayloadSchema = z.strictObject({
   username: usernameSchema,
   password: z.string().min(CONSTANTS.MIN_PASSWORD_LENGTH).max(CONSTANTS.MAX_PASSWORD_LENGTH),
   pin: pinSchema,
+  deviceId: z.string().min(1).max(CONSTANTS.MAX_DEVICE_ID_LENGTH).optional(),
+  name: z.string().min(1).max(CONSTANTS.MAX_DEVICE_NAME_LENGTH).optional(),
 });
 
 const loginPayloadSchema = z.strictObject({
   username: z.string().min(1).max(CONSTANTS.MAX_USERNAME_LENGTH),
   password: z.string().min(1).max(CONSTANTS.MAX_PASSWORD_LENGTH),
   pin: pinSchema,
+  deviceId: z.string().min(1).max(CONSTANTS.MAX_DEVICE_ID_LENGTH).optional(),
+  name: z.string().min(1).max(CONSTANTS.MAX_DEVICE_NAME_LENGTH).optional(),
 });
 
 const e2eePublicKeyPayloadSchema = z.strictObject({
@@ -347,9 +353,11 @@ export function validateMessageId(input: unknown): ValidationResult<string> {
   return toValidationResult(uuidSchema, input);
 }
 
-export function validateUserJoinPayload(
-  input: unknown,
-): ValidationResult<{ readonly username: string }> {
+export function validateUserJoinPayload(input: unknown): ValidationResult<{
+  readonly username: string;
+  readonly deviceId?: string | undefined;
+  readonly name?: string | undefined;
+}> {
   return toValidationResult(userJoinPayloadSchema, input);
 }
 
@@ -783,4 +791,114 @@ export function validateGroupCallKeyPayload(input: unknown): ValidationResult<{
     ciphertexts: groupCiphertextsSchema,
   });
   return toValidationResult(schema, input);
+}
+
+// ── Item 14: devices, pairing, push validators ─────────────────────────
+
+const deviceIdSchema = z.string().min(1).max(CONSTANTS.MAX_DEVICE_ID_LENGTH);
+const deviceNameSchema = z.string().min(1).max(CONSTANTS.MAX_DEVICE_NAME_LENGTH);
+// Raw P-256 points / public keys travel base64 (standard charset — these
+// come from Web Crypto raw export and dart's base64, both standard).
+const pubKeySchema = z.string().min(1).max(512).regex(BASE64_PATTERN);
+// ECDSA P-256 raw r||s: 64 bytes → base64url (JSON-safe, no padding).
+const sigSchema = z
+  .string()
+  .min(1)
+  .max(256)
+  .regex(/^[A-Za-z0-9_-]+$/);
+const pairingIdSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9_-]+$/);
+const pairingCodeSchema = z
+  .string()
+  .min(CONSTANTS.PAIRING_CODE_LENGTH)
+  .max(CONSTANTS.PAIRING_CODE_LENGTH)
+  .regex(/^[A-Za-z0-9]+$/);
+
+export function validateDeviceRevokePayload(
+  input: unknown,
+): ValidationResult<{ readonly deviceId: string }> {
+  return toValidationResult(z.strictObject({ deviceId: deviceIdSchema }), input);
+}
+
+export function validateDevicePairCreatePayload(input: unknown): ValidationResult<{
+  readonly name: string;
+  readonly signPub: string;
+}> {
+  return toValidationResult(
+    z.strictObject({ name: deviceNameSchema, signPub: pubKeySchema }),
+    input,
+  );
+}
+
+export function validateDevicePairAcceptPayload(input: unknown): ValidationResult<{
+  readonly code: string;
+  readonly name: string;
+  readonly encPub: string;
+  readonly sigPub: string;
+}> {
+  const schema = z.strictObject({
+    code: pairingCodeSchema,
+    name: deviceNameSchema,
+    encPub: pubKeySchema,
+    sigPub: pubKeySchema,
+  });
+  return toValidationResult(schema, input);
+}
+
+export function validateDevicePairApprovePayload(input: unknown): ValidationResult<{
+  readonly pairingId: string;
+  readonly cert: string;
+  readonly sig: string;
+  readonly ciphertext: string;
+  readonly iv: string;
+}> {
+  const schema = z.strictObject({
+    pairingId: pairingIdSchema,
+    // The exact signed string — length-bounded JSON, never parsed before
+    // the signature verifies.
+    cert: z.string().min(2).max(4096),
+    sig: sigSchema,
+    ciphertext: z.string().min(1).max(CONSTANTS.MAX_PAIR_KEY_BLOB_BYTES),
+    iv: ivSchema,
+  });
+  return toValidationResult(schema, input);
+}
+
+export function validatePairingIdPayload(
+  input: unknown,
+): ValidationResult<{ readonly pairingId: string }> {
+  return toValidationResult(z.strictObject({ pairingId: pairingIdSchema }), input);
+}
+
+export function validateDeviceLoginPayload(input: unknown): ValidationResult<{
+  readonly deviceId: string;
+  readonly ts: number;
+  readonly sig: string;
+}> {
+  const schema = z.strictObject({
+    deviceId: deviceIdSchema,
+    ts: z.number().int().min(0),
+    sig: sigSchema,
+  });
+  return toValidationResult(schema, input);
+}
+
+export function validatePushRegisterPayload(input: unknown): ValidationResult<{
+  readonly token: string;
+  readonly platform: 'fcm' | 'apns';
+}> {
+  const schema = z.strictObject({
+    token: z.string().min(1).max(CONSTANTS.MAX_PUSH_TOKEN_LENGTH),
+    platform: z.enum(['fcm', 'apns']),
+  });
+  return toValidationResult(schema, input);
+}
+
+export function validatePushSetPayload(
+  input: unknown,
+): ValidationResult<{ readonly enabled: boolean }> {
+  return toValidationResult(z.strictObject({ enabled: z.boolean() }), input);
 }

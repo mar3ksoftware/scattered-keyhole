@@ -4,6 +4,7 @@ import { Server } from 'socket.io';
 import { AbuseReportStore } from './abuse-report-store';
 import { AccountStore } from './account-store';
 import { config } from './config';
+import { DeviceStore } from './devices';
 import { DmSettingsStore } from './dm-settings-store';
 import { GroupInviteStore } from './group-invite-store';
 import { GroupStore } from './group-store';
@@ -17,6 +18,7 @@ import { NotificationPrefsStore } from './notification-prefs-store';
 import { OfflineMessageStore } from './offline-message-store';
 import { PersistentMessageStore } from './persistent-message-store';
 import { ProfileStore } from './profile-store';
+import { providerFromEnv } from './push';
 import { RateLimiterRegistry } from './rate-limiter';
 import { createServer } from './server';
 import { StarredStore } from './starred-store';
@@ -68,6 +70,7 @@ const messageStore = new MessageStore(db);
 const offlineMessageStore = new OfflineMessageStore(db);
 const starredStore = new StarredStore(db);
 const notificationPrefsStore = new NotificationPrefsStore(db);
+const deviceStore = new DeviceStore(db);
 const persistentMessageStore = config.persistenceEnabled
   ? new PersistentMessageStore(db, config.mediaDir, config.maxMessagesPerRoom)
   : null;
@@ -150,6 +153,8 @@ createServer(
     livekitApiKey: config.livekitApiKey,
     livekitApiSecret: config.livekitApiSecret,
   },
+  deviceStore,
+  providerFromEnv(process.env, logger),
 );
 
 const handler = engine.handler();

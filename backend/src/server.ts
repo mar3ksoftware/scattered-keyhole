@@ -6,6 +6,8 @@ import type { Server as IoServer, Socket } from 'socket.io';
 import type { AbuseReportStore } from './abuse-report-store';
 import type { AccountStore } from './account-store';
 import type { LivekitConfig } from './config';
+import type { DeviceStore } from './devices';
+import { checkCert, loginMessage, PairingBoard, verifyEcdsaSig } from './devices';
 import type { DmSettingsStore } from './dm-settings-store';
 import { GroupCallHandState } from './group-call-hand';
 import { GroupCallRoster } from './group-call-roster';
@@ -16,6 +18,7 @@ import type { MediaAuth } from './media-auth';
 import type { MessageStore } from './message-store';
 import type { OfflineMessageStore } from './offline-message-store';
 import type { ProfileStore } from './profile-store';
+import { PushNotifier, type PushProvider } from './push';
 import { RateLimiterRegistry } from './rate-limiter';
 import type { TombstoneStore } from './tombstone-store';
 import type {
@@ -40,6 +43,11 @@ import {
   validateCallIcePayload,
   validateCallOfferPayload,
   validateCallRejectPayload,
+  validateDeviceLoginPayload,
+  validateDevicePairAcceptPayload,
+  validateDevicePairApprovePayload,
+  validateDevicePairCreatePayload,
+  validateDeviceRevokePayload,
   validateDisappearingSetPayload,
   validateE2eePublicKeyPayload,
   validateGroupAnnounceSetPayload,
@@ -80,9 +88,12 @@ import {
   validateMessageStarPayload,
   validateMlkemCiphertextPayload,
   validateNotifPrefsSetPayload,
+  validatePairingIdPayload,
   validatePollClosePayload,
   validatePollVotePayload,
   validateProfileUpdatePayload,
+  validatePushRegisterPayload,
+  validatePushSetPayload,
   validateReceiptReadPayload,
   validateRegisterPayload,
   validateReportSendPayload,
@@ -102,17 +113,6 @@ type Conversation =
 type ConversationResolution =
   | { readonly conversation: Conversation; readonly reason?: undefined }
   | { readonly conversation?: undefined; readonly reason: string };
-
-function disconnectPreviousSocket(
-  io: TypedServer,
-  previous: UserInfo | undefined,
-  currentSocketId: SocketId,
-): void {
-  if (previous === undefined || previous.socketId === currentSocketId) {
-    return;
-  }
-  io.sockets.sockets.get(String(previous.socketId))?.disconnect(true);
-}
 
 // Invite metadata on the wire — never echoes key material back.
 const inviteDto = (invite: GroupInvite): GroupInviteDto => ({
@@ -146,8 +146,118 @@ export function createServer(
   abuseReportStore: AbuseReportStore,
   logger: Logger,
   livekit: LivekitConfig = { livekitUrl: null, livekitApiKey: null, livekitApiSecret: null },
+  // Item 14 (optional so pre-existing harnesses stay source-compatible):
+  // device registry + push are absent only in tests that predate devices —
+  // handlers then answer with an honest "not configured" error.
+  deviceStore?: DeviceStore,
+  pushProvider?: PushProvider,
 ): void {
   const pendingRegistrations = new Set<string>();
+
+  // Item 14: per-socket device identity (set at auth / device:login) —
+  // feeds push exclusion, same-device kick rules and revocation kicks.
+  const socketSessions = new Map<string, { userId: UserId; deviceId: string }>();
+  // Memory-only pairing board: a restart cancels pending pairs (10min TTL).
+  const pairingBoard = new PairingBoard();
+
+  const connectedDeviceIds = (userId: string): ReadonlySet<string> => {
+    const ids = new Set<string>();
+    for (const session of socketSessions.values()) {
+      if (String(session.userId) === userId) ids.add(session.deviceId);
+    }
+    return ids;
+  };
+
+  // Built here (not in index.ts) because live-device exclusion depends on
+  // this closure's socketSessions map.
+  const pushNotifier: PushNotifier | undefined =
+    deviceStore !== undefined && pushProvider !== undefined
+      ? new PushNotifier({
+          devices: deviceStore,
+          prefs: notificationPrefsStore,
+          provider: pushProvider,
+          connectedDeviceIds,
+          logger,
+        })
+      : undefined;
+
+  // Item 14 kick rule: a re-login carrying a deviceId replaces only that
+  // device's sessions (other linked devices stay); a legacy login without
+  // one kicks everything (pre-device semantics, unchanged for old clients).
+  const kickPreviousSessions = (
+    previousSocketId: SocketId | undefined,
+    currentSocketId: SocketId,
+    deviceId: string | undefined,
+  ): void => {
+    const victims: string[] = [];
+    if (previousSocketId !== undefined && previousSocketId !== currentSocketId) {
+      const previousDevice = socketSessions.get(String(previousSocketId))?.deviceId;
+      if (deviceId === undefined || (previousDevice !== undefined && previousDevice === deviceId)) {
+        victims.push(String(previousSocketId));
+      }
+    }
+    if (deviceId !== undefined) {
+      for (const [sid, session] of socketSessions) {
+        if (sid === String(currentSocketId)) continue;
+        if (session.deviceId !== deviceId) continue;
+        // Only this user's sockets — deviceId equality across accounts must
+        // never kick a stranger.
+        const current = userRegistry.getUserBySocketId(SocketId(currentSocketId));
+        if (current !== undefined && String(session.userId) !== String(current.userId)) continue;
+        victims.push(sid);
+      }
+    } else {
+      // Legacy path: kick every other socket of this user.
+      const current = userRegistry.getUserBySocketId(SocketId(currentSocketId));
+      if (current !== undefined) {
+        for (const sid of userRegistry.getSocketIdsForUser(current.userId)) {
+          if (String(sid) !== String(currentSocketId)) victims.push(String(sid));
+        }
+        if (
+          previousSocketId !== undefined &&
+          previousSocketId !== currentSocketId &&
+          !victims.includes(String(previousSocketId))
+        ) {
+          victims.push(String(previousSocketId));
+        }
+      } else if (previousSocketId !== undefined && previousSocketId !== currentSocketId) {
+        victims.push(String(previousSocketId));
+      }
+    }
+    for (const sid of new Set(victims)) {
+      if (sid === String(currentSocketId)) continue;
+      io.sockets.sockets.get(sid)?.disconnect(true);
+    }
+  };
+
+  // Records the socket's device after auth: upserts the self row (or just
+  // touches a linked row) and remembers the mapping for push/kick/revoke.
+  const attachDeviceIdentity = (
+    socket: TypedSocket,
+    userInfo: { userId: UserId; username: string },
+    deviceId: string | undefined,
+    name: string | undefined,
+  ): void => {
+    if (deviceId === undefined) return;
+    socketSessions.set(String(socket.id), { userId: userInfo.userId, deviceId });
+    if (deviceStore === undefined) return;
+    deviceStore.upsertSelf(String(userInfo.userId), userInfo.username, deviceId, name);
+  };
+
+  // Auth joins as a SIDE session when the account already has a live anchor
+  // on a DIFFERENT device — linked devices coexist. Same-device re-login,
+  // a dead/grace anchor and legacy clients (no deviceId) all take the
+  // anchor path (replace + kick), exactly as before devices existed.
+  const shouldAttachSide = (
+    previous: UserInfo | undefined,
+    incomingDeviceId: string | undefined,
+  ): boolean => {
+    if (previous === undefined || incomingDeviceId === undefined) return false;
+    const anchorDevice = socketSessions.get(String(previous.socketId))?.deviceId;
+    if (anchorDevice === incomingDeviceId) return false;
+    const anchorSocket = io.sockets.sockets.get(String(previous.socketId));
+    return anchorSocket?.connected === true;
+  };
 
   // Item 12 dedicated limiters, layered on the global per-socket bucket:
   // invite creates, joins (keyed per IP — the invite-bruteforce gate), and
@@ -233,11 +343,17 @@ export function createServer(
     String(userId);
 
   // Registry entries survive a transport drop for the 30s reattach window, but
-  // they must not be advertised as online while their socket is gone.
+  // they must not be advertised as online while their sockets are gone. Item
+  // 14: a user counts as online when ANY of their sockets (anchor or side)
+  // is live — a linked device keeps the account online.
   const getConnectedUsers = (): readonly UserInfo[] =>
     userRegistry
       .getAllUsers()
-      .filter((user) => io.sockets.sockets.get(String(user.socketId))?.connected === true)
+      .filter((user) =>
+        userRegistry
+          .getSocketIdsForUser(user.userId)
+          .some((socketId) => io.sockets.sockets.get(String(socketId))?.connected === true),
+      )
       .map(withProfile);
 
   // Join/reconnect snapshot. Order matters: clients clear stored kick tallies
@@ -426,20 +542,31 @@ export function createServer(
 
       const currentSocketId = SocketId(socket.id);
       const previous = userRegistry.getUserByUsername(username);
-      const userInfo = userRegistry.addUser(username, currentSocketId);
+      const sideAttach = shouldAttachSide(previous, valResult.data.deviceId);
+      let userInfo: UserInfo | undefined;
+      if (sideAttach && previous !== undefined) {
+        userRegistry.addSideSocket(previous.userId, currentSocketId);
+        userInfo = userRegistry.getUserBySocketId(currentSocketId);
+      } else {
+        userInfo = userRegistry.addUser(username, currentSocketId);
+      }
       if (userInfo === undefined) {
         socket.emit(EVENTS.SERVER.ERROR, { message: 'username taken' });
         return;
       }
       userDirectory.rememberGuest(username);
 
-      disconnectPreviousSocket(io, previous, currentSocketId);
+      attachDeviceIdentity(socket, userInfo, valResult.data.deviceId, valResult.data.name);
+      kickPreviousSessions(previous?.socketId, currentSocketId, valResult.data.deviceId);
 
       socket.join(String(userInfo.userId));
-      io.emit(EVENTS.SERVER.USER_JOINED, withProfile(userInfo));
+      if (!sideAttach) {
+        io.emit(EVENTS.SERVER.USER_JOINED, withProfile(userInfo));
+      }
       socket.emit(EVENTS.SERVER.ACTIVE_USERS, getConnectedUsers());
       sendSnapshots(socket, userInfo.userId);
       flushOfflineMessages(socket, userInfo.username);
+      emitPendingPairings();
 
       logger.info({ userId: userInfo.userId, username: userInfo.username }, 'user joined');
     });
@@ -479,6 +606,7 @@ export function createServer(
       try {
         const currentSocketId = SocketId(socket.id);
         const previous = userRegistry.getUserByUsername(username);
+        const sideAttach = shouldAttachSide(previous, valResult.data.deviceId);
 
         const result = await accountStore.createAccount(
           username,
@@ -491,11 +619,13 @@ export function createServer(
           return;
         }
 
-        const userInfo = userRegistry.registerSocket(
-          result.userId,
-          result.username,
-          currentSocketId,
-        );
+        let userInfo: UserInfo | undefined;
+        if (sideAttach && previous !== undefined) {
+          userRegistry.addSideSocket(result.userId, currentSocketId);
+          userInfo = userRegistry.getUserBySocketId(currentSocketId);
+        } else {
+          userInfo = userRegistry.registerSocket(result.userId, result.username, currentSocketId);
+        }
         if (userInfo === undefined) {
           socket.emit(EVENTS.SERVER.REGISTER_ERROR, {
             kind: 'register_error',
@@ -504,14 +634,18 @@ export function createServer(
           return;
         }
 
-        disconnectPreviousSocket(io, previous, currentSocketId);
+        attachDeviceIdentity(socket, userInfo, valResult.data.deviceId, valResult.data.name);
+        kickPreviousSessions(previous?.socketId, currentSocketId, valResult.data.deviceId);
 
         socket.join(String(result.userId));
-        io.emit(EVENTS.SERVER.USER_JOINED, withProfile(userInfo));
+        if (!sideAttach) {
+          io.emit(EVENTS.SERVER.USER_JOINED, withProfile(userInfo));
+        }
         socket.emit(EVENTS.SERVER.ACTIVE_USERS, getConnectedUsers());
         sendSnapshots(socket, result.userId);
         socket.emit(EVENTS.SERVER.REGISTER_SUCCESS, result);
         flushOfflineMessages(socket, result.username);
+        emitPendingPairings();
 
         logger.info({ userId: result.userId, username: result.username }, 'user registered');
       } catch {
@@ -557,12 +691,15 @@ export function createServer(
 
         const currentSocketId = SocketId(socket.id);
         const previous = userRegistry.getUserByUsername(result.username);
+        const sideAttach = shouldAttachSide(previous, valResult.data.deviceId);
 
-        const userInfo = userRegistry.registerSocket(
-          result.userId,
-          result.username,
-          currentSocketId,
-        );
+        let userInfo: UserInfo | undefined;
+        if (sideAttach && previous !== undefined) {
+          userRegistry.addSideSocket(result.userId, currentSocketId);
+          userInfo = userRegistry.getUserBySocketId(currentSocketId);
+        } else {
+          userInfo = userRegistry.registerSocket(result.userId, result.username, currentSocketId);
+        }
         if (userInfo === undefined) {
           socket.emit(EVENTS.SERVER.LOGIN_ERROR, {
             kind: 'login_error',
@@ -571,14 +708,18 @@ export function createServer(
           return;
         }
 
-        disconnectPreviousSocket(io, previous, currentSocketId);
+        attachDeviceIdentity(socket, userInfo, valResult.data.deviceId, valResult.data.name);
+        kickPreviousSessions(previous?.socketId, currentSocketId, valResult.data.deviceId);
 
         socket.join(String(result.userId));
-        io.emit(EVENTS.SERVER.USER_JOINED, withProfile(userInfo));
+        if (!sideAttach) {
+          io.emit(EVENTS.SERVER.USER_JOINED, withProfile(userInfo));
+        }
         socket.emit(EVENTS.SERVER.ACTIVE_USERS, getConnectedUsers());
         sendSnapshots(socket, result.userId);
         socket.emit(EVENTS.SERVER.LOGIN_SUCCESS, result);
         flushOfflineMessages(socket, result.username);
+        emitPendingPairings();
 
         logger.info({ userId: result.userId, username: result.username }, 'user logged in');
       } catch {
@@ -625,6 +766,9 @@ export function createServer(
           };
           io.to(String(target.userId)).emit(EVENTS.SERVER.PRIVATE_MESSAGE, message);
           socket.emit(EVENTS.SERVER.PRIVATE_MESSAGE, message);
+          // Item 14: the recipient's OTHER (offline) devices get the
+          // content-free "New message" push; connected ones just saw it.
+          pushNotifier?.notifyDm(String(target.userId), sender.username);
           return;
         }
       }
@@ -665,6 +809,10 @@ export function createServer(
       // Echo to the sender so their conversation shows the message as sent;
       // the recipient receives it from the queue on their next session.
       socket.emit(EVENTS.SERVER.PRIVATE_MESSAGE, queuedMessage);
+      // Item 14: queued = recipient offline (or on a dead socket) → their
+      // opted-in devices get the content-free push; the 500/30d queue will
+      // deliver the ciphertext on next connect.
+      pushNotifier?.notifyDm(String(queuedMessage.to), sender.username);
     });
 
     socket.on(EVENTS.CLIENT.E2EE_PUBLIC_KEY, (payload) => {
@@ -1237,6 +1385,17 @@ export function createServer(
         io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_MESSAGE, message);
       }
       socket.emit(EVENTS.SERVER.GROUP_MESSAGE, message);
+
+      // Item 14: only PERSISTENT rooms push — their ciphertext is stored and
+      // will be replayed, so the push points at something real. Ephemeral
+      // rooms are fail-fast: an offline device would find nothing, so no
+      // push is ever sent for them.
+      if (group.persistent && pushNotifier !== undefined) {
+        for (const member of group.members) {
+          if (member.userId === sender.userId) continue;
+          pushNotifier.notifyGroupMember(String(member.userId), String(groupId));
+        }
+      }
     });
 
     socket.on(EVENTS.CLIENT.TYPING_SEND, (payload) => {
@@ -2595,6 +2754,448 @@ export function createServer(
       });
     });
 
+    // ── Item 14: devices, pairing, push ───────────────────────────────
+    // Every socket handler is rate-limited (10/s); the pre-login pairing
+    // and device:login flows are additionally IP-limited like invite joins.
+    // No pairing code, token, cert or key blob is ever logged.
+
+    const deviceNotConfigured = (): void => {
+      socket.emit(EVENTS.SERVER.ERROR, {
+        message: 'Device support is not configured on this server',
+      });
+    };
+
+    // Replay pairing requests awaiting this account's approval — covers a
+    // reconnect between accept and approve.
+    const emitPendingPairings = (): void => {
+      if (deviceStore === undefined) return;
+      const holder = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (holder === undefined) return;
+      for (const session of pairingBoard.pendingForApprover(String(holder.userId))) {
+        if (session.pending === undefined) continue;
+        socket.emit(EVENTS.SERVER.DEVICE_PAIR_REQUEST, {
+          pairingId: session.pairingId,
+          name: session.pending.name,
+          encPub: session.pending.encPub,
+          sigPub: session.pending.sigPub,
+        });
+      }
+    };
+
+    socket.on(EVENTS.CLIENT.DEVICE_LIST, () => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+      if (deviceStore === undefined) {
+        deviceNotConfigured();
+        return;
+      }
+      const connected = connectedDeviceIds(String(sender.userId));
+      socket.emit(EVENTS.SERVER.DEVICE_LIST_RESULT, {
+        devices: deviceStore
+          .list(String(sender.userId))
+          .map((row) => deviceStore.toDto(row, connected.has(row.deviceId))),
+      });
+    });
+
+    socket.on(EVENTS.CLIENT.DEVICE_REVOKE, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateDeviceRevokePayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+      if (deviceStore === undefined) {
+        deviceNotConfigured();
+        return;
+      }
+      const row = deviceStore.revoke(String(sender.userId), valResult.data.deviceId);
+      if (row === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Device not found' });
+        return;
+      }
+      // Kick live sessions of the revoked device (the actor's own socket is
+      // exempt — revoking yourself ends future logins, not this session).
+      for (const [sid, session] of socketSessions) {
+        if (sid === String(socket.id)) continue;
+        if (String(session.userId) !== String(sender.userId)) continue;
+        if (session.deviceId !== valResult.data.deviceId) continue;
+        const target = io.sockets.sockets.get(sid);
+        target?.emit(EVENTS.SERVER.DEVICE_REVOKED, { deviceId: valResult.data.deviceId });
+        target?.disconnect(true);
+      }
+      logger.info({ userId: sender.userId, deviceId: valResult.data.deviceId }, 'device revoked');
+      const connected = connectedDeviceIds(String(sender.userId));
+      socket.emit(EVENTS.SERVER.DEVICE_LIST_RESULT, {
+        devices: deviceStore
+          .list(String(sender.userId))
+          .map((r) => deviceStore.toDto(r, connected.has(r.deviceId))),
+      });
+    });
+
+    socket.on(EVENTS.CLIENT.DEVICE_PAIR_CREATE, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateDevicePairCreatePayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+      const own = socketSessions.get(String(socket.id));
+      if (own === undefined || deviceStore === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'This device is not identified' });
+        return;
+      }
+      const session = pairingBoard.create({
+        userId: sender.userId,
+        username: sender.username,
+        approverDeviceId: own.deviceId,
+        signPub: valResult.data.signPub,
+      });
+      socket.emit(EVENTS.SERVER.DEVICE_PAIR_CREATED, {
+        pairingId: session.pairingId,
+        code: session.code,
+        expiresAt: session.createdAt + CONSTANTS.PAIRING_TTL_MS,
+      });
+      logger.info({ userId: sender.userId }, 'device pairing created');
+    });
+
+    socket.on(EVENTS.CLIENT.DEVICE_PAIR_ACCEPT, (payload) => {
+      const ipKey = `ip:${String(socket.handshake.address ?? socket.id)}`;
+      if (!joinLimiters.check(ipKey).allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateDevicePairAcceptPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const session = pairingBoard.acceptByCode(valResult.data.code, {
+        name: valResult.data.name,
+        encPub: valResult.data.encPub,
+        sigPub: valResult.data.sigPub,
+      });
+      if (session === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Invalid or expired pairing code' });
+        return;
+      }
+      // Tell every live socket of the approver's account.
+      for (const sid of userRegistry.getSocketIdsForUser(session.userId)) {
+        io.sockets.sockets.get(String(sid))?.emit(EVENTS.SERVER.DEVICE_PAIR_REQUEST, {
+          pairingId: session.pairingId,
+          name: valResult.data.name,
+          encPub: valResult.data.encPub,
+          sigPub: valResult.data.sigPub,
+        });
+      }
+      socket.emit(EVENTS.SERVER.DEVICE_PAIR_ACCEPTED, { pairingId: session.pairingId });
+    });
+
+    socket.on(EVENTS.CLIENT.DEVICE_PAIR_APPROVE, async (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validateDevicePairApprovePayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+      if (deviceStore === undefined) {
+        deviceNotConfigured();
+        return;
+      }
+      const session = pairingBoard.get(valResult.data.pairingId);
+      if (session === undefined || String(session.userId) !== String(sender.userId)) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Pairing session not found or expired' });
+        return;
+      }
+      if (session.state !== 'accepted' || session.pending === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Pairing is not awaiting approval' });
+        return;
+      }
+      // The creating device signs the exact cert string; only its key can
+      // produce a valid approval (any account socket may carry the bytes).
+      const sigOk = await verifyEcdsaSig(session.signPub, valResult.data.cert, valResult.data.sig);
+      if (!sigOk) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Invalid approval signature' });
+        return;
+      }
+      const pending = session.pending;
+      const check = checkCert(valResult.data.cert, {
+        userId: String(session.userId),
+        deviceId: pending.deviceId,
+        encPub: pending.encPub,
+        sigPub: pending.sigPub,
+      });
+      if (!check.ok) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Invalid certificate' });
+        return;
+      }
+      const inserted = deviceStore.insertLinked({
+        userId: String(session.userId),
+        username: session.username,
+        deviceId: pending.deviceId,
+        name: pending.name,
+        encPub: pending.encPub,
+        sigPub: pending.sigPub,
+        cert: valResult.data.cert,
+        certSig: valResult.data.sig,
+        expiresAt: check.fields.exp,
+      });
+      if (inserted === 'limit') {
+        socket.emit(EVENTS.SERVER.ERROR, {
+          message: `Device limit reached (${CONSTANTS.MAX_LINKED_DEVICES} linked devices)`,
+        });
+        return;
+      }
+      const approved = pairingBoard.markApproved(valResult.data.pairingId, {
+        cert: valResult.data.cert,
+        keyBlob: {
+          ciphertext: valResult.data.ciphertext,
+          iv: valResult.data.iv,
+        },
+        deviceId: pending.deviceId,
+      });
+      if (approved === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Pairing is not awaiting approval' });
+        return;
+      }
+      for (const sid of userRegistry.getSocketIdsForUser(session.userId)) {
+        io.sockets.sockets.get(String(sid))?.emit(EVENTS.SERVER.DEVICE_PAIR_APPROVED, {
+          pairingId: session.pairingId,
+        });
+      }
+      logger.info({ userId: session.userId, deviceId: pending.deviceId }, 'linked device approved');
+    });
+
+    socket.on(EVENTS.CLIENT.DEVICE_PAIR_DENY, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validatePairingIdPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+      const session = pairingBoard.get(valResult.data.pairingId);
+      if (session === undefined || String(session.userId) !== String(sender.userId)) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Pairing session not found or expired' });
+        return;
+      }
+      if (pairingBoard.markDenied(valResult.data.pairingId) === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Pairing already concluded' });
+        return;
+      }
+      for (const sid of userRegistry.getSocketIdsForUser(session.userId)) {
+        io.sockets.sockets.get(String(sid))?.emit(EVENTS.SERVER.DEVICE_PAIR_DENIED, {
+          pairingId: session.pairingId,
+        });
+      }
+    });
+
+    socket.on(EVENTS.CLIENT.DEVICE_PAIR_STATUS, (payload) => {
+      const ipKey = `ip:${String(socket.handshake.address ?? socket.id)}`;
+      if (!joinLimiters.check(ipKey).allowed) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
+        return;
+      }
+      const valResult = validatePairingIdPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: valResult.errors.join(', ') });
+        return;
+      }
+      const session = pairingBoard.get(valResult.data.pairingId);
+      if (session === undefined) {
+        // Unknown or aged-out session reads as expired to the poller.
+        socket.emit(EVENTS.SERVER.DEVICE_PAIR_STATUS_RESULT, { state: 'expired' });
+        return;
+      }
+      if (session.state === 'approved' && session.approved !== undefined) {
+        socket.emit(EVENTS.SERVER.DEVICE_PAIR_STATUS_RESULT, {
+          state: 'approved',
+          username: session.username,
+          deviceId: session.approved.deviceId,
+          cert: session.approved.cert,
+          keyBlob: session.approved.keyBlob,
+        });
+        return;
+      }
+      if (session.state === 'denied') {
+        socket.emit(EVENTS.SERVER.DEVICE_PAIR_STATUS_RESULT, { state: 'denied' });
+        return;
+      }
+      // awaiting/accepted: nothing sensitive yet — no username, no keys.
+      socket.emit(EVENTS.SERVER.DEVICE_PAIR_STATUS_RESULT, { state: 'pending' });
+    });
+
+    socket.on(EVENTS.CLIENT.DEVICE_LOGIN, async (payload) => {
+      const ipKey = `ip:${String(socket.handshake.address ?? socket.id)}`;
+      if (!joinLimiters.check(ipKey).allowed) {
+        socket.emit(EVENTS.SERVER.DEVICE_LOGIN_ERROR, { reason: 'rate_limited' });
+        return;
+      }
+      const valResult = validateDeviceLoginPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.DEVICE_LOGIN_ERROR, { reason: 'validation_failed' });
+        return;
+      }
+      if (deviceStore === undefined) {
+        deviceNotConfigured();
+        return;
+      }
+      const row = deviceStore.getByDeviceIdForLogin(valResult.data.deviceId);
+      if (row === undefined) {
+        socket.emit(EVENTS.SERVER.DEVICE_LOGIN_ERROR, { reason: 'unknown_device' });
+        return;
+      }
+      if (row.revoked) {
+        socket.emit(EVENTS.SERVER.DEVICE_LOGIN_ERROR, { reason: 'revoked' });
+        return;
+      }
+      if (row.expiresAt !== null && Date.now() >= row.expiresAt) {
+        socket.emit(EVENTS.SERVER.DEVICE_LOGIN_ERROR, { reason: 'expired' });
+        return;
+      }
+      if (Math.abs(Date.now() - valResult.data.ts) > CONSTANTS.DEVICE_LOGIN_SKEW_MS) {
+        socket.emit(EVENTS.SERVER.DEVICE_LOGIN_ERROR, { reason: 'stale_timestamp' });
+        return;
+      }
+      if (row.sigPub === null) {
+        socket.emit(EVENTS.SERVER.DEVICE_LOGIN_ERROR, { reason: 'unknown_device' });
+        return;
+      }
+      const sigOk = await verifyEcdsaSig(
+        row.sigPub,
+        loginMessage(valResult.data.deviceId, valResult.data.ts),
+        valResult.data.sig,
+      );
+      if (!sigOk) {
+        socket.emit(EVENTS.SERVER.DEVICE_LOGIN_ERROR, { reason: 'bad_signature' });
+        return;
+      }
+
+      const currentSocketId = SocketId(socket.id);
+      const previous = userRegistry.getUserByUsername(row.username);
+      const sideAttach = shouldAttachSide(previous, valResult.data.deviceId);
+      let userInfo: UserInfo | undefined;
+      if (sideAttach && previous !== undefined) {
+        userRegistry.addSideSocket(previous.userId, currentSocketId);
+        userInfo = userRegistry.getUserBySocketId(currentSocketId);
+      } else {
+        userInfo = userRegistry.registerSocket(
+          makeUserId(row.userId),
+          row.username,
+          currentSocketId,
+        );
+      }
+      if (userInfo === undefined) {
+        socket.emit(EVENTS.SERVER.DEVICE_LOGIN_ERROR, { reason: 'validation_failed' });
+        return;
+      }
+
+      socketSessions.set(String(socket.id), { userId: userInfo.userId, deviceId: row.deviceId });
+      deviceStore.touch(row.userId, row.deviceId);
+      kickPreviousSessions(previous?.socketId, currentSocketId, valResult.data.deviceId);
+
+      socket.join(String(userInfo.userId));
+      if (!sideAttach) {
+        io.emit(EVENTS.SERVER.USER_JOINED, withProfile(userInfo));
+      }
+      socket.emit(EVENTS.SERVER.ACTIVE_USERS, getConnectedUsers());
+      sendSnapshots(socket, userInfo.userId);
+      socket.emit(EVENTS.SERVER.DEVICE_LOGIN_SUCCESS, {
+        userId: userInfo.userId,
+        username: userInfo.username,
+        deviceId: row.deviceId,
+      });
+      flushOfflineMessages(socket, userInfo.username);
+      emitPendingPairings();
+      logger.info({ userId: userInfo.userId, deviceId: row.deviceId }, 'linked device logged in');
+    });
+
+    socket.on(EVENTS.CLIENT.PUSH_REGISTER, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.PUSH_RESULT, { ok: false, error: 'rate_limited' });
+        return;
+      }
+      const valResult = validatePushRegisterPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.PUSH_RESULT, { ok: false, error: 'validation_failed' });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      const own = socketSessions.get(String(socket.id));
+      if (sender === undefined || own === undefined) {
+        socket.emit(EVENTS.SERVER.PUSH_RESULT, { ok: false, error: 'device_required' });
+        return;
+      }
+      if (deviceStore === undefined) {
+        deviceNotConfigured();
+        return;
+      }
+      const ok = deviceStore.registerPushToken(
+        String(sender.userId),
+        own.deviceId,
+        valResult.data.token,
+        valResult.data.platform,
+      );
+      socket.emit(EVENTS.SERVER.PUSH_RESULT, ok ? { ok: true } : { ok: false, error: 'no_device' });
+    });
+
+    socket.on(EVENTS.CLIENT.PUSH_SET, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.PUSH_RESULT, { ok: false, error: 'rate_limited' });
+        return;
+      }
+      const valResult = validatePushSetPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.PUSH_RESULT, { ok: false, error: 'validation_failed' });
+        return;
+      }
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      const own = socketSessions.get(String(socket.id));
+      if (sender === undefined || own === undefined) {
+        socket.emit(EVENTS.SERVER.PUSH_RESULT, { ok: false, error: 'device_required' });
+        return;
+      }
+      if (deviceStore === undefined) {
+        deviceNotConfigured();
+        return;
+      }
+      const ok = deviceStore.setPushEnabled(
+        String(sender.userId),
+        own.deviceId,
+        valResult.data.enabled,
+      );
+      socket.emit(EVENTS.SERVER.PUSH_RESULT, ok ? { ok: true } : { ok: false, error: 'no_device' });
+    });
+
     socket.on(EVENTS.CLIENT.GROUP_CALL_JOIN, (payload) => {
       const rlResult = rateLimiters.check(socket.id);
       if (!rlResult.allowed) {
@@ -3064,8 +3665,27 @@ export function createServer(
       inviteCreateLimiters.remove(socket.id);
       reportLimiters.remove(socket.id);
 
+      // Always drop the device session first — a socket kicked by a
+      // same-device re-login may already be unmapped from the registry.
+      socketSessions.delete(String(socket.id));
+
       const user = userRegistry.getUserBySocketId(SocketId(socket.id));
       if (user === undefined) {
+        return;
+      }
+
+      // Item 14: detach this socket first — an anchor with live side sockets
+      // promotes one of them, so the account can stay online on other devices.
+      userRegistry.detachSocket(SocketId(socket.id));
+      const stillOnline = userRegistry
+        .getSocketIdsForUser(user.userId)
+        .some((sid) => io.sockets.sockets.get(String(sid))?.connected === true);
+
+      if (stillOnline) {
+        // Another device of this account is still connected: presence, call
+        // state and grace timers all stay untouched — this was just one
+        // session going away.
+        logger.info({ userId: user.userId, reason }, 'device session closed');
         return;
       }
 
@@ -3104,7 +3724,7 @@ export function createServer(
       }
 
       if (reason === 'client namespace disconnect') {
-        userRegistry.removeUserBySocketId(SocketId(socket.id));
+        userRegistry.removeUser(user.userId);
         io.emit(EVENTS.SERVER.USER_LEFT, payload);
         logger.info({ userId: user.userId, reason }, 'user disconnected (explicit)');
       } else {
