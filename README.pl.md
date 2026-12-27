@@ -470,7 +470,7 @@ cd mobile
 export PATH="$HOME/fvm/default/bin:$PATH"
 flutter pub get
 flutter analyze
-flutter test      # 518 testow
+flutter test      # 519 testow
 ```
 
 ## Stack technologiczny
