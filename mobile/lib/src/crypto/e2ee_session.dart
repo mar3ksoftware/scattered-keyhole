@@ -17,6 +17,7 @@ import 'package:pointycastle/digests/sha256.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../calls/call_chat.dart';
+import 'device_crypto.dart' show identityFromJwk, identityJwk;
 import 'e2ee.dart';
 import 'e2ee.dart'
     as crypto
@@ -540,6 +541,128 @@ class E2eeSession implements CallChatCrypto {
       await op(prefs);
     } catch (_) {
       // Best-effort persistence (no plugin in unit tests, storage full…).
+    }
+  }
+
+  // ── Item 14: key-sync export / import (linked devices) ──────────────────
+
+  /// Serializes the full session — identity JWK (canonical cross-platform
+  /// format), the ML-KEM keypair when one exists, and every peer's key
+  /// records — as the `KeySyncExport` JSON shape the web client produces
+  /// (`{v:1, identity:{publicKey, privateKey}, pq?, peers:[…]}`). A linked
+  /// device that imports this adopts OUR identity, so peers keep
+  /// encrypting to the same public key (no wire change anywhere).
+  Future<Map<String, dynamic>> exportState() async {
+    await ensureLoaded();
+    final keyPair = await _getKeyPair();
+    final peers = <Map<String, dynamic>>[];
+    final names = <String>{
+      ..._peerPublicKeys.keys,
+      ..._sharedKeyB64.keys,
+      ..._hybridKeysB64.keys,
+    };
+    for (final peer in names) {
+      final record = <String, dynamic>{'peer': peer};
+      final pub = _peerPublicKeys[peer];
+      if (pub != null) record['publicKey'] = pub;
+      final shared = _sharedKeyB64[peer];
+      if (shared != null) record['sharedKey'] = shared;
+      final hybrids = _hybridKeysB64[peer];
+      if (hybrids != null && hybrids.isNotEmpty) record['hybridKeys'] = hybrids;
+      if (record.length > 1) peers.add(record);
+    }
+    // Wire shape: identity:{publicKey JWK, privateKey JWK} — the same
+    // structure the web client's WebCrypto export produces.
+    final privateJwk = identityJwk(keyPair);
+    final publicJwk = Map<String, dynamic>.from(privateJwk)..remove('d');
+    final state = <String, dynamic>{
+      'v': 1,
+      'identity': <String, dynamic>{
+        'publicKey': publicJwk,
+        'privateKey': privateJwk,
+      },
+      'peers': peers,
+    };
+    final pq = _pqKeyPair;
+    if (pq != null) {
+      state['pq'] = <String, dynamic>{
+        'publicKey': base64Encode(pq.publicKey),
+        'privateKey': base64Encode(pq.secretKey),
+      };
+    }
+    return state;
+  }
+
+  /// Adopts an exported session: the imported identity REPLACES ours
+  /// (persisted immediately), the ML-KEM keypair is taken over, and each
+  /// peer record is merged with import winning over local material.
+  Future<void> importState(Map<String, dynamic> state) async {
+    final version = state['v'];
+    if (version != 1) {
+      throw FormatException('Unsupported key-sync version: $version');
+    }
+    await ensureLoaded();
+
+    final identity = state['identity'];
+    if (identity is! Map) {
+      throw const FormatException('key-sync export missing identity');
+    }
+    final privateJwk = identity['privateKey'];
+    if (privateJwk is! Map) {
+      throw const FormatException('key-sync export missing identity key');
+    }
+    final keyPair = await identityFromJwk(
+      privateJwk.map((key, value) => MapEntry(key.toString(), value)),
+    );
+    _keyPair = keyPair;
+    _keyPairFuture = Future<E2eeKeyPair>.value(keyPair);
+    await _bestEffortPrefs(
+      (prefs) => prefs.setString(_prefsKey, keyPair.privateScalarHex),
+    );
+
+    final pq = state['pq'];
+    if (pq is Map) {
+      final publicKey = pq['publicKey'];
+      final secretKey = pq['privateKey'];
+      if (publicKey is String && secretKey is String) {
+        final keyPairPq = PqKeyPair(
+          publicKey: base64Decode(publicKey),
+          secretKey: base64Decode(secretKey),
+        );
+        _pqKeyPair = keyPairPq;
+        _pqKeyPairFuture = Future<PqKeyPair>.value(keyPairPq);
+      }
+    }
+
+    final peers = state['peers'];
+    if (peers is List) {
+      for (final entry in peers) {
+        if (entry is! Map) continue;
+        final peer = entry['peer'];
+        if (peer is! String || peer.isEmpty) continue;
+        final pub = entry['publicKey'];
+        if (pub is String && pub.isNotEmpty) _peerPublicKeys[peer] = pub;
+        final shared = entry['sharedKey'];
+        if (shared is String && shared.isNotEmpty) {
+          _sharedKeyB64[peer] = shared;
+          _sharedKeys[peer] = SharedKey.fromBytes(base64Decode(shared));
+        }
+        final hybrids = entry['hybridKeys'];
+        if (hybrids is List) {
+          final keys = <String>[
+            for (final hybrid in hybrids)
+              if (hybrid is String && hybrid.isNotEmpty) hybrid,
+          ];
+          if (keys.isNotEmpty) {
+            _hybridKeysB64[peer] = keys;
+            _hybridKeys[peer] = SharedKey.fromBytes(base64Decode(keys.first));
+          }
+        }
+        // The import is authoritative for this peer: cancel any stale
+        // "forgotten during load" marker and persist the merged record.
+        _purgedDuringLoad.remove(peer);
+        await _savePeerRecord(peer);
+      }
     }
   }
 

@@ -6,6 +6,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as webrtc;
 import '../../state/chat_controller.dart';
 import '../theme/app_theme.dart';
 import 'avatar_settings_panel.dart';
+import 'devices_sheet.dart';
 
 /// Unified settings entry point for mobile (Discord-like).
 ///
@@ -82,14 +83,15 @@ class _MobileSettingsSheetState extends State<MobileSettingsSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            // Tab bar
-            Row(
+            // Tab bar (wraps so four tabs fit narrow test surfaces too)
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
               children: [
                 _Tab(label: 'Account', selected: _tab == 0, onTap: () => setState(() => _tab = 0)),
-                const SizedBox(width: 8),
                 _Tab(label: 'Audio', selected: _tab == 1, onTap: () => setState(() => _tab = 1)),
-                const SizedBox(width: 8),
                 _Tab(label: 'Privacy', selected: _tab == 2, onTap: () => setState(() => _tab = 2)),
+                _Tab(label: 'Devices', selected: _tab == 3, onTap: () => setState(() => _tab = 3)),
               ],
             ),
             const SizedBox(height: 16),
@@ -133,7 +135,7 @@ class _MobileSettingsSheetState extends State<MobileSettingsSheet> {
               // selection persists and is replaceTrack-ed into a live call.
               const SizedBox(height: 12),
               const Text(
-                'Devices',
+                'Audio devices',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -252,6 +254,7 @@ class _MobileSettingsSheetState extends State<MobileSettingsSheet> {
                 },
               ),
             ],
+            if (_tab == 3) DevicesSheet(controller: widget.controller),
           ],
         ),
       ),

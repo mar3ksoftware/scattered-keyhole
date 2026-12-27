@@ -789,6 +789,139 @@ class FakeSocketService implements SocketService {
     });
   }
 
+
+  // ── Item 14: devices, pairing, linked login, push ──────────────────────
+
+  @override
+  void sendDeviceList() => _record(ChatEvents.deviceList, null);
+
+  @override
+  void sendDeviceRevoke(DeviceRevokePayload payload) =>
+      _record(ChatEvents.deviceRevoke, payload);
+
+  @override
+  void sendDevicePairCreate(DevicePairCreatePayload payload) =>
+      _record(ChatEvents.devicePairCreate, payload);
+
+  @override
+  void sendDevicePairAccept(DevicePairAcceptPayload payload) =>
+      _record(ChatEvents.devicePairAccept, payload);
+
+  @override
+  void sendDevicePairApprove(DevicePairApprovePayload payload) =>
+      _record(ChatEvents.devicePairApprove, payload);
+
+  @override
+  void sendDevicePairDeny(PairingIdPayload payload) =>
+      _record(ChatEvents.devicePairDeny, payload);
+
+  @override
+  void sendDevicePairStatus(PairingIdPayload payload) =>
+      _record(ChatEvents.devicePairStatus, payload);
+
+  @override
+  void sendDeviceLogin(DeviceLoginPayload payload) =>
+      _record(ChatEvents.deviceLogin, payload);
+
+  @override
+  void sendPushRegister(PushRegisterPayload payload) =>
+      _record(ChatEvents.pushRegister, payload);
+
+  @override
+  void sendPushSet(PushSetPayload payload) =>
+      _record(ChatEvents.pushSet, payload);
+
+  @override
+  Unsubscribe onDeviceListResult(
+    void Function(DeviceListResultPayload payload) handler,
+  ) {
+    return _register(ChatEvents.deviceListResult, (data) {
+      handler(data! as DeviceListResultPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onDeviceRevoked(void Function(DeviceRevokePayload payload) handler) {
+    return _register(ChatEvents.deviceRevoked, (data) {
+      handler(data! as DeviceRevokePayload);
+    });
+  }
+
+  @override
+  Unsubscribe onDevicePairCreated(
+    void Function(DevicePairCreatedPayload payload) handler,
+  ) {
+    return _register(ChatEvents.devicePairCreated, (data) {
+      handler(data! as DevicePairCreatedPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onDevicePairAccepted(
+    void Function(DevicePairAcceptedPayload payload) handler,
+  ) {
+    return _register(ChatEvents.devicePairAccepted, (data) {
+      handler(data! as DevicePairAcceptedPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onDevicePairRequest(
+    void Function(DevicePairRequestPayload payload) handler,
+  ) {
+    return _register(ChatEvents.devicePairRequest, (data) {
+      handler(data! as DevicePairRequestPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onDevicePairApproved(void Function(PairingIdPayload payload) handler) {
+    return _register(ChatEvents.devicePairApproved, (data) {
+      handler(data! as PairingIdPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onDevicePairDenied(void Function(PairingIdPayload payload) handler) {
+    return _register(ChatEvents.devicePairDenied, (data) {
+      handler(data! as PairingIdPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onDevicePairStatusResult(
+    void Function(DevicePairStatusResultPayload payload) handler,
+  ) {
+    return _register(ChatEvents.devicePairStatusResult, (data) {
+      handler(data! as DevicePairStatusResultPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onDeviceLoginSuccess(
+    void Function(DeviceLoginSuccessPayload payload) handler,
+  ) {
+    return _register(ChatEvents.deviceLoginSuccess, (data) {
+      handler(data! as DeviceLoginSuccessPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onDeviceLoginError(
+    void Function(DeviceLoginErrorPayload payload) handler,
+  ) {
+    return _register(ChatEvents.deviceLoginError, (data) {
+      handler(data! as DeviceLoginErrorPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onPushResult(void Function(PushResultPayload payload) handler) {
+    return _register(ChatEvents.pushResult, (data) {
+      handler(data! as PushResultPayload);
+    });
+  }
+
   // ── Connection lifecycle listeners ─────────────────────────────────────
 
   @override

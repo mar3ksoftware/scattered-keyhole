@@ -4,17 +4,23 @@ import 'json_utils.dart';
 /// Shared shape for `user:register` and `user:login`.
 ///
 /// The backend's Zod schemas are `strictObject`s, so `pin` must be omitted
-/// entirely when it is not set rather than sent as `null`.
+/// entirely when it is not set rather than sent as `null`. Item 14: the
+/// optional `deviceId`/`name` identify this browser/phone as a self row
+/// (multi-session inventory); omitted for legacy servers.
 class AuthPayload {
   const AuthPayload({
     required this.username,
     required this.password,
     this.pin,
+    this.deviceId,
+    this.name,
   });
 
   final String username;
   final String password;
   final String? pin;
+  final String? deviceId;
+  final String? name;
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{
@@ -25,14 +31,30 @@ class AuthPayload {
     if (value != null && value.isNotEmpty) {
       json['pin'] = value;
     }
+    final device = deviceId;
+    if (device != null && device.isNotEmpty) {
+      json['deviceId'] = device;
+    }
+    final deviceName = name;
+    if (deviceName != null && deviceName.isNotEmpty) {
+      json['name'] = deviceName;
+    }
     return json;
   }
 
-  AuthPayload copyWith({String? username, String? password, String? pin}) {
+  AuthPayload copyWith({
+    String? username,
+    String? password,
+    String? pin,
+    String? deviceId,
+    String? name,
+  }) {
     return AuthPayload(
       username: username ?? this.username,
       password: password ?? this.password,
       pin: pin ?? this.pin,
+      deviceId: deviceId ?? this.deviceId,
+      name: name ?? this.name,
     );
   }
 
@@ -41,11 +63,13 @@ class AuthPayload {
     return other is AuthPayload &&
         other.username == username &&
         other.password == password &&
-        other.pin == pin;
+        other.pin == pin &&
+        other.deviceId == deviceId &&
+        other.name == name;
   }
 
   @override
-  int get hashCode => Object.hash(username, password, pin);
+  int get hashCode => Object.hash(username, password, pin, deviceId, name);
 }
 
 /// Outbound `user:register` payload.
@@ -54,6 +78,8 @@ class RegisterPayload extends AuthPayload {
     required super.username,
     required super.password,
     super.pin,
+    super.deviceId,
+    super.name,
   });
 
   factory RegisterPayload.fromJson(Map<String, dynamic> json) {
@@ -61,6 +87,8 @@ class RegisterPayload extends AuthPayload {
       username: readString(json['username']),
       password: readString(json['password']),
       pin: readNullableString(json['pin']),
+      deviceId: readNullableString(json['deviceId']),
+      name: readNullableString(json['name']),
     );
   }
 }
@@ -71,6 +99,8 @@ class LoginPayload extends AuthPayload {
     required super.username,
     required super.password,
     super.pin,
+    super.deviceId,
+    super.name,
   });
 
   factory LoginPayload.fromJson(Map<String, dynamic> json) {
@@ -78,6 +108,8 @@ class LoginPayload extends AuthPayload {
       username: readString(json['username']),
       password: readString(json['password']),
       pin: readNullableString(json['pin']),
+      deviceId: readNullableString(json['deviceId']),
+      name: readNullableString(json['name']),
     );
   }
 }
