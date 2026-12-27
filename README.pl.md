@@ -132,6 +132,20 @@ decyduje, czy trwalosc jest w ogole dozwolona.
 - Glosowanie o wyrzucenie: zwykla wiekszosc w 60 sekund.
 - Ograniczanie zapytan (10/s na socket) i walidacja payloadu na kazdej
   wiadomosci.
+- Powiazane urzadzenia: sparuj drugi telefon lub przegladarke przez kod QR
+  lub 8-znakowy kod. Glowne urzadzenie podpisuje 30-dniowy certyfikat i
+  przekazuje twoje zaszyfrowane klucze tozsamosci na nowe urzadzenie kanalem
+  o sekrecie do przodu - serwer przekazuje tylko nieprzejrzysty blob i raz
+  weryfikuje podpis. Do 3 powiazanych urzadzen na konto; cofniecie
+  uprawnien natychmiast wyrzuca urzadzenie i blokuje jego przyszle logowania.
+- Kilka sesji naraz: kazde logowanie haslem i kazde powiazane urzadzenie
+  pozostaje zalogowane rownolegle; Ustawienia -> Urzadzenia listuja je wszystkie
+  z czasem ostatniej obecnosci i cofnieniem uprawnien dla kazdego z osobna.
+- Powiadomienia push sa opcjonalne i bez tresci: serwer moze wysylac wylacznie
+  stala pare "Scattered Keyhole" / "New message" - bez nadawcy, bez rozmowy,
+  bez tresci, bez licznikow. Build F-Droid/rozwojowy nie ma pushu w ogole
+  (tylko WebSocket); build play wlacza go przez FCM, a przelacznik pojawia
+  sie tylko wtedy, gdy push jest na urzadzeniu faktycznie dostepny.
 - Opcjonalny TLS/HTTPS.
 
 ## Samodzielny hosting i konfiguracja
@@ -214,6 +228,17 @@ flutter build linux --release
 
 Adres serwera ustawia sie na ekranie logowania (rozwin wiersz **Server**).
 Android zezwala na cleartext HTTP domyslnie dla LAN.
+
+Push istnieje tylko w wariancie play, ktory startuje z `lib/main_play.dart`
+i wymaga pliku `google-services.json` (projekt Firebase) w `android/app`:
+
+```bash
+flutter run -t lib/main_play.dart   # push przez FCM
+```
+
+Bez tego pliku - oraz w domyslnym punkcie wejscia `lib/main.dart` uzywanym
+przez buildy F-Droid i rozwojowe - aplikacja dziala wylacznie na WebSocket,
+a przelacznik push po prostu sie nie pojawia.
 
 ### Konfiguracja
 
@@ -343,6 +368,10 @@ urzadzeniu.
 - Szyfrogram w pokojach trwalych (opcjonalne, kontrola hosta).
 - Szyfrogram wiadomosci prywatnych dla odbiorcow offline w SQLite
   (maks. 500 na odbiorce, TTL 30 dni, kasowany w chwili dostarczenia).
+- Wiersze rejestru urzadzen w SQLite (nazwa wyswietlana, id urzadzenia,
+  klucze publiczne, flaga cofniecia uprawnien oraz nieprzejrzysty token push
+  po wlaczeniu opcji) - zadnych danych wiadomosci. Sesje parowania zyja
+  tylko w pamieci i znikaja przy restarcie.
 
 ### Audyt minimalizacji metadanych
 
@@ -368,10 +397,31 @@ Wszystko, co serwer moze zobaczyc, po co to istnieje i jak jest ograniczane:
 | Lista oddzwoniania | Oddzwanianie z panelu rozmowy | Wylacznie RAM klienta, kasowana przy wylogowaniu, nigdy nie opuszcza urzadzenia |
 | Wskaznik aktywnego mowcy | Podswietlenie osoby mowiacej | Nic nowego: analiza po stronie klienta w mesh, poziomy LiveKit na SFU |
 | Podmiana urzadzenia w trakcie | Zmiana mikrofonu lub kamery w trakcie rozmowy | Nic nowego: lokalna podmiana toru (przelaczenie urzadzenia LiveKit); zadny sygnal nie trafia do serwera |
+| Rejestrowe wiersze urzadzen | Inwentarz wielu urzadzen i cofanie uprawnien | Wylacznie ustawiona przez klienta nazwa wyswietlana (do 64 znakow), losowy lub wyprowadzony z hasha id urzadzenia i klucze publiczne - zadnych kontaktow, zadnej tresci; `device:list` nigdy nie zwraca tokenow push, tylko flage `tokenSet` |
+| Tokeny push | Kierowanie opcjonalnych pushy do urzadzenia | Jeden nieprzejrzysty token FCM na wiersz urzadzenia, nigdy logowany, nigdy zwracany przez zadne zdarzenie, kasowany w momencie cofniecia uprawnien wiersza; przelacznik domyslnie wylaczony |
+| Sesje parowania | Laczenie drugiego urzadzenia | Tylko w pamieci: TTL 10 minut, jednorazowy 8-znakowy kod, limit zapytan per IP; restart serwera po prostu anuluje oczekujace pary |
+| Blob synchronizacji kluczy | Przekazanie kluczy tozsamosci nowemu powiazanemu urzadzeniu | Nieprzejrzysty szyfrogram (do 264 KiB) przekazywany w ramach sesji parowania i kasowany razem z nia; serwer nigdy nie trzyma kluczy do jego otwarcia |
+
+### Dostarczanie i tryb offline
+
+Co sie dzieje, gdy wiadomosc przychodzi, gdy odbiorca jest offline:
+
+| Scenariusz | Co sie dzieje |
+| --- | --- |
+| Wiadomosc prywatna, odbiorca offline | Szyfrogram trafia do kolejki (maks. 500 na odbiorce, TTL 30 dni) i jest kasowany w chwili dostarczenia |
+| Wiadomosc prywatna, odbiorca online na kilku urzadzeniach | Dostarczana na zywo do kazdej polaczonej sesji; push trafia wylacznie na urzadzenia offline |
+| Grupa trwala, czlonek offline | Przechowywana z historia pokoju i odtwarzana przy ponownym dolaczeniu; czlonek offline dostaje push |
+| Grupa efemeryczna, czlonek offline | Nic nie jest kolejkowane i nic nie jest odtwarzane - czlonek po prostu pomija te wiadomosci |
+| Wyciszona rozmowa | Brak pushu |
+| Grupa tylko z wzmiankami | Push tylko przy wzmiance @ (wiadomosci prywatne zawsze pushuja) |
+| Tresc pushu | Zawsze stala para "Scattered Keyhole" / "New message" - nigdy kto napisal ani co |
+| Urzadzenie cofniete lub wygasle | Natychmiast wyrzucone; jego pushy i przyszle logowania sa odrzucane |
 
 ### Znane ograniczenia
 
-- Wiadomosci grupowe nie sa kolejkowane: czlonek offline je pomija.
+- Wiadomosci grupowe w pokojach efemerycznych nie sa kolejkowane: czlonek
+  offline je pomija (pokoje trwale odtwarzaja zapisany szyfrogram przy
+  ponownym dolaczeniu).
 - Nieaktualna tozsamosc goscia po rejestracji.
 - Brak automatyzacji certyfikatow (wlacz wlasciwe TLS).
 - Forward secrecy dotyczy tylko pokojow efemerycznych.
@@ -401,7 +451,7 @@ odbiorce.
 ```bash
 cd backend
 bun install
-bun test          # 354 testow
+bun test          # 479 testow
 bun run typecheck
 ```
 
@@ -411,7 +461,7 @@ cd frontend
 npm install
 npm run typecheck
 npx biome check .
-npm test          # 116 testow
+npm test          # 249 testow
 ```
 
 ### Aplikacja Flutter
@@ -420,7 +470,7 @@ cd mobile
 export PATH="$HOME/fvm/default/bin:$PATH"
 flutter pub get
 flutter analyze
-flutter test      # 355 testow
+flutter test      # 518 testow
 ```
 
 ## Stack technologiczny

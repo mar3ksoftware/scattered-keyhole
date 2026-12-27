@@ -125,6 +125,21 @@ persistence is allowed at all.
 - Vote-to-kick: a simple majority within 60 seconds removes a member.
 - Rate limiting (10 requests/s per socket) and payload validation on every
   message.
+- Linked devices: pair a second phone or browser with a QR code or an
+  8-character code. The primary device signs a 30-day certificate and
+  hands your encrypted identity keys to the new device over a
+  forward-secret channel — the server only relays the opaque blob and
+  verifies the signature once. Up to 3 linked devices per account;
+  revoking one kicks it out immediately and blocks its future logins.
+- Several sessions at once: every password login and every linked device
+  stays signed in together; Settings → Devices lists them all with
+  last-seen times and per-device revoke.
+- Push notifications are opt-in and zero-content: the server can only
+  ever send the fixed pair "Scattered Keyhole" / "New message" — no
+  sender, no conversation, no content, no counts. The F-Droid/development
+  build has no push at all (WebSocket only); the play build enables it
+  through FCM, and the toggle only appears when push is actually
+  available on the device.
 - Optional TLS/HTTPS.
 
 ## Self-hosting & setup
@@ -215,6 +230,18 @@ flutter build linux --release   # Linux bundle
 
 Server address is set on the auth screen (expand the **Server** row). Android
 allows cleartext HTTP by default for LAN use.
+
+Push notifications exist only in the play flavor, which boots from
+`lib/main_play.dart` and needs a `google-services.json` (Firebase project)
+in `android/app`:
+
+```bash
+flutter run -t lib/main_play.dart   # FCM push enabled
+```
+
+Without that file — and in the default `lib/main.dart` entry point used by
+F-Droid and development builds — the app runs WebSocket-only and the push
+toggle simply does not appear.
 
 ### Configuration
 
@@ -341,6 +368,9 @@ TLS metadata, and attackers with root or admin access on your device.
 - Ciphertext in persistent rooms (opt-in, host-controlled).
 - Offline direct-message ciphertext in SQLite (max 500 per recipient, 30-day
   TTL, deleted the moment it is delivered).
+- Device registry rows in SQLite (display name, device id, public keys,
+  revocation flag and an opaque push token when push is opted in) — no
+  message data. Pairing sessions live in memory only and vanish on restart.
 
 ### Metadata minimization audit
 
@@ -367,10 +397,31 @@ minimum:
 | Redial list (recent calls) | Redialling from the call sheet | Client RAM only, wiped on logout, never leaves the device |
 | Active-speaker indication | Highlighting who is talking | Nothing new: client-side analysis on mesh, LiveKit levels on SFU |
 | Device hot-swap | Switching mic/camera mid-call | Nothing new: local track replacement (LiveKit device switch); no signal reaches the server |
+| Device registry rows | Multi-device inventory and revocation | Client-set display name (≤64 chars) plus a random or hash-derived device id and public keys only — no contacts, no content; `device:list` never returns push tokens, only a `tokenSet` flag |
+| Push tokens | Routing opt-in pushes to a device | One opaque FCM token per device row, never logged, never returned by any event, dropped the moment the row is revoked; the toggle defaults to off |
+| Pairing sessions | Linking a second device | Memory only: 10-minute TTL, single-use 8-character code, IP-rate-limited; a server restart simply cancels pending pairs |
+| Key-sync blob | Handing your identity keys to a newly linked device | Opaque ciphertext (≤264 KiB) relayed inside the pairing session and dropped with it; the server never holds the keys to open it |
+
+### Offline & delivery
+
+What happens when a message arrives while the recipient is away:
+
+| Scenario | What happens |
+| --- | --- |
+| Direct message, recipient offline | Ciphertext is queued (max 500 per recipient, 30-day TTL) and deleted the moment it is delivered |
+| Direct message, recipient online on several devices | Delivered live to every connected session; a push goes only to the devices that are offline |
+| Persistent group, member offline | Stored with the room history and replayed on rejoin; an offline member gets a push |
+| Ephemeral group, member offline | Nothing is queued and nothing is replayed — the member simply misses those messages |
+| Muted conversation | No push |
+| Group with "mentions only" | Push only when you are @mentioned (DMs always push) |
+| Push content | Always the fixed pair "Scattered Keyhole" / "New message" — never who wrote or what |
+| Revoked or expired device | Kicked immediately; its pushes and future logins are rejected |
 
 ### Accepted limitations
 
-- Group messages are not queued: a member who is offline misses them.
+- Group messages in ephemeral rooms are not queued: a member who is
+  offline misses them (persistent rooms replay their stored ciphertext on
+  rejoin instead).
 - Stale guest identity after registration.
 - No certificate automation (bring your own TLS).
 - Forward secrecy applies only to ephemeral rooms.
@@ -398,7 +449,7 @@ Group messages use the same scheme: the sender encrypts once per recipient.
 ```bash
 cd backend
 bun install
-bun test          # 354 tests
+bun test          # 479 tests
 bun run typecheck
 ```
 
@@ -408,7 +459,7 @@ cd frontend
 npm install
 npm run typecheck
 npx biome check .
-npm test          # 116 tests
+npm test          # 249 tests
 ```
 
 ### Flutter app
@@ -417,7 +468,7 @@ cd mobile
 export PATH="$HOME/fvm/default/bin:$PATH"
 flutter pub get
 flutter analyze
-flutter test      # 355 tests
+flutter test      # 518 tests
 ```
 
 ## Tech stack
