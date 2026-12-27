@@ -446,7 +446,7 @@ void main() {
     expect(find.byKey(const Key('camera-picker')), findsOneWidget);
     expect(find.text('Microphone'), findsOneWidget);
     expect(find.text('Camera'), findsOneWidget);
-    expect(find.text('Devices'), findsOneWidget);
+    expect(find.text('Audio devices'), findsOneWidget);
     // Defaults show before enumeration lands.
     expect(find.text('System default'), findsWidgets);
 

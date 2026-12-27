@@ -125,6 +125,38 @@ abstract interface class SocketService {
   void sendGroupJoinDecide(GroupJoinDecidePayload payload);
   void sendReport(ReportSendPayload payload);
 
+  // ── Item 14: devices, pairing, linked login, push ──
+
+  /// `device:list` — request our own device rows.
+  void sendDeviceList();
+
+  /// `device:revoke` — revoke one device row (kicks its live socket).
+  void sendDeviceRevoke(DeviceRevokePayload payload);
+
+  /// `device:pair:create` — open a pairing session as the approver.
+  void sendDevicePairCreate(DevicePairCreatePayload payload);
+
+  /// `device:pair:accept` — join a pairing as the secondary (pre-login).
+  void sendDevicePairAccept(DevicePairAcceptPayload payload);
+
+  /// `device:pair:approve` — sign the cert and hand over the key blob.
+  void sendDevicePairApprove(DevicePairApprovePayload payload);
+
+  /// `device:pair:deny` — refuse (or cancel) a pairing session.
+  void sendDevicePairDeny(PairingIdPayload payload);
+
+  /// `device:pair:status` — poll a pairing as the secondary (pre-login).
+  void sendDevicePairStatus(PairingIdPayload payload);
+
+  /// `device:login` — authenticate as a linked device (pre-login).
+  void sendDeviceLogin(DeviceLoginPayload payload);
+
+  /// `push:register` — store this device's FCM token (identified socket).
+  void sendPushRegister(PushRegisterPayload payload);
+
+  /// `push:set` — per-device push opt-in toggle.
+  void sendPushSet(PushSetPayload payload);
+
   /// `call:offer` — start a 1:1 call with [CallOfferPayload.to].
   void sendCallOffer(CallOfferPayload payload);
 
@@ -387,6 +419,57 @@ abstract interface class SocketService {
     void Function(GroupCallHandStatePayload payload) handler,
   );
 
+  // ── Item 14: devices, pairing, linked login, push ──
+
+  /// Inbound `device:list:result` — our own device rows (no tokens).
+  Unsubscribe onDeviceListResult(
+    void Function(DeviceListResultPayload payload) handler,
+  );
+
+  /// Inbound `device:revoked` — one of our rows was revoked (kick).
+  Unsubscribe onDeviceRevoked(void Function(DeviceRevokePayload payload) handler);
+
+  /// Inbound `device:pair:created` — pairing session open (code + expiry).
+  Unsubscribe onDevicePairCreated(
+    void Function(DevicePairCreatedPayload payload) handler,
+  );
+
+  /// Inbound `device:pair:accepted` — the secondary entered our code.
+  Unsubscribe onDevicePairAccepted(
+    void Function(DevicePairAcceptedPayload payload) handler,
+  );
+
+  /// Inbound `device:pair:request` — the secondary wants to link.
+  Unsubscribe onDevicePairRequest(
+    void Function(DevicePairRequestPayload payload) handler,
+  );
+
+  /// Inbound `device:pair:approved` — pairing completed.
+  Unsubscribe onDevicePairApproved(
+    void Function(PairingIdPayload payload) handler,
+  );
+
+  /// Inbound `device:pair:denied` — pairing refused or cancelled.
+  Unsubscribe onDevicePairDenied(void Function(PairingIdPayload payload) handler);
+
+  /// Inbound `device:pair:status:result` — pending/approved/denied/expired.
+  Unsubscribe onDevicePairStatusResult(
+    void Function(DevicePairStatusResultPayload payload) handler,
+  );
+
+  /// Inbound `device:login_success` — linked-device session established.
+  Unsubscribe onDeviceLoginSuccess(
+    void Function(DeviceLoginSuccessPayload payload) handler,
+  );
+
+  /// Inbound `device:login_error` — linked-device login rejected.
+  Unsubscribe onDeviceLoginError(
+    void Function(DeviceLoginErrorPayload payload) handler,
+  );
+
+  /// Inbound `push:result` — ack for `push:register` / `push:set`.
+  Unsubscribe onPushResult(void Function(PushResultPayload payload) handler);
+
   // ── Connection lifecycle listeners ─────────────────────────────────────
 
   /// Socket.IO `connect` — also fires on every successful reconnect.
@@ -612,6 +695,58 @@ class IoSocketService implements SocketService {
   @override
   void sendReport(ReportSendPayload payload) {
     _socket.emit(ChatEvents.reportSend, payload.toJson());
+  }
+
+  // ── Item 14: devices, pairing, linked login, push ──
+
+  @override
+  void sendDeviceList() {
+    _socket.emit(ChatEvents.deviceList);
+  }
+
+  @override
+  void sendDeviceRevoke(DeviceRevokePayload payload) {
+    _socket.emit(ChatEvents.deviceRevoke, payload.toJson());
+  }
+
+  @override
+  void sendDevicePairCreate(DevicePairCreatePayload payload) {
+    _socket.emit(ChatEvents.devicePairCreate, payload.toJson());
+  }
+
+  @override
+  void sendDevicePairAccept(DevicePairAcceptPayload payload) {
+    _socket.emit(ChatEvents.devicePairAccept, payload.toJson());
+  }
+
+  @override
+  void sendDevicePairApprove(DevicePairApprovePayload payload) {
+    _socket.emit(ChatEvents.devicePairApprove, payload.toJson());
+  }
+
+  @override
+  void sendDevicePairDeny(PairingIdPayload payload) {
+    _socket.emit(ChatEvents.devicePairDeny, payload.toJson());
+  }
+
+  @override
+  void sendDevicePairStatus(PairingIdPayload payload) {
+    _socket.emit(ChatEvents.devicePairStatus, payload.toJson());
+  }
+
+  @override
+  void sendDeviceLogin(DeviceLoginPayload payload) {
+    _socket.emit(ChatEvents.deviceLogin, payload.toJson());
+  }
+
+  @override
+  void sendPushRegister(PushRegisterPayload payload) {
+    _socket.emit(ChatEvents.pushRegister, payload.toJson());
+  }
+
+  @override
+  void sendPushSet(PushSetPayload payload) {
+    _socket.emit(ChatEvents.pushSet, payload.toJson());
   }
 
   @override
@@ -1187,6 +1322,99 @@ class IoSocketService implements SocketService {
   ) {
     return _on(ChatEvents.groupCallHandState, (data) {
       handler(GroupCallHandStatePayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  // ── Item 14: devices, pairing, linked login, push ──
+
+  @override
+  Unsubscribe onDeviceListResult(
+    void Function(DeviceListResultPayload payload) handler,
+  ) {
+    return _on(ChatEvents.deviceListResult, (data) {
+      handler(DeviceListResultPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onDeviceRevoked(void Function(DeviceRevokePayload payload) handler) {
+    return _on(ChatEvents.deviceRevoked, (data) {
+      handler(DeviceRevokePayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onDevicePairCreated(
+    void Function(DevicePairCreatedPayload payload) handler,
+  ) {
+    return _on(ChatEvents.devicePairCreated, (data) {
+      handler(DevicePairCreatedPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onDevicePairAccepted(
+    void Function(DevicePairAcceptedPayload payload) handler,
+  ) {
+    return _on(ChatEvents.devicePairAccepted, (data) {
+      handler(DevicePairAcceptedPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onDevicePairRequest(
+    void Function(DevicePairRequestPayload payload) handler,
+  ) {
+    return _on(ChatEvents.devicePairRequest, (data) {
+      handler(DevicePairRequestPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onDevicePairApproved(void Function(PairingIdPayload payload) handler) {
+    return _on(ChatEvents.devicePairApproved, (data) {
+      handler(PairingIdPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onDevicePairDenied(void Function(PairingIdPayload payload) handler) {
+    return _on(ChatEvents.devicePairDenied, (data) {
+      handler(PairingIdPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onDevicePairStatusResult(
+    void Function(DevicePairStatusResultPayload payload) handler,
+  ) {
+    return _on(ChatEvents.devicePairStatusResult, (data) {
+      handler(DevicePairStatusResultPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onDeviceLoginSuccess(
+    void Function(DeviceLoginSuccessPayload payload) handler,
+  ) {
+    return _on(ChatEvents.deviceLoginSuccess, (data) {
+      handler(DeviceLoginSuccessPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onDeviceLoginError(
+    void Function(DeviceLoginErrorPayload payload) handler,
+  ) {
+    return _on(ChatEvents.deviceLoginError, (data) {
+      handler(DeviceLoginErrorPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onPushResult(void Function(PushResultPayload payload) handler) {
+    return _on(ChatEvents.pushResult, (data) {
+      handler(PushResultPayload.fromJson(asJsonMap(data)));
     });
   }
 

@@ -795,12 +795,142 @@ export type RegisterPayload = {
   readonly username: string;
   readonly password: string;
   readonly pin?: string;
+  // Item 14: stable per-browser device identity (localStorage).
+  readonly deviceId?: string;
+  readonly name?: string;
 };
 
 export type LoginPayload = {
   readonly username: string;
   readonly password: string;
   readonly pin?: string;
+  readonly deviceId?: string;
+  readonly name?: string;
+};
+
+// ── Item 14: devices, pairing, push ──
+
+export type DeviceDto = {
+  readonly deviceId: string;
+  readonly name: string;
+  readonly kind: 'self' | 'linked';
+  readonly createdAt: number;
+  readonly lastSeenAt: number;
+  readonly expiresAt: number | null;
+  readonly revoked: boolean;
+  readonly pushEnabled: boolean;
+  readonly tokenSet: boolean;
+  readonly connected: boolean;
+};
+
+export type DeviceListResultPayload = {
+  readonly devices: readonly DeviceDto[];
+};
+
+export type DeviceRevokePayload = {
+  readonly deviceId: string;
+};
+
+export type DeviceRevokedPayload = {
+  readonly deviceId: string;
+};
+
+export type DevicePairCreatePayload = {
+  readonly name: string;
+  readonly signPub: string;
+};
+
+export type DevicePairCreatedPayload = {
+  readonly pairingId: string;
+  readonly code: string;
+  readonly expiresAt: number;
+};
+
+export type DevicePairAcceptPayload = {
+  readonly code: string;
+  readonly name: string;
+  readonly encPub: string;
+  readonly sigPub: string;
+};
+
+export type DevicePairAcceptedPayload = {
+  readonly pairingId: string;
+};
+
+export type DevicePairRequestPayload = {
+  readonly pairingId: string;
+  readonly name: string;
+  readonly encPub: string;
+  readonly sigPub: string;
+};
+
+export type DevicePairApprovePayload = {
+  readonly pairingId: string;
+  readonly cert: string;
+  readonly sig: string;
+  readonly ciphertext: string;
+  readonly iv: string;
+};
+
+export type DevicePairApprovedPayload = {
+  readonly pairingId: string;
+};
+
+export type DevicePairDenyPayload = {
+  readonly pairingId: string;
+};
+
+export type DevicePairDeniedPayload = {
+  readonly pairingId: string;
+};
+
+export type DevicePairStatusPayload = {
+  readonly pairingId: string;
+};
+
+export type DevicePairStatusResultPayload = {
+  readonly state: 'pending' | 'approved' | 'denied' | 'expired';
+  readonly username?: string;
+  readonly deviceId?: string;
+  readonly cert?: string;
+  readonly keyBlob?: { readonly ciphertext: string; readonly iv: string };
+};
+
+export type DeviceLoginPayload = {
+  readonly deviceId: string;
+  readonly ts: number;
+  readonly sig: string;
+};
+
+export type DeviceLoginSuccessPayload = {
+  readonly userId: string;
+  readonly username: string;
+  readonly deviceId: string;
+};
+
+export type DeviceLoginErrorPayload = {
+  readonly reason:
+    | 'unknown_device'
+    | 'revoked'
+    | 'expired'
+    | 'bad_signature'
+    | 'stale_timestamp'
+    | 'validation_failed'
+    | 'rate_limited';
+};
+
+export type PushRegisterPayload = {
+  readonly token: string;
+  readonly platform: 'fcm' | 'apns';
+};
+
+export type PushSetPayload = {
+  readonly enabled: boolean;
+};
+
+export type PushResultPayload = {
+  readonly ok: boolean;
+  readonly error?: string;
 };
 
 // ── Result types (discriminated unions) ──
@@ -857,6 +987,9 @@ export const CONSTANTS = {
   MAX_STATUS_LENGTH: 80,
   MAX_GROUP_NAME_LENGTH: 50,
   MAX_GROUP_DESCRIPTION_LENGTH: 256,
+  // Item 14: linked-device policy (mirrors backend).
+  MAX_LINKED_DEVICES: 3,
+  DEVICE_CERT_LIFETIME_MS: 30 * 24 * 60 * 60 * 1000,
   // Tier-3 C presets, in seconds — the settings UI offers exactly these.
   DISAPPEARING_PRESETS: [0, 86400, 604800, 2592000],
 } as const;
@@ -864,7 +997,11 @@ export const CONSTANTS = {
 // ── Socket event maps ──
 
 export type ClientToServerEvents = {
-  'user:join': (payload: { readonly username: string }) => void;
+  'user:join': (payload: {
+    readonly username: string;
+    readonly deviceId?: string;
+    readonly name?: string;
+  }) => void;
   'user:register': (payload: RegisterPayload) => void;
   'user:login': (payload: LoginPayload) => void;
   'message:send': (payload: EncryptedMessagePayload) => void;
@@ -938,6 +1075,16 @@ export type ClientToServerEvents = {
   'poll:vote': (payload: PollVotePayload) => void;
   'poll:close': (payload: PollClosePayload) => void;
   'profile:update': (payload: ProfileUpdatePayload) => void;
+  'device:list': () => void;
+  'device:revoke': (payload: DeviceRevokePayload) => void;
+  'device:pair:create': (payload: DevicePairCreatePayload) => void;
+  'device:pair:accept': (payload: DevicePairAcceptPayload) => void;
+  'device:pair:approve': (payload: DevicePairApprovePayload) => void;
+  'device:pair:deny': (payload: DevicePairDenyPayload) => void;
+  'device:pair:status': (payload: DevicePairStatusPayload) => void;
+  'device:login': (payload: DeviceLoginPayload) => void;
+  'push:register': (payload: PushRegisterPayload) => void;
+  'push:set': (payload: PushSetPayload) => void;
 };
 
 export type ServerToClientEvents = {
@@ -1040,6 +1187,17 @@ export type ServerToClientEvents = {
   'poll:voted': (payload: PollVotedPayload) => void;
   'poll:closed': (payload: PollClosedPayload) => void;
   'profile:updated': (payload: ProfileUpdatedPayload) => void;
+  'device:list:result': (payload: DeviceListResultPayload) => void;
+  'device:revoked': (payload: DeviceRevokedPayload) => void;
+  'device:pair:created': (payload: DevicePairCreatedPayload) => void;
+  'device:pair:accepted': (payload: DevicePairAcceptedPayload) => void;
+  'device:pair:request': (payload: DevicePairRequestPayload) => void;
+  'device:pair:approved': (payload: DevicePairApprovedPayload) => void;
+  'device:pair:denied': (payload: DevicePairDeniedPayload) => void;
+  'device:pair:status:result': (payload: DevicePairStatusResultPayload) => void;
+  'device:login_success': (payload: DeviceLoginSuccessPayload) => void;
+  'device:login_error': (payload: DeviceLoginErrorPayload) => void;
+  'push:result': (payload: PushResultPayload) => void;
 };
 
 // ── Event name map ──
@@ -1104,6 +1262,16 @@ export const EVENTS = {
     POLL_VOTE: 'poll:vote',
     POLL_CLOSE: 'poll:close',
     PROFILE_UPDATE: 'profile:update',
+    DEVICE_LIST: 'device:list',
+    DEVICE_REVOKE: 'device:revoke',
+    DEVICE_PAIR_CREATE: 'device:pair:create',
+    DEVICE_PAIR_ACCEPT: 'device:pair:accept',
+    DEVICE_PAIR_APPROVE: 'device:pair:approve',
+    DEVICE_PAIR_DENY: 'device:pair:deny',
+    DEVICE_PAIR_STATUS: 'device:pair:status',
+    DEVICE_LOGIN: 'device:login',
+    PUSH_REGISTER: 'push:register',
+    PUSH_SET: 'push:set',
   },
   SERVER: {
     USER_JOINED: 'user:joined',
@@ -1170,5 +1338,16 @@ export const EVENTS = {
     POLL_VOTED: 'poll:voted',
     POLL_CLOSED: 'poll:closed',
     PROFILE_UPDATED: 'profile:updated',
+    DEVICE_LIST_RESULT: 'device:list:result',
+    DEVICE_REVOKED: 'device:revoked',
+    DEVICE_PAIR_CREATED: 'device:pair:created',
+    DEVICE_PAIR_ACCEPTED: 'device:pair:accepted',
+    DEVICE_PAIR_REQUEST: 'device:pair:request',
+    DEVICE_PAIR_APPROVED: 'device:pair:approved',
+    DEVICE_PAIR_DENIED: 'device:pair:denied',
+    DEVICE_PAIR_STATUS_RESULT: 'device:pair:status:result',
+    DEVICE_LOGIN_SUCCESS: 'device:login_success',
+    DEVICE_LOGIN_ERROR: 'device:login_error',
+    PUSH_RESULT: 'push:result',
   },
 } as const;

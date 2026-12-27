@@ -104,6 +104,18 @@ abstract final class ChatEvents {
   static const messageRedact = 'message:redact';
   static const groupKickReset = 'group:kick:reset';
 
+  // Item 14: devices, pairing, linked login, push (client -> server).
+  static const deviceList = 'device:list';
+  static const deviceRevoke = 'device:revoke';
+  static const devicePairCreate = 'device:pair:create';
+  static const devicePairAccept = 'device:pair:accept';
+  static const devicePairApprove = 'device:pair:approve';
+  static const devicePairDeny = 'device:pair:deny';
+  static const devicePairStatus = 'device:pair:status';
+  static const deviceLogin = 'device:login';
+  static const pushRegister = 'push:register';
+  static const pushSet = 'push:set';
+
   // Item 12: invites, joins, roles, announce, reports (client -> server).
   static const groupMemberRole = 'group:member:role';
   static const groupAnnounceSet = 'group:announce:set';
@@ -114,6 +126,19 @@ abstract final class ChatEvents {
   static const groupJoinRequests = 'group:join:requests';
   static const groupJoinDecide = 'group:join:decide';
   static const reportSend = 'report:send';
+
+  // Item 14: devices, pairing, linked login, push (server -> client).
+  static const deviceListResult = 'device:list:result';
+  static const deviceRevoked = 'device:revoked';
+  static const devicePairCreated = 'device:pair:created';
+  static const devicePairAccepted = 'device:pair:accepted';
+  static const devicePairRequest = 'device:pair:request';
+  static const devicePairApproved = 'device:pair:approved';
+  static const devicePairDenied = 'device:pair:denied';
+  static const devicePairStatusResult = 'device:pair:status:result';
+  static const deviceLoginSuccess = 'device:login_success';
+  static const deviceLoginError = 'device:login_error';
+  static const pushResult = 'push:result';
 
   // Item 12: server -> client.
   static const groupInviteCreated = 'group:invite:created';

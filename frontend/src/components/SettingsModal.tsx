@@ -3,14 +3,16 @@ import { createPortal } from 'react-dom';
 import { useChat } from '../context/ChatContext';
 import { AudioSettingsForm } from './AudioSettingsPanel';
 import { AvatarSettingsPanel } from './AvatarSettingsPanel';
+import { DevicesPanelContainer } from './DevicesPanel';
 
-type Tab = 'account' | 'audio' | 'appearance' | 'privacy';
+type Tab = 'account' | 'audio' | 'appearance' | 'privacy' | 'devices';
 
 const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
   { id: 'account', label: 'Account' },
   { id: 'audio', label: 'Audio' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'privacy', label: 'Privacy' },
+  { id: 'devices', label: 'Devices' },
 ];
 
 export type SettingsModalProps = {
@@ -33,6 +35,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     setTheme,
     blocked,
     unblockUser,
+    devicesController,
   } = useChat();
   const [tab, setTab] = useState<Tab>('account');
   const [search, setSearch] = useState('');
@@ -264,6 +267,9 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   )}
                 </div>
               </div>
+            )}
+            {tab === 'devices' && matches('devices') && (
+              <DevicesPanelContainer controller={devicesController} />
             )}
           </div>
         </div>

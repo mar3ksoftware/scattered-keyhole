@@ -17,6 +17,7 @@ import {
   pqDecapsulate,
   pqEncapsulate,
 } from './e2ee';
+import type { KeySyncExport, KeySyncPeerRecord } from './key-sync';
 
 // ── Peer key persistence ────────────────────────────────────────────────
 // Shared/hybrid AES keys are re-derived identically only while both identity
@@ -575,5 +576,91 @@ export class E2eeSession {
       if (this.hasSharedKey(peerUsername)) return true;
     }
     return this.hasSharedKey(peerUsername);
+  }
+
+  // ── Item 14: key-sync export/import (linked devices) ─────────────────
+  // Serializes the durable session: identity keypair (JWK), the ML-KEM
+  // keypair when present, and every peer record that IndexedDB would hold.
+  async exportState(): Promise<KeySyncExport> {
+    await this.#ensurePeersLoaded();
+    const identity = await exportKeyPairJwk(await this.#getKeyPair());
+    let pq: { publicKey: string; privateKey: string } | undefined;
+    if (this.#pqKeyPair !== undefined) {
+      pq = {
+        publicKey: bytesToB64(this.#pqKeyPair.publicKey),
+        privateKey: bytesToB64(this.#pqKeyPair.privateKey),
+      };
+    }
+    const peers: KeySyncPeerRecord[] = [];
+    const names = new Set<string>([
+      ...this.#peerPublicKeys.keys(),
+      ...this.#sharedKeyB64.keys(),
+      ...this.#hybridKeysB64.keys(),
+    ]);
+    for (const peer of names) {
+      const record: {
+        peer: string;
+        publicKey?: string;
+        sharedKey?: string;
+        hybridKeys?: readonly string[];
+      } = { peer };
+      const publicKey = this.#peerPublicKeys.get(peer);
+      const sharedKey = this.#sharedKeyB64.get(peer);
+      const hybridKeys = this.#hybridKeysB64.get(peer);
+      if (publicKey !== undefined) record.publicKey = publicKey;
+      if (sharedKey !== undefined) record.sharedKey = sharedKey;
+      if (hybridKeys !== undefined && hybridKeys.length > 0) record.hybridKeys = hybridKeys;
+      if (
+        record.publicKey !== undefined ||
+        record.sharedKey !== undefined ||
+        record.hybridKeys !== undefined
+      ) {
+        peers.push(record);
+      }
+    }
+    return { v: 1, identity, ...(pq !== undefined ? { pq } : {}), peers };
+  }
+
+  // Adopts an exported session (linked device): identity, PQ keys, peers.
+  // Existing local records are loaded first so the imported material wins,
+  // then everything is written back so a reload keeps it.
+  async importState(state: KeySyncExport): Promise<void> {
+    const keyPair = await importKeyPairJwk(state.identity);
+    await this.#ensurePeersLoaded();
+    this.#keyPair = keyPair;
+    this.#keyPairPromise = Promise.resolve(keyPair);
+    void this.#persistKeyPair(keyPair);
+    if (state.pq !== undefined) {
+      this.#pqKeyPair = {
+        publicKey: b64ToBytes(state.pq.publicKey),
+        privateKey: b64ToBytes(state.pq.privateKey),
+      };
+    }
+    for (const record of state.peers) {
+      if (record.publicKey !== undefined) {
+        this.#peerPublicKeys.set(record.peer, record.publicKey);
+      }
+      if (record.sharedKey !== undefined) {
+        this.#sharedKeyB64.set(record.peer, record.sharedKey);
+        try {
+          this.#sharedKeys.set(record.peer, await importAesKey(b64ToBytes(record.sharedKey)));
+        } catch {
+          // Malformed record — skip, the peer key can be re-exchanged.
+        }
+      }
+      if (record.hybridKeys !== undefined && record.hybridKeys.length > 0) {
+        this.#hybridKeysB64.set(record.peer, [...record.hybridKeys]);
+        const currentHybrid = record.hybridKeys[0];
+        if (currentHybrid !== undefined) {
+          try {
+            this.#hybridKeys.set(record.peer, await importAesKey(b64ToBytes(currentHybrid)));
+          } catch {
+            // skip
+          }
+        }
+      }
+      this.#purgedDuringLoad.delete(record.peer);
+      void this.#savePeerRecord(record.peer);
+    }
   }
 }

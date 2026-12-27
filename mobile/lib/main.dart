@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
+import 'src/net/push_bridge.dart';
 import 'src/net/server_config.dart';
 import 'src/net/socket_service.dart';
 import 'src/state/chat_controller.dart';
+import 'src/state/device_id.dart';
 import 'src/ui/root_screen.dart';
 import 'src/ui/theme/app_theme.dart';
 import 'src/ui/widgets/error_toaster.dart';
@@ -14,17 +16,26 @@ import 'src/ui/widgets/server_config_scope.dart';
 /// Tests inject a fake-backed factory so no real connection is opened.
 typedef ControllerFactory = ChatController Function(String serverUrl);
 
-Future<void> main() async {
+/// Default entry point (F-Droid / development): WebSocket-only, no push.
+Future<void> main() => bootstrap(const NoopPushBridge());
+
+/// Shared boot sequence for every flavor. [pushBridge] is the ONLY flavor
+/// difference: `main_play.dart` passes the FCM bridge, everything else
+/// (and every test) runs on the noop.
+Future<void> bootstrap(PushBridge pushBridge) async {
   WidgetsFlutterBinding.ensureInitialized();
   // Voice playback (spec H) needs the native player libs registered before
   // any Player is created.
   MediaKit.ensureInitialized();
   // Light system icons over the dark app surfaces.
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light);
+  // Item 14: the stable device id must be warm before the first auth
+  // payload (self-row upsert + push routing hang off it).
+  await DeviceIdentity.preload();
   // The persisted server address is resolved inside `ScatteredKeyholeApp`, which
   // shows a minimal splash until it is known — the first frame paints right
   // away instead of blocking on the preference read.
-  runApp(const ScatteredKeyholeApp());
+  runApp(ScatteredKeyholeApp(pushBridge: pushBridge));
 }
 
 /// Root widget: owns (or reuses an injected) [ChatController] and provides
@@ -36,6 +47,7 @@ class ScatteredKeyholeApp extends StatefulWidget {
     this.controller,
     this.serverUrl,
     this.controllerFactory,
+    this.pushBridge,
   });
 
   /// Pre-built controller (tests). When null the app creates its own.
@@ -49,6 +61,10 @@ class ScatteredKeyholeApp extends StatefulWidget {
   /// Overrides how controllers are built (tests); defaults to
   /// [ChatController.forServer].
   final ControllerFactory? controllerFactory;
+
+  /// Push capability for controllers this widget creates (play flavor
+  /// passes FCM; the default and tests use the noop).
+  final PushBridge? pushBridge;
 
   @override
   State<ScatteredKeyholeApp> createState() => _ScatteredKeyholeAppState();
@@ -105,7 +121,10 @@ class _ScatteredKeyholeAppState extends State<ScatteredKeyholeApp> {
     final factory = widget.controllerFactory;
     return factory != null
         ? factory(serverUrl)
-        : ChatController.forServer(serverUrl: serverUrl);
+        : ChatController.forServer(
+            serverUrl: serverUrl,
+            pushBridge: widget.pushBridge,
+          );
   }
 
   /// Rebuilds the controller against [serverUrl] after the auth screen

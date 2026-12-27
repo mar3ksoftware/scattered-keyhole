@@ -529,9 +529,15 @@ describe('Item 12.2 — roles and delete tightening', () => {
     const [a, b] = await twoUsers('ro1');
     const group = await createGroup(a, 'RO1 group', ['ro1_b']);
 
-    // Owner grants the fixed moderator role.
+    // Owner grants the fixed moderator role. The snapshot must be the one
+    // carrying the grant — b's inbox may still hold the original creation
+    // snapshot (stale copy wins a plain `once`).
     const notice = waitEvent<NoticePayload>(b, EVENTS.SERVER.NOTICE);
-    const snap = waitEvent<GroupInfo>(b, EVENTS.SERVER.GROUP_CREATED);
+    const snap = waitEventWhere<GroupInfo>(
+      b,
+      EVENTS.SERVER.GROUP_CREATED,
+      (g) => g.members.find((m) => m.username === 'ro1_b')?.role === 'moderator',
+    );
     a.emit(EVENTS.CLIENT.GROUP_MEMBER_ROLE, {
       groupId: group.groupId,
       username: 'ro1_b',
@@ -613,8 +619,14 @@ describe('Item 12.2 — roles and delete tightening', () => {
     expect((await ownerDenied).message).toBe('The owner role cannot be changed');
 
     // Legacy promote event: still admin-only, still notifies, and now also
-    // carries the full member snapshot so roles refresh live.
-    const promoted = waitEvent<GroupInfo>(b, EVENTS.SERVER.GROUP_CREATED);
+    // carries the full member snapshot so roles refresh live. b was a member
+    // at creation, so its inbox may still hold the stale creation snapshot
+    // (isAdmin false) — wait for the one carrying the promotion.
+    const promoted = waitEventWhere<GroupInfo>(
+      b,
+      EVENTS.SERVER.GROUP_CREATED,
+      (g) => g.members.find((m) => m.username === 'ro2_b')?.isAdmin === true,
+    );
     const promotedNotice = waitEvent<NoticePayload>(b, EVENTS.SERVER.NOTICE);
     a.emit(EVENTS.CLIENT.GROUP_MEMBER_PROMOTE, {
       groupId: group.groupId,
@@ -624,7 +636,11 @@ describe('Item 12.2 — roles and delete tightening', () => {
     expect(snap.members.find((m) => m.username === 'ro2_b')?.isAdmin).toBe(true);
     expect(n.message).toBe('You are now an admin of RO2 group');
 
-    const demoted = waitEvent<GroupInfo>(b, EVENTS.SERVER.GROUP_CREATED);
+    const demoted = waitEventWhere<GroupInfo>(
+      b,
+      EVENTS.SERVER.GROUP_CREATED,
+      (g) => g.members.find((m) => m.username === 'ro2_b')?.isAdmin === false,
+    );
     const demotedNotice = waitEvent<NoticePayload>(b, EVENTS.SERVER.NOTICE);
     a.emit(EVENTS.CLIENT.GROUP_MEMBER_DEMOTE, {
       groupId: group.groupId,

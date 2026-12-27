@@ -139,17 +139,35 @@ class ActiveUser {
   String toString() => 'ActiveUser($username, isGuest: $isGuest)';
 }
 
-/// Outbound `user:join` payload.
+/// Outbound `user:join` payload. Item 14: optional `deviceId`/`name`
+/// create this device's self row (omitted for legacy servers).
 class UserJoinPayload {
-  const UserJoinPayload({required this.username});
+  const UserJoinPayload({required this.username, this.deviceId, this.name});
 
   factory UserJoinPayload.fromJson(Map<String, dynamic> json) {
-    return UserJoinPayload(username: readString(json['username']));
+    return UserJoinPayload(
+      username: readString(json['username']),
+      deviceId: readNullableString(json['deviceId']),
+      name: readNullableString(json['name']),
+    );
   }
 
   final String username;
+  final String? deviceId;
+  final String? name;
 
-  Map<String, dynamic> toJson() => <String, dynamic>{'username': username};
+  Map<String, dynamic> toJson() {
+    final json = <String, dynamic>{'username': username};
+    final device = deviceId;
+    if (device != null && device.isNotEmpty) {
+      json['deviceId'] = device;
+    }
+    final deviceName = name;
+    if (deviceName != null && deviceName.isNotEmpty) {
+      json['name'] = deviceName;
+    }
+    return json;
+  }
 }
 
 /// Inbound `user:left` payload.

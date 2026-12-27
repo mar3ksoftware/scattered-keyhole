@@ -1,5 +1,6 @@
 export 'auth.dart';
 export 'call.dart';
+export 'devices.dart';
 export 'e2ee.dart';
 export 'errors.dart';
 export 'group.dart';

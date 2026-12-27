@@ -51,6 +51,13 @@ import {
 } from '../lib/call-hand';
 import { addTracks, createPeerConnection, getUserMedia, sendShareState } from '../lib/calls';
 import { conversationKeyFor, conversationKeyOfMessage, relayKeyFor } from '../lib/conversation';
+import { clearLinkedDevice, getDeviceId, loadLinkedDevice } from '../lib/device-id';
+import {
+  buildDeviceLoginPayload,
+  DEVICE_LOGIN_MESSAGES,
+  DevicesController,
+  WEB_DEVICE_NAME,
+} from '../lib/devices';
 import { E2eeSession } from '../lib/e2ee-session';
 import { expForTimer, parseEnvelope, wrapPollEnvelope, wrapTextEnvelope } from '../lib/envelope';
 import {
@@ -849,13 +856,15 @@ type StoredCredentials =
 type LoginCredentials = Extract<StoredCredentials, { readonly mode: 'login' }>;
 
 function buildLoginPayload(credentials: LoginCredentials): LoginPayload {
+  const device = { deviceId: getDeviceId(), name: WEB_DEVICE_NAME };
   return credentials.pin !== undefined && credentials.pin.length > 0
     ? {
         username: credentials.username,
         password: credentials.password,
         pin: credentials.pin,
+        ...device,
       }
-    : { username: credentials.username, password: credentials.password };
+    : { username: credentials.username, password: credentials.password, ...device };
 }
 
 export type ChatContextValue = {
@@ -868,6 +877,8 @@ export type ChatContextValue = {
   readonly register: (username: string, password: string, pin?: string) => void;
   readonly joinAsGuest: (username: string) => void;
   readonly logout: () => void;
+  // Item 14: device pairing state machine behind Settings → Devices.
+  readonly devicesController: DevicesController;
   readonly users: readonly UserInfo[];
   readonly messages: readonly DecryptedMessage[];
   readonly sendMessage: (
@@ -1238,6 +1249,22 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     }, 5000);
   }, []);
 
+  // Item 14: device pairing controller — one per provider. Server events
+  // reach it through the handle* listeners registered in the main socket
+  // effect below.
+  const [devicesController] = useState<DevicesController>(
+    () =>
+      new DevicesController({
+        emit: (event, payload) => {
+          (socketRef.current.emit as (name: string, body: unknown) => void)(event, payload);
+        },
+        exportKeySync: async () => JSON.stringify(await e2eeRef.current.exportState()),
+        importKeySync: (state) => e2eeRef.current.importState(state),
+        getUserId: () => stateRef.current.user?.userId ?? null,
+        onLoginError: (reason) => showError(DEVICE_LOGIN_MESSAGES[reason]),
+      }),
+  );
+
   const connectIfNeeded = useCallback(() => {
     const socket = socketRef.current;
     if (!socket.connected) {
@@ -1316,7 +1343,11 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       credentialsRef.current = { mode: 'guest', username };
       pendingGuestRef.current = username;
       connectIfNeeded();
-      socketRef.current.emit(EVENTS.CLIENT.USER_JOIN, { username });
+      socketRef.current.emit(EVENTS.CLIENT.USER_JOIN, {
+        username,
+        deviceId: getDeviceId(),
+        name: WEB_DEVICE_NAME,
+      });
     },
     [connectIfNeeded],
   );
@@ -1382,6 +1413,9 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   const logout = useCallback(() => {
     credentialsRef.current = null;
     pendingGuestRef.current = null;
+    // Item 14: logging out also drops the linked-device credential — the
+    // next boot must show the auth screen instead of silently re-linking.
+    clearLinkedDevice();
     mediaTokenRef.current = null;
     clearMediaCache();
     clearAvatarStore();
@@ -1401,6 +1435,11 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     e2eeRef.current.onKeyReady = handleKeyReady;
     dispatch({ type: 'LOGOUT' });
   }, [clearTypingTimers, handleKeyReady, pendingOps, stopTyping, teardownGroupCall]);
+
+  // The main socket effect below registers listeners that must call the
+  // freshest logout (its identity changes with its own deps).
+  const logoutRef = useRef(logout);
+  logoutRef.current = logout;
 
   // Highest timestamp of a message received from this peer (C2 upTo).
   const computeUpTo = useCallback((peer: string): number | undefined => {
@@ -2738,14 +2777,33 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       dispatch({ type: 'SET_CONNECTION_STATUS', payload: 'connected' });
 
       const credentials = credentialsRef.current;
-      if (credentials === null || stateRef.current.user === null) return;
+      if (credentials !== null) {
+        // Re-authenticate so the server can reattach the existing session.
+        // (First-time auth emits its own payload; wait for it.)
+        if (stateRef.current.user === null) return;
+        if (credentials.mode === 'guest') {
+          pendingGuestRef.current = credentials.username;
+          socket.emit(EVENTS.CLIENT.USER_JOIN, {
+            username: credentials.username,
+            deviceId: getDeviceId(),
+            name: WEB_DEVICE_NAME,
+          });
+        } else {
+          socket.emit(EVENTS.CLIENT.USER_LOGIN, buildLoginPayload(credentials));
+        }
+        return;
+      }
 
-      // Re-authenticate so the server can reattach the existing session.
-      if (credentials.mode === 'guest') {
-        pendingGuestRef.current = credentials.username;
-        socket.emit(EVENTS.CLIENT.USER_JOIN, { username: credentials.username });
-      } else {
-        socket.emit(EVENTS.CLIENT.USER_LOGIN, buildLoginPayload(credentials));
+      // Item 14: an already-linked browser re-authenticates with its device
+      // signature — first boot and every reconnect alike.
+      const linked = loadLinkedDevice();
+      if (linked !== null) {
+        void buildDeviceLoginPayload(linked, Date.now()).then(
+          (payload) => {
+            if (socket.connected) socket.emit(EVENTS.CLIENT.DEVICE_LOGIN, payload);
+          },
+          () => {},
+        );
       }
     };
 
@@ -3099,6 +3157,49 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     socket.on(EVENTS.SERVER.NOTIF_PREFS_RESULT, (result) => {
       if (result.conversationKey === 'global') {
         setNotifMutedState(result.muted);
+      }
+    });
+
+    // ── Item 14: devices, pairing, linked login ──
+    socket.on(EVENTS.SERVER.DEVICE_LIST_RESULT, (payload) => {
+      devicesController.handleList(payload);
+    });
+    socket.on(EVENTS.SERVER.DEVICE_PAIR_CREATED, (payload) => {
+      devicesController.handleCreated(payload);
+    });
+    socket.on(EVENTS.SERVER.DEVICE_PAIR_REQUEST, (payload) => {
+      devicesController.handleRequest(payload);
+    });
+    socket.on(EVENTS.SERVER.DEVICE_PAIR_APPROVED, (payload) => {
+      devicesController.handleApproved(payload);
+    });
+    socket.on(EVENTS.SERVER.DEVICE_PAIR_DENIED, (payload) => {
+      devicesController.handleDenied(payload);
+    });
+    socket.on(EVENTS.SERVER.DEVICE_PAIR_ACCEPTED, (payload) => {
+      devicesController.handleAccepted(payload);
+    });
+    socket.on(EVENTS.SERVER.DEVICE_PAIR_STATUS_RESULT, (payload) => {
+      void devicesController.handleStatus(payload);
+    });
+    socket.on(EVENTS.SERVER.DEVICE_LOGIN_SUCCESS, (payload) => {
+      pendingGuestRef.current = null;
+      devicesController.handleLoginSuccess(payload);
+      dispatch({
+        type: 'SET_USER',
+        payload: { userId: payload.userId, username: payload.username, isGuest: false },
+      });
+    });
+    socket.on(EVENTS.SERVER.DEVICE_LOGIN_ERROR, (payload) => {
+      devicesController.handleLoginError(payload);
+    });
+    socket.on(EVENTS.SERVER.DEVICE_REVOKED, (payload) => {
+      const wasOurs =
+        payload.deviceId === getDeviceId() || payload.deviceId === loadLinkedDevice()?.deviceId;
+      devicesController.handleRevoked(payload);
+      if (wasOurs) {
+        showError('This device was revoked.');
+        logoutRef.current();
       }
     });
 
@@ -3553,6 +3654,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   }, [
     clearTypingTimers,
     computeUpTo,
+    devicesController,
     ensureGroupCall,
     runLatestPendingOp,
     sendReadReceipt,
@@ -3572,6 +3674,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     register,
     joinAsGuest,
     logout,
+    devicesController,
     users: state.users,
     messages: state.messages,
     sendMessage,

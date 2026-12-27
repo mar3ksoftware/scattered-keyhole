@@ -213,7 +213,7 @@ class _AudioSettingsSheetState extends State<AudioSettingsSheet> {
               },
             ),
             const SizedBox(height: 12),
-            const Text('Devices', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
+            const Text('Audio devices', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
             const SizedBox(height: 6),
             _DeviceDropdown(
               label: 'Microphone',

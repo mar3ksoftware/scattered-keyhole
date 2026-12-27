@@ -30,16 +30,21 @@ import '../calls/recent_calls.dart';
 import '../calls/sfu_e2ee.dart';
 import '../calls/sfu_transport.dart';
 import '../calls/speaker.dart';
+import '../crypto/device_crypto.dart';
 import '../crypto/e2ee.dart';
 import '../crypto/e2ee_session.dart';
 import '../crypto/media_crypto.dart';
 import '../crypto/media_scrub.dart';
 import '../models/models.dart';
 import '../net/media_client.dart';
+import '../net/push_bridge.dart';
 import '../net/secure_screen.dart';
 import './audio_settings.dart';
 import './avatar_store.dart';
 import './audio_devices.dart';
+import './device_id.dart';
+import './devices_controller.dart';
+import './linked_device.dart';
 import './quick_login.dart';
 import '../net/socket_service.dart';
 import '../utils/conversation_keys.dart';
@@ -171,11 +176,27 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     CallTransport Function()? callTransportFactory,
     SfuTransport Function()? sfuTransportFactory,
     AudioSettings? audioSettings,
+    PushBridge? pushBridge,
   })  : _e2ee = e2ee ?? E2eeSession(),
         _callTransportFactory = callTransportFactory ?? WebRtcCallTransport.new,
         _sfuTransportFactory = sfuTransportFactory ?? defaultSfuTransport,
-        _audioSettings = audioSettings ?? AudioSettings.defaults {
+        _audioSettings = audioSettings ?? AudioSettings.defaults,
+        _pushBridge = pushBridge ?? const NoopPushBridge() {
     _e2ee.onKeyReady = _handleE2eeKeyReady;
+    // Item 14: this install's stable device id must be warm before the
+    // first auth payload goes out; the socket below can connect instantly.
+    unawaited(DeviceIdentity.preload());
+    _devices = DevicesController(
+      socket: _socket,
+      exportKeySync: () async => jsonEncode(await _e2ee.exportState()),
+      importKeySync: (state) => _e2ee.importState(state),
+      getUserId: () => _me?.userId,
+      onLoginError: (reason) => _showError(deviceLoginErrorText(reason)),
+      onNotice: _showError,
+    );
+    _tokenRefreshSub = _pushBridge.onTokenRefresh.listen((token) {
+      if (_me != null) _devices.registerPushToken(token);
+    });
     unawaited(_loadPrivacyMode());
     unawaited(loadBlocked());
     unawaited(_avatars.load());
@@ -190,6 +211,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     E2eeSession? e2ee,
     Duration errorClearDelay = const Duration(seconds: 5),
     int sharedKeyTimeoutMs = 3000,
+    PushBridge? pushBridge,
   }) {
     return ChatController(
       socket: IoSocketService(url: serverUrl),
@@ -198,10 +220,49 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       serverUrl: serverUrl,
       errorClearDelay: errorClearDelay,
       sharedKeyTimeoutMs: sharedKeyTimeoutMs,
+      pushBridge: pushBridge,
     );
   }
 
   final SocketService _socket;
+
+  // ── Item 14: device registry / pairing / push ──────────────────────────
+  late final DevicesController _devices;
+  final PushBridge _pushBridge;
+  StreamSubscription<String>? _tokenRefreshSub;
+
+  /// Device pairing state machine behind Settings → Devices & push.
+  DevicesController get devices => _devices;
+
+  /// Whether the active [PushBridge] can deliver pushes (play flavor only).
+  bool get pushSupported => _devices.pushSupported;
+
+  /// Push opt-in flag for this device's row (default off).
+  bool get pushEnabled => _devices.pushEnabled;
+
+  /// Flips the per-device push toggle: capability-gated, registers the
+  /// token first when enabling (the server only routes to stored tokens).
+  Future<void> setPushEnabled(bool enabled) async {
+    if (!_pushBridge.hasCapability) return;
+    if (enabled) {
+      await _pushBridge.requestPermission();
+      final token = await _pushBridge.getToken();
+      if (token != null && token.isNotEmpty) {
+        _devices.registerPushToken(token);
+      }
+    }
+    _devices.setPushEnabled(enabled);
+  }
+
+  /// Stores this device's FCM token on our row after every successful
+  /// auth (the row exists because auth payloads carry the deviceId).
+  Future<void> _maybeRegisterPushToken() async {
+    if (!_pushBridge.hasCapability || _me == null) return;
+    final token = await _pushBridge.getToken();
+    if (token == null || token.isEmpty || _disposed) return;
+    if (_me == null) return;
+    _devices.registerPushToken(token);
+  }
 
   /// Transport for `PUT`/`GET /media`; null in tests that fake it.
   final MediaClient? _mediaClient;
@@ -742,7 +803,13 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _pendingGuest = username;
     _isLoading = true;
     _ensureConnected();
-    _socket.sendUserJoin(UserJoinPayload(username: username));
+    _socket.sendUserJoin(
+      UserJoinPayload(
+        username: username,
+        deviceId: DeviceIdentity.getDeviceId(),
+        name: DeviceIdentity.deviceName,
+      ),
+    );
     _notify();
   }
 
@@ -753,7 +820,13 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _isLoading = true;
     _ensureConnected();
     _socket.sendLogin(
-      LoginPayload(username: username, password: password, pin: normalized),
+      LoginPayload(
+        username: username,
+        password: password,
+        pin: normalized,
+        deviceId: DeviceIdentity.getDeviceId(),
+        name: DeviceIdentity.deviceName,
+      ),
     );
     _notify();
   }
@@ -765,7 +838,13 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _isLoading = true;
     _ensureConnected();
     _socket.sendRegister(
-      RegisterPayload(username: username, password: password, pin: normalized),
+      RegisterPayload(
+        username: username,
+        password: password,
+        pin: normalized,
+        deviceId: DeviceIdentity.getDeviceId(),
+        name: DeviceIdentity.deviceName,
+      ),
     );
     _notify();
   }
@@ -775,6 +854,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
   void logout() {
     _credentials = null;
     _pendingGuest = null;
+    // Item 14: logging out also drops the linked-device credential — the
+    // next boot must show the auth screen instead of silently re-linking.
+    unawaited(LinkedDeviceStore.clear());
     _errorTimer?.cancel();
     _errorTimer = null;
     _stopTypingBurst();
@@ -4545,6 +4627,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       _socket.onGroupCallHand(_handleGroupCallHand),
       _socket.onGroupCallHandState(_handleGroupCallHandState),
       _socket.onGroupCallKey((relay) => unawaited(_handleGroupCallKey(relay))),
+      // Item 14: linked-device session + revocation kick.
+      _socket.onDeviceLoginSuccess(_handleDeviceLoginSuccess),
+      _socket.onDeviceRevoked(_handleDeviceRevoked),
     ]);
   }
 
@@ -4556,17 +4641,54 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     if (credentials != null && _me != null) {
       // Re-authenticate so the server can reattach the existing session
       // (mirrors the `connect` handler in ChatContext.tsx).
+      final deviceId = DeviceIdentity.getDeviceId();
+      const name = DeviceIdentity.deviceName;
       switch (credentials) {
         case _GuestCredentials(:final username):
           _pendingGuest = username;
-          _socket.sendUserJoin(UserJoinPayload(username: username));
+          _socket.sendUserJoin(
+            UserJoinPayload(username: username, deviceId: deviceId, name: name),
+          );
         case _LoginCredentials(:final username, :final password, :final pin):
           _socket.sendLogin(
-            LoginPayload(username: username, password: password, pin: pin),
+            LoginPayload(
+              username: username,
+              password: password,
+              pin: pin,
+              deviceId: deviceId,
+              name: name,
+            ),
           );
       }
+    } else if (credentials == null && _me == null) {
+      // Item 14: an already-linked install re-authenticates with its device
+      // signature — first boot and every reconnect alike.
+      unawaited(_deviceLoginIfLinked());
     }
     _notify();
+  }
+
+  /// Emits `device:login` from the persisted linked-device record, if this
+  /// install has one. No record → nothing (the auth screen stays up).
+  Future<void> _deviceLoginIfLinked() async {
+    final record = await LinkedDeviceStore.load();
+    if (record == null || _disposed || _me != null || !_socket.isConnected) {
+      return;
+    }
+    try {
+      final signKey = importDeviceSigningKey(record.sigPrivHex);
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      _socket.sendDeviceLogin(
+        DeviceLoginPayload(
+          deviceId: record.deviceId,
+          ts: ts,
+          sig: signDeviceMessage(signKey, deviceLoginMessage(record.deviceId, ts)),
+        ),
+      );
+    } catch (_) {
+      // Corrupt record: drop it so the auth screen is not blocked forever.
+      unawaited(LinkedDeviceStore.clear());
+    }
   }
 
   void _handleDisconnect() {
@@ -4604,6 +4726,40 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _syncOwnUsername();
     _isLoading = false;
     _notify();
+    // Item 14: the self row exists now (auth carried the deviceId) — seed
+    // the device list and hand the bridge's token to the server.
+    _devices.refresh();
+    unawaited(_maybeRegisterPushToken());
+  }
+
+  // ── Item 14: linked-device session handlers ────────────────────────────
+
+  void _handleDeviceLoginSuccess(DeviceLoginSuccessPayload payload) {
+    _pendingGuest = null;
+    unawaited(QuickLoginStore.onAuthSuccess(payload.username));
+    _me = ActiveUser(
+      userId: payload.userId,
+      username: payload.username,
+      isGuest: false,
+    );
+    _syncOwnUsername();
+    _isLoading = false;
+    _devices.handleLoginSuccess(payload);
+    _notify();
+    unawaited(_maybeRegisterPushToken());
+  }
+
+  void _handleDeviceRevoked(DeviceRevokePayload payload) {
+    final selfId = DeviceIdentity.getDeviceId();
+    unawaited(() async {
+      final record = await LinkedDeviceStore.load();
+      if (_disposed) return;
+      final ours = payload.deviceId == selfId || record?.deviceId == payload.deviceId;
+      if (!ours) return;
+      // logout() wipes `_error`, so the kick message must come after it.
+      logout();
+      _showError('This device was revoked.');
+    }());
   }
 
   void _handleAuthFailure(AuthResult result) {
@@ -4626,6 +4782,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       );
       _syncOwnUsername();
       _isLoading = false;
+      // Item 14: a guest join with a deviceId creates the self row too.
+      _devices.refresh();
+      unawaited(_maybeRegisterPushToken());
     }
     if (!_directory.contains(user.username)) _directory.add(user.username);
     _upsertUser(user);
@@ -5588,6 +5747,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
   void dispose() {
     _disposed = true;
     unawaited(_cleanupCall());
+    _tokenRefreshSub?.cancel();
+    _tokenRefreshSub = null;
+    _devices.dispose();
     _errorTimer?.cancel();
     _errorTimer = null;
     _purgeTimer?.cancel();
