@@ -223,21 +223,26 @@ export class DeviceStore {
   ): boolean {
     const res = this.#db.run(
       `UPDATE devices SET push_token = ?, push_platform = ?, last_seen_at = ?
-       WHERE user_id = ? AND device_id = ? AND revoked = 0`,
-      [token, platform, Date.now(), userId, deviceId],
+       WHERE user_id = ? AND device_id = ? AND revoked = 0
+         AND (kind = 'self' OR expires_at > ?)`,
+      [token, platform, Date.now(), userId, deviceId, Date.now()],
     );
     return res.changes > 0;
   }
 
   setPushEnabled(userId: string, deviceId: string, enabled: boolean): boolean {
     const res = this.#db.run(
-      'UPDATE devices SET push_enabled = ?, last_seen_at = ? WHERE user_id = ? AND device_id = ? AND revoked = 0',
-      [enabled ? 1 : 0, Date.now(), userId, deviceId],
+      `UPDATE devices SET push_enabled = ?, last_seen_at = ?
+       WHERE user_id = ? AND device_id = ? AND revoked = 0
+         AND (kind = 'self' OR expires_at > ?)`,
+      [enabled ? 1 : 0, Date.now(), userId, deviceId, Date.now()],
     );
     return res.changes > 0;
   }
 
   // Opted-in, token-bearing, non-revoked rows — the push fan-out set.
+  // An expired linked-device cert must not keep ringing: only 'self' rows
+  // (no expiry) or linked rows whose cert is still current qualify.
   pushTargets(userId: string): DeviceRow[] {
     const recs = this.#db
       .query(
@@ -245,9 +250,10 @@ export class DeviceStore {
                 created_at, last_seen_at, expires_at, revoked, push_token, push_platform,
                 push_enabled
          FROM devices
-         WHERE user_id = ? AND push_enabled = 1 AND push_token IS NOT NULL AND revoked = 0`,
+         WHERE user_id = ? AND push_enabled = 1 AND push_token IS NOT NULL AND revoked = 0
+           AND (kind = 'self' OR expires_at > ?)`,
       )
-      .all(userId) as Record<string, unknown>[];
+      .all(userId, Date.now()) as Record<string, unknown>[];
     return recs.map(toRow);
   }
 

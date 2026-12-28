@@ -103,4 +103,30 @@ describe('OfflineMessageStore', () => {
     expect(store.takeFor('bob').length).toBe(0);
     db.close();
   });
+
+  test('takeFor never delivers a row past the TTL even without a recent sweep', () => {
+    // Regression: takeFor used to SELECT first, so a row that aged out
+    // between two enqueues (no sweep ran in between) was still delivered.
+    const db = new Database(':memory:');
+    const store = new OfflineMessageStore(db, { ttlMs: 1000 });
+    store.enqueue(dm({ id: 'fresh', timestamp: NOW }));
+    // Insert an already-expired row straight into the table: no enqueue
+    // (and therefore no sweep) happens after it appears.
+    db.run('INSERT INTO offline_messages VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+      'expired',
+      'u-alice',
+      'alice',
+      'u-bob',
+      'bob',
+      'ct-old',
+      'iv',
+      NOW - 5000,
+    ]);
+    const rows = store.takeFor('bob');
+    expect(rows.map((row) => row.id)).toEqual(['fresh']);
+    expect(rows[0]?.ciphertext).toBe('ct');
+    // The expired row is gone for good, not waiting for a later sweep.
+    expect(db.query('SELECT COUNT(*) AS n FROM offline_messages').get()).toEqual({ n: 0 });
+    db.close();
+  });
 });

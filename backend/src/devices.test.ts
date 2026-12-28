@@ -166,6 +166,52 @@ describe('DeviceStore', () => {
     expect(linkedDeviceId('pub_a')).not.toBe(linkedDeviceId('pub_b'));
     expect(linkedDeviceId('pub_a')).toMatch(/^dev_[A-Za-z0-9_-]{22}$/);
   });
+
+  test('expired linked devices stop pushing, re-registering and toggling', () => {
+    const db = new Database(':memory:');
+    dbs.push(db);
+    const store = new DeviceStore(db);
+    store.upsertSelf('u1', 'alice', 'dev_self');
+    store.registerPushToken('u1', 'dev_self', 'tok_self', 'fcm');
+    store.setPushEnabled('u1', 'dev_self', true);
+
+    const expiredId = linkedDeviceId('enc_pub_expired');
+    expect(
+      store.insertLinked({
+        userId: 'u1',
+        username: 'alice',
+        deviceId: expiredId,
+        name: 'Old laptop',
+        encPub: 'enc_pub_expired',
+        sigPub: 'sig',
+        cert: 'cert',
+        certSig: 'sig',
+        expiresAt: Date.now() - 1000, // cert already expired
+      }),
+    ).toBe('ok');
+    // Every push write path rejects an expired row…
+    expect(store.registerPushToken('u1', expiredId, 'tok_dead', 'fcm')).toBe(false);
+    expect(store.setPushEnabled('u1', expiredId, true)).toBe(false);
+
+    // …and a legacy row that already carries token+opt-in from before its
+    // cert expired is still filtered out at fan-out time.
+    db.run(
+      'UPDATE devices SET push_token = ?, push_platform = ?, push_enabled = 1 WHERE device_id = ?',
+      ['tok_legacy', 'fcm', expiredId],
+    );
+    expect(store.pushTargets('u1').map((t) => t.deviceId)).toEqual(['dev_self']);
+
+    // A still-valid linked device keeps pushing.
+    const freshId = seedLinked(store, 'u1', 'enc_pub_fresh');
+    expect(store.registerPushToken('u1', freshId, 'tok_fresh', 'fcm')).toBe(true);
+    expect(store.setPushEnabled('u1', freshId, true)).toBe(true);
+    expect(
+      store
+        .pushTargets('u1')
+        .map((t) => t.deviceId)
+        .sort(),
+    ).toEqual(['dev_self', freshId].sort());
+  });
 });
 
 describe('PairingBoard', () => {

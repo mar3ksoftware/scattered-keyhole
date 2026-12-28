@@ -413,7 +413,7 @@ Co sie dzieje, gdy wiadomosc przychodzi, gdy odbiorca jest offline:
 | Grupa trwala, czlonek offline | Przechowywana z historia pokoju i odtwarzana przy ponownym dolaczeniu; czlonek offline dostaje push |
 | Grupa efemeryczna, czlonek offline | Nic nie jest kolejkowane i nic nie jest odtwarzane - czlonek po prostu pomija te wiadomosci |
 | Wyciszona rozmowa | Brak pushu |
-| Grupa tylko z wzmiankami | Push tylko przy wzmiance @ (wiadomosci prywatne zawsze pushuja) |
+| Grupa tylko z wzmiankami | Brak pushu dla grup tylko z wzmiankami (serwer nie widzi wzmianek E2EE); wiadomosci prywatne zawsze pushuja, chyba ze sa wyciszone |
 | Tresc pushu | Zawsze stala para "Scattered Keyhole" / "New message" - nigdy kto napisal ani co |
 | Urzadzenie cofniete lub wygasle | Natychmiast wyrzucone; jego pushy i przyszle logowania sa odrzucane |
 

@@ -413,7 +413,7 @@ What happens when a message arrives while the recipient is away:
 | Persistent group, member offline | Stored with the room history and replayed on rejoin; an offline member gets a push |
 | Ephemeral group, member offline | Nothing is queued and nothing is replayed — the member simply misses those messages |
 | Muted conversation | No push |
-| Group with "mentions only" | Push only when you are @mentioned (DMs always push) |
+| Group with "mentions only" | No push for mention-only groups (the server cannot see E2EE mentions); DMs always push unless muted |
 | Push content | Always the fixed pair "Scattered Keyhole" / "New message" — never who wrote or what |
 | Revoked or expired device | Kicked immediately; its pushes and future logins are rejected |
 
