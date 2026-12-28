@@ -194,6 +194,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       onLoginError: (reason) => _showError(deviceLoginErrorText(reason)),
       onNotice: _showError,
     );
+    // Item 14: only a push-capable bridge (FCM play flavor) may expose the
+    // push toggle; the noop F-Droid bridge keeps it hidden.
+    _devices.setPushSupported(_pushBridge.hasCapability);
     _tokenRefreshSub = _pushBridge.onTokenRefresh.listen((token) {
       if (_me != null) _devices.registerPushToken(token);
     });

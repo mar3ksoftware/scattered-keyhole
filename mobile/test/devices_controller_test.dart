@@ -441,6 +441,13 @@ void main() {
       bridge.dispose();
     });
 
+    test('a capable bridge exposes the push toggle from construction', () {
+      // Regression: setPushSupported was never called in production, so the
+      // toggle in the devices sheet stayed hidden even on FCM builds.
+      expect(bridge.capable, isTrue);
+      expect(controller.pushSupported, isTrue);
+    });
+
     test('auth payloads carry the stable deviceId and device name', () {
       controller.login('alice', 'pw');
       final login = fake.payloadsOf(ChatEvents.userLogin).single as LoginPayload;
