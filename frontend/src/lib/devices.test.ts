@@ -385,6 +385,31 @@ test('terminal login errors clear the linked record and surface the message', as
   assert.deepEqual(loginErrors, ['revoked']);
 });
 
+test('a server error during pairing fails the flow instead of polling to TTL', async () => {
+  const { controller, emitted } = makeHarness();
+  await controller.enterCode('abcd2345', 'Web browser');
+  controller.handleAccepted({ pairingId: 's1' });
+  assert.equal(controller.getView().linking?.phase, 'waiting');
+
+  // Invalid code / device cap / rate limit arrive as a generic ERROR.
+  controller.handleError('Invalid or expired pairing code');
+  assert.equal(controller.getView().linking?.phase, 'error');
+  assert.equal(controller.getView().linking?.message, 'Invalid or expired pairing code');
+  assert.equal(controller.getView().pairing, null);
+
+  // The failed flow must stop polling: no device:pair:status after the error.
+  const before = emitted.length;
+  controller.pollStatus();
+  assert.equal(emitted.length, before);
+});
+
+test('server errors outside a pairing flow are ignored by the panel', () => {
+  const { controller } = makeHarness();
+  controller.handleError('Rate limit exceeded');
+  assert.equal(controller.getView().linking, null);
+  assert.equal(controller.getView().pairing, null);
+});
+
 test('login errors outside a pairing flow only reach the error callback', () => {
   const { controller, loginErrors } = makeHarness();
   controller.handleLoginError({ reason: 'rate_limited' });

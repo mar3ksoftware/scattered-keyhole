@@ -167,6 +167,17 @@ class DevicesController extends ChangeNotifier {
       socket.onDeviceRevoked(_handleRevoked),
       socket.onPushResult(_handlePushResult),
     ];
+    // A linked install's rows are keyed by the stored cert-derived id; read
+    // it once at construction so pushEnabled / "This device" are correct
+    // from the first device:list after a boot-time linked login.
+    unawaited(
+      LinkedDeviceStore.load().then((record) {
+        if (record != null && _activeDeviceId == null) {
+          _activeDeviceId = record.deviceId;
+          _update(_view);
+        }
+      }),
+    );
   }
 
   final SocketService _socket;
@@ -185,8 +196,14 @@ class DevicesController extends ChangeNotifier {
 
   DevicesViewState get view => _view;
 
-  /// The id this install authenticates as (self-row key).
-  String get selfDeviceId => DeviceIdentity.getDeviceId();
+  // The id this install currently authenticates as: the linked record's
+  // deviceId when running as a linked device, else the local install id.
+  // A linked install's rows are keyed by the cert-derived id, so reading
+  // DeviceIdentity here would always miss (push toggle + "This device").
+  String? _activeDeviceId;
+
+  /// The id of the device row that belongs to THIS install.
+  String get selfDeviceId => _activeDeviceId ?? DeviceIdentity.getDeviceId();
 
   bool get pushSupported => _view.pushSupported;
 
@@ -471,9 +488,32 @@ class DevicesController extends ChangeNotifier {
     final wasLinking = _link != null || _pendingLink != null;
     _link = null;
     _pendingLink = null;
-    if (!wasLinking) return;
-    _update(_view.copyWith(linking: const DeviceLinkingView(phase: 'linked')));
+    if (wasLinking) {
+      _update(_view.copyWith(linking: const DeviceLinkingView(phase: 'linked')));
+    }
+    // A boot-time linked login has no pairing flow in flight, but the list
+    // still needs fetching — refresh unconditionally so a linked install
+    // starts with its rows instead of an empty sheet.
     refresh();
+  }
+
+  // A generic ERROR while a pairing flow is live (invalid code, device cap,
+  // bad approval signature, rate limit): fail the flow loudly instead of
+  // letting the secondary poll until the pairing TTL expires. No pairing in
+  // flight → nothing to fail, the toast alone stands.
+  void handleError(String message) {
+    final wasPending = _pendingLink != null || _link != null;
+    final wasPairing = _pairing != null;
+    if (!wasPending && !wasPairing) return;
+    _pendingLink = null;
+    _link = null;
+    _pairing = null;
+    _update(
+      _view.copyWith(
+        clearPairing: true,
+        linking: DeviceLinkingView(phase: 'error', message: message),
+      ),
+    );
   }
 
   void _handleLoginError(DeviceLoginErrorPayload payload) {

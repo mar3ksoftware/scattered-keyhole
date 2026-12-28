@@ -109,7 +109,8 @@ class _DevicesSheetState extends State<DevicesSheet> {
   Widget build(BuildContext context) {
     final pairing = _devices.view.pairing;
     final linking = _devices.view.linking;
-    final selfId = DeviceIdentity.getDeviceId();
+    // Active id (linked installs key their row by the cert-derived id).
+    final selfId = _devices.selfDeviceId;
 
     return ConstrainedBox(
       constraints: const BoxConstraints(maxHeight: 420),

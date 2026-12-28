@@ -254,6 +254,31 @@ void main() {
       expect(fake.countOf(ChatEvents.deviceList), greaterThanOrEqualTo(1));
     });
 
+    test('a server error during linking fails the flow instead of polling to TTL', () async {
+      await devices.enterCode('ABCD2345', 'Mobile app');
+      fake.fire(
+        ChatEvents.devicePairAccepted,
+        const DevicePairAcceptedPayload(pairingId: 'p1'),
+      );
+      expect(devices.view.linking?.phase, 'waiting');
+
+      // Invalid code / device cap / rate limit arrive as a generic ERROR.
+      devices.handleError('Invalid or expired pairing code');
+      expect(devices.view.linking?.phase, 'error');
+      expect(devices.view.linking?.message, 'Invalid or expired pairing code');
+
+      // The failed flow must stop polling: no device:pair:status after it.
+      final before = fake.countOf(ChatEvents.devicePairStatus);
+      devices.pollStatus();
+      expect(fake.countOf(ChatEvents.devicePairStatus), before);
+    });
+
+    test('server errors outside a pairing flow leave the view alone', () async {
+      devices.handleError('Rate limit exceeded');
+      expect(devices.view.linking, isNull);
+      expect(devices.view.pairing, isNull);
+    });
+
     test('denied and expired statuses end the link attempt', () async {
       await devices.enterCode('ABCD2345', 'Mobile app');
       fake.fire(ChatEvents.devicePairAccepted, const DevicePairAcceptedPayload(pairingId: 'p1'));
@@ -358,6 +383,54 @@ void main() {
         ]),
       );
       expect(devices.pushEnabled, isTrue);
+    });
+
+    test('a linked install reads push state from its cert-derived row', () async {
+      await LinkedDeviceStore.save(
+        const LinkedDeviceRecord(
+          deviceId: 'dev_linked_phone',
+          username: 'alice',
+          cert: '{}',
+          sigPrivHex: '01',
+        ),
+      );
+      // Rebuild so the constructor picks up the stored linked id.
+      devices.dispose();
+      devices = build();
+      await waitFor(() => devices.selfDeviceId == 'dev_linked_phone');
+
+      fake.fire(
+        ChatEvents.deviceListResult,
+        DeviceListResultPayload(devices: <DeviceDto>[
+          const DeviceDto(
+            deviceId: 'dev_linked_phone',
+            name: 'Phone',
+            kind: 'linked',
+            createdAt: 1,
+            lastSeenAt: 2,
+            expiresAt: null,
+            revoked: false,
+            pushEnabled: true,
+            tokenSet: true,
+            connected: true,
+          ),
+        ]),
+      );
+      expect(devices.pushEnabled, isTrue);
+    });
+
+    test('login success outside a pairing flow still refreshes the list', () {
+      final before = fake.countOf(ChatEvents.deviceList);
+      fake.fire(
+        ChatEvents.deviceLoginSuccess,
+        const DeviceLoginSuccessPayload(
+          userId: 'u-alice',
+          username: 'alice',
+          deviceId: 'dev_boot',
+        ),
+      );
+      expect(fake.countOf(ChatEvents.deviceList), greaterThan(before));
+      expect(devices.view.linking, isNull);
     });
   });
 

@@ -3228,6 +3228,10 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       // A rejected join only surfaces as this generic error — abort the
       // pending join rather than sticking on "Joining call…".
       groupCallRef.current?.serverError();
+      // Pairing flows also fail through this channel (invalid code, device
+      // cap, rate limit): surface it in the devices panel instead of
+      // polling until the pairing TTL expires.
+      devicesController.handleError(data.message);
     });
 
     // ── Tier-1 events ──

@@ -1366,6 +1366,27 @@ void main() {
       controller.clearError();
       expect(controller.error, isNull);
     });
+
+    test('a generic error during pairing fails the devices flow too', () async {
+      // Secondary flow is live: enterCode → accepted (waiting).
+      await controller.devices.enterCode('ABCD2345', 'Mobile app');
+      fake.fire(
+        ChatEvents.devicePairAccepted,
+        const DevicePairAcceptedPayload(pairingId: 'p1'),
+      );
+      expect(controller.devices.view.linking?.phase, 'waiting');
+
+      fake.fire(
+        ChatEvents.error,
+        const ErrorPayload(message: 'Invalid or expired pairing code'),
+      );
+      expect(controller.error, isNotNull);
+      expect(controller.devices.view.linking?.phase, 'error');
+      expect(
+        controller.devices.view.linking?.message,
+        'Invalid or expired pairing code',
+      );
+    });
   });
 
   group('e2ee send flow', () {

@@ -5717,6 +5717,10 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     if (_groupCallState == GroupCallState.joining) {
       leaveGroupCall();
     }
+    // Pairing flows also fail through this channel (invalid code, device
+    // cap, rate limit): surface it in the devices sheet instead of
+    // polling until the pairing TTL expires.
+    _devices.handleError(payload.message);
   }
 
   void _handleGroupError(GroupErrorPayload payload) {
