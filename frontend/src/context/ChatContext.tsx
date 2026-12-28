@@ -1430,6 +1430,11 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     pendingDecryptsRef.current.clear();
     lastReceiptRef.current = {};
     teardownGroupCall();
+    // Item 14: revoke this socket's media token server-side BEFORE the
+    // disconnect — otherwise the bearer stays valid for the full TTL.
+    if (socketRef.current.connected) {
+      socketRef.current.emit(EVENTS.CLIENT.AUTH_LOGOUT, {});
+    }
     socketRef.current.disconnect();
     e2eeRef.current = new E2eeSession();
     e2eeRef.current.onKeyReady = handleKeyReady;

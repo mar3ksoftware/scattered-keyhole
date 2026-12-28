@@ -100,6 +100,7 @@ class FakeSocketService implements SocketService {
   void disconnect() {
     disconnectCalled = true;
     isConnected = false;
+    _record(ChatEvents.disconnect, null);
   }
 
   // ── Outbound ───────────────────────────────────────────────────────────
@@ -832,6 +833,9 @@ class FakeSocketService implements SocketService {
   @override
   void sendPushSet(PushSetPayload payload) =>
       _record(ChatEvents.pushSet, payload);
+
+  @override
+  void sendAuthLogout() => _record(ChatEvents.authLogout, const <String, dynamic>{});
 
   @override
   Unsubscribe onDeviceListResult(
@@ -1665,6 +1669,13 @@ void main() {
 
       controller.logout();
 
+      // Item 14: the media token must be revoked server-side before the
+      // socket drops, so auth:logout is emitted ahead of disconnect.
+      expect(fake.payloadsOf(ChatEvents.authLogout), hasLength(1));
+      expect(
+        fake.emitted.indexWhere((e) => e.$1 == ChatEvents.authLogout),
+        lessThan(fake.emitted.indexWhere((e) => e.$1 == ChatEvents.disconnect)),
+      );
       expect(controller.me, isNull);
       expect(controller.users, isEmpty);
       expect(controller.groups, isEmpty);

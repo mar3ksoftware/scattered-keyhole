@@ -902,3 +902,8 @@ export function validatePushSetPayload(
 ): ValidationResult<{ readonly enabled: boolean }> {
   return toValidationResult(z.strictObject({ enabled: z.boolean() }), input);
 }
+
+export function validateAuthLogoutPayload(input: unknown): ValidationResult<Record<string, never>> {
+  // Fire-and-forget with an empty strict body: any field is a client bug.
+  return toValidationResult(z.strictObject({}), input ?? {});
+}

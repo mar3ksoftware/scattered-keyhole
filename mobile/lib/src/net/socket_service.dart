@@ -157,6 +157,9 @@ abstract interface class SocketService {
   /// `push:set` — per-device push opt-in toggle.
   void sendPushSet(PushSetPayload payload);
 
+  /// `auth:logout` — revoke this socket's media token before disconnecting.
+  void sendAuthLogout();
+
   /// `call:offer` — start a 1:1 call with [CallOfferPayload.to].
   void sendCallOffer(CallOfferPayload payload);
 
@@ -747,6 +750,11 @@ class IoSocketService implements SocketService {
   @override
   void sendPushSet(PushSetPayload payload) {
     _socket.emit(ChatEvents.pushSet, payload.toJson());
+  }
+
+  @override
+  void sendAuthLogout() {
+    _socket.emit(ChatEvents.authLogout, <String, dynamic>{});
   }
 
   @override

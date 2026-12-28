@@ -36,6 +36,7 @@ import { CONSTANTS, EVENTS, GroupId, UserId as makeUserId, SocketId } from './ty
 import type { UserDirectory } from './user-directory';
 import type { UserRegistry } from './user-registry';
 import {
+  validateAuthLogoutPayload,
   validateCallAnswerPayload,
   validateCallChatPayload,
   validateCallEndPayload,
@@ -382,7 +383,7 @@ export function createServer(
         socket.emit(EVENTS.SERVER.GROUP_KICK_TALLY, tally);
       }
     }
-    socket.emit(EVENTS.SERVER.MEDIA_TOKEN, { token: mediaAuth.issue(userId) });
+    socket.emit(EVENTS.SERVER.MEDIA_TOKEN, { token: mediaAuth.issue(userId, String(socket.id)) });
 
     // DM timers have no snapshot event of their own: replay every entry
     // involving this user so a restarted client relearns its timers.
@@ -3194,6 +3195,17 @@ export function createServer(
         valResult.data.enabled,
       );
       socket.emit(EVENTS.SERVER.PUSH_RESULT, ok ? { ok: true } : { ok: false, error: 'no_device' });
+    });
+
+    // `auth:logout`: the client is about to disconnect on purpose — drop the
+    // media token issued to THIS socket so uploads stop immediately instead
+    // of lingering for the full TTL. Other devices keep their own tokens.
+    socket.on(EVENTS.CLIENT.AUTH_LOGOUT, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) return;
+      const valResult = validateAuthLogoutPayload(payload);
+      if (!valResult.success) return;
+      mediaAuth.revoke(String(socket.id));
     });
 
     socket.on(EVENTS.CLIENT.GROUP_CALL_JOIN, (payload) => {

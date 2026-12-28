@@ -115,6 +115,7 @@ abstract final class ChatEvents {
   static const deviceLogin = 'device:login';
   static const pushRegister = 'push:register';
   static const pushSet = 'push:set';
+  static const authLogout = 'auth:logout';
 
   // Item 12: invites, joins, roles, announce, reports (client -> server).
   static const groupMemberRole = 'group:member:role';

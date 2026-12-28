@@ -866,6 +866,9 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     _clearTypingIndicators();
     unawaited(_cleanupCall());
     unawaited(_cleanupGroupCall());
+    // Item 14: revoke this socket's media token server-side BEFORE the
+    // disconnect — otherwise the bearer stays valid for the full TTL.
+    if (_socket.isConnected) _socket.sendAuthLogout();
     _socket.disconnect();
     _e2ee = E2eeSession();
     _e2ee.onKeyReady = _handleE2eeKeyReady;
