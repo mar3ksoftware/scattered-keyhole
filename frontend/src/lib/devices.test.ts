@@ -435,3 +435,104 @@ test('raw public keys are 65-byte uncompressed points', async () => {
   assert.equal(raw.length, 65);
   assert.equal(raw[0], 0x04);
 });
+
+test('pairing and device:login work when crypto.subtle is the insecure fallback', async () => {
+  // Plain-HTTP browsers only have the @noble fallback: every ECDSA call in
+  // the pairing + linked-login path must succeed through it, and its
+  // signatures must verify against native WebCrypto (what the server runs).
+  const { fallbackSubtle } = await import('./insecure-crypto');
+  const nativeSubtle = crypto.subtle;
+  const ownDescriptor = Object.getOwnPropertyDescriptor(crypto, 'subtle');
+  Object.defineProperty(crypto, 'subtle', {
+    value: fallbackSubtle,
+    configurable: true,
+    writable: true,
+  });
+  try {
+    const { controller, emitted } = makeHarness();
+    clearLinkedDevice();
+
+    // Primary: create → request → approve (ECDSA cert signature).
+    await controller.startLink('Approver');
+    const create = emitted.find((e) => e.event === 'device:pair:create');
+    assert.ok(create);
+    const signPub = String(create.payload['signPub']);
+    controller.handleCreated({ pairingId: 'p1', code: 'ABCD2345', expiresAt: NOW + 600_000 });
+    const secondary = await generateEcdh();
+    const secondarySig = await generateEcdsa();
+    controller.handleRequest({
+      pairingId: 'p1',
+      name: 'Laptop',
+      encPub: secondary.pub,
+      sigPub: secondarySig.pub,
+    });
+    await controller.approve();
+    const approve = emitted.find((e) => e.event === 'device:pair:approve');
+    assert.ok(approve);
+
+    // Verify the cert signature with NATIVE subtle (server-side equivalent).
+    const sigB64 = urlToB64(String(approve.payload['sig']));
+    const sigBytes = Uint8Array.from(atob(sigB64), (c) => c.charCodeAt(0));
+    const cert = String(approve.payload['cert']);
+    const verifyKey = await nativeSubtle.importKey(
+      'raw',
+      Uint8Array.from(atob(signPub), (c) => c.charCodeAt(0)),
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify'],
+    );
+    assert.equal(
+      await nativeSubtle.verify(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        verifyKey,
+        sigBytes,
+        new TextEncoder().encode(cert),
+      ),
+      true,
+    );
+
+    // Secondary: enterCode → approved → signed device:login, also native-verified.
+    const { sigPub } = await acceptPairing(controller, emitted);
+    const acceptEncPub = String(
+      emitted.find((e) => e.event === 'device:pair:accept')?.payload?.['encPub'],
+    );
+    const exportJson = JSON.stringify(await makeKeySyncExport());
+    const keyBlob = await sealKeySync(exportJson, acceptEncPub);
+    const deviceId = await linkedDeviceId(acceptEncPub);
+    await controller.handleStatus({
+      state: 'approved',
+      username: 'alice',
+      deviceId,
+      cert: '{"v":1}',
+      keyBlob,
+    });
+    const login = emitted.find((e) => e.event === 'device:login');
+    assert.ok(login);
+    const loginSig = Uint8Array.from(atob(urlToB64(String(login.payload['sig']))), (c) =>
+      c.charCodeAt(0),
+    );
+    const loginVerifyKey = await nativeSubtle.importKey(
+      'raw',
+      Uint8Array.from(atob(sigPub), (c) => c.charCodeAt(0)),
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify'],
+    );
+    assert.equal(
+      await nativeSubtle.verify(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        loginVerifyKey,
+        loginSig,
+        new TextEncoder().encode(`sk-device-login:v1:${deviceId}:${NOW}`),
+      ),
+      true,
+    );
+    clearLinkedDevice();
+  } finally {
+    if (ownDescriptor === undefined) {
+      delete (crypto as { subtle?: unknown }).subtle;
+    } else {
+      Object.defineProperty(crypto, 'subtle', ownDescriptor);
+    }
+  }
+});
