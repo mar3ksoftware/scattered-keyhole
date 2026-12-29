@@ -134,6 +134,11 @@ persistence is allowed at all.
 - Several sessions at once: every password login and every linked device
   stays signed in together; Settings → Devices lists them all with
   last-seen times and per-device revoke.
+- Calls are anchored to one session: 1:1 and group call signaling
+  (offer/answer/ICE, in-call chat, raise hand) reaches only the account's
+  anchor session, so a second linked device neither rings for nor can
+  join a call the account already has open (v1 limitation; messages and
+  everything else reach every device).
 - Push notifications are opt-in and zero-content: the server can only
   ever send the fixed pair "Scattered Keyhole" / "New message" — no
   sender, no conversation, no content, no counts. The F-Droid/development

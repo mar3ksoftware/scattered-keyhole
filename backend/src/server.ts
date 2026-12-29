@@ -882,7 +882,10 @@ export function createServer(
       if (sender === undefined) return;
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
-      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_OFFER, {
+      // Item 14 decision 6: direct-target call signaling goes to the ANCHOR
+      // socket only — a second device of the account must not ring/answer a
+      // call it cannot join (documented v1 limitation).
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.CALL_OFFER, {
         from: sender.userId,
         fromUsername: sender.username,
         sdp: valResult.data.sdp,
@@ -902,7 +905,7 @@ export function createServer(
       if (sender === undefined) return;
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
-      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_ANSWER, {
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.CALL_ANSWER, {
         from: sender.userId,
         fromUsername: sender.username,
         sdp: valResult.data.sdp,
@@ -922,7 +925,7 @@ export function createServer(
       if (sender === undefined) return;
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
-      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_ICE, {
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.CALL_ICE, {
         from: sender.userId,
         fromUsername: sender.username,
         candidate: valResult.data.candidate,
@@ -942,7 +945,7 @@ export function createServer(
       if (sender === undefined) return;
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
-      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_END, {
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.CALL_END, {
         from: sender.userId,
         fromUsername: sender.username,
       });
@@ -961,7 +964,7 @@ export function createServer(
       if (sender === undefined) return;
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
-      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_REJECT, {
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.CALL_REJECT, {
         from: sender.userId,
         fromUsername: sender.username,
       });
@@ -3355,7 +3358,7 @@ export function createServer(
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
 
-      io.to(String(target.userId)).emit(EVENTS.SERVER.GROUP_CALL_OFFER, {
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.GROUP_CALL_OFFER, {
         groupId: String(groupId),
         from: sender.userId,
         fromUsername: sender.username,
@@ -3393,7 +3396,7 @@ export function createServer(
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
 
-      io.to(String(target.userId)).emit(EVENTS.SERVER.GROUP_CALL_ANSWER, {
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.GROUP_CALL_ANSWER, {
         groupId: String(groupId),
         from: sender.userId,
         fromUsername: sender.username,
@@ -3431,7 +3434,7 @@ export function createServer(
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
 
-      io.to(String(target.userId)).emit(EVENTS.SERVER.GROUP_CALL_ICE, {
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.GROUP_CALL_ICE, {
         groupId: String(groupId),
         from: sender.userId,
         fromUsername: sender.username,
@@ -3534,7 +3537,7 @@ export function createServer(
       // Echo to the sender so both sides render from the same event; an
       // offline target simply has no socket in the room and never receives
       // it — nothing is persisted anywhere.
-      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_CHAT, relay);
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.CALL_CHAT, relay);
       socket.emit(EVENTS.SERVER.CALL_CHAT, relay);
     });
 
@@ -3593,7 +3596,7 @@ export function createServer(
         fromUsername: sender.username,
         raised: valResult.data.raised,
       };
-      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_HAND, relay);
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.CALL_HAND, relay);
       socket.emit(EVENTS.SERVER.CALL_HAND, relay);
     });
 

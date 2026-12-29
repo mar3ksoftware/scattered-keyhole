@@ -141,6 +141,12 @@ decyduje, czy trwalosc jest w ogole dozwolona.
 - Kilka sesji naraz: kazde logowanie haslem i kazde powiazane urzadzenie
   pozostaje zalogowane rownolegle; Ustawienia -> Urzadzenia listuja je wszystkie
   z czasem ostatniej obecnosci i cofnieniem uprawnien dla kazdego z osobna.
+- Polaczenia telefoniczne przypisywane sa do jednej sesji: sygnalizacja
+  polaczen 1:1 i grupowych (offer/answer/ICE, czat w polaczeniu, podniesiona
+  reka) trafia wylacznie do kotwicowej sesji konta, wiec drugie powiazane
+  urzadzenie ani nie dzwoni na polaczenie, ktore konto ma juz otwarte, ani
+  nie moze do niego dolaczyc (ograniczenie v1; wiadomosci i wszystko inne
+  trafiaja na kazde urzadzenie).
 - Powiadomienia push sa opcjonalne i bez tresci: serwer moze wysylac wylacznie
   stala pare "Scattered Keyhole" / "New message" - bez nadawcy, bez rozmowy,
   bez tresci, bez licznikow. Build F-Droid/rozwojowy nie ma pushu w ogole
