@@ -244,7 +244,10 @@ flutter run -t lib/main_play.dart   # push przez FCM
 
 Bez tego pliku - oraz w domyslnym punkcie wejscia `lib/main.dart` uzywanym
 przez buildy F-Droid i rozwojowe - aplikacja dziala wylacznie na WebSocket,
-a przelacznik push po prostu sie nie pojawia.
+a przelacznik push po prostu sie nie pojawia. Backend takze potrzebuje
+zmiennych uslugi FCM (`FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`,
+`FCM_PRIVATE_KEY` - patrz Konfiguracja), inaczej pushy sa po stronie
+serwera bezszelestnie odrzucane.
 
 ### Konfiguracja
 
@@ -257,6 +260,8 @@ Wszystkie ustawienia backendu w `backend/.env` (szablon: `backend/.env.example`)
 | `DB_PATH` | `chat.db` | Sciezka do SQLite |
 | `TLS_CERT_FILE` / `TLS_KEY_FILE` | nieustawione | Wlacza HTTPS (obie musza byc ustawione) |
 | `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | nieustawione | Wlacza SFU polaczen grupowych (LiveKit) |
+| `FCM_PROJECT_ID` / `FCM_CLIENT_EMAIL` / `FCM_PRIVATE_KEY` | nieustawione | Wlacza dostarczanie pushy (konto uslugi Firebase; wszystkie trzy razem, puste = wylaczone) |
+| `FCM_ENDPOINT` | nieustawione | Przekierowuje wymiane tokenow i wysylke FCM na host proxy/testowy |
 | `PERSISTENCE_ENABLED` | `false` | Glowny wlacznik pokojow trwalych |
 | `PERSISTENT_DEFAULT` | `false` | Domyslne dla nowych pokojow/DM-ow |
 | `ALLOW_DM_PERSISTENCE` | `false` | Pozwala DM-om byc trwalymi |

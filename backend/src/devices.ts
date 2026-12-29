@@ -334,10 +334,17 @@ export type PairingSession = {
 const PAIRING_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'; // no 0/O/1/I/L/U
 
 function randomPairingCode(length: number): string {
-  const bytes = randomBytes(length);
+  // Rejection sampling: 256 % 30 != 0, so a plain `byte % 30` would make
+  // the first 16 alphabet slots ~1.6% more likely (item-14 decision 9:
+  // the code carries ~40 bits and must be uniform).
+  const limit = 256 - (256 % PAIRING_ALPHABET.length); // 240
   let code = '';
-  for (let i = 0; i < length; i += 1) {
-    code += PAIRING_ALPHABET[(bytes[i] ?? 0) % PAIRING_ALPHABET.length];
+  while (code.length < length) {
+    for (const byte of randomBytes(length - code.length)) {
+      if (byte >= limit) continue; // biased byte — draw again
+      code += PAIRING_ALPHABET[byte % PAIRING_ALPHABET.length];
+      if (code.length === length) break;
+    }
   }
   return code;
 }
@@ -358,6 +365,18 @@ export class PairingBoard {
     signPub: string;
   }): PairingSession {
     this.#sweep();
+    // Per-user cap: an account can only have a few codes in flight, so a
+    // runaway client cannot grow the board without bound between TTLs.
+    // Oldest awaiting session is evicted (its code simply stops working)
+    // rather than rejecting — a stale code must never lock out a new pair.
+    const awaiting = [...this.#byId.values()]
+      .filter((s) => s.userId === input.userId && s.state === 'awaiting')
+      .sort((a, b) => a.createdAt - b.createdAt);
+    while (awaiting.length >= 3) {
+      const oldest = awaiting.shift();
+      if (oldest === undefined) break;
+      this.#drop(oldest);
+    }
     let code = randomPairingCode(CONSTANTS.PAIRING_CODE_LENGTH);
     while (this.#byCode.has(code)) {
       code = randomPairingCode(CONSTANTS.PAIRING_CODE_LENGTH);

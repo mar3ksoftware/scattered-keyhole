@@ -46,7 +46,7 @@ function parsePort(value: string | undefined): number {
     return DEFAULTS.port;
   }
   const parsed = parseInt(value, 10);
-  if (Number.isNaN(parsed) || parsed < 1) {
+  if (Number.isNaN(parsed) || parsed < 1 || parsed > 65535) {
     throw new Error(`Invalid PORT: ${value}`);
   }
   return parsed;
@@ -68,6 +68,20 @@ function parsePositiveInt(value: string | undefined, defaultVal: number, name: s
   }
   const parsed = parseInt(value, 10);
   if (Number.isNaN(parsed) || parsed < 1000) {
+    throw new Error(`Invalid ${name}: ${value}`);
+  }
+  return parsed;
+}
+
+// Size/count caps: NaN or a negative value would silently disable the
+// limit (or break comparisons), so reject them loudly instead. Number()
+// (not parseInt) so trailing garbage like "12.5x" is rejected too.
+function parseNonNegativeInt(value: string | undefined, defaultVal: number, name: string): number {
+  if (value === undefined || value === '') {
+    return defaultVal;
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
     throw new Error(`Invalid ${name}: ${value}`);
   }
   return parsed;
@@ -139,14 +153,22 @@ function createConfig(env: typeof process.env = process.env): Config {
   const persistentDefault = parseBool(persistentDefaultRaw, false);
   const allowDmPersistence = parseBool(allowDmPersistenceRaw, false);
   const allowGroupPersistence = parseBool(allowGroupPersistenceRaw, persistenceEnabled);
-  const maxMessagesPerRoom = maxMessagesPerRoomRaw ? parseInt(maxMessagesPerRoomRaw, 10) : 10000;
-  const maxMediaBytesTotal = maxMediaBytesTotalRaw
-    ? parseInt(maxMediaBytesTotalRaw, 10)
-    : CONSTANTS.MAX_MEDIA_TOTAL_BYTES;
-  const maxFileBytes = maxFileBytesRaw ? parseInt(maxFileBytesRaw, 10) : CONSTANTS.MAX_FILE_BYTES;
-  const maxRoomMediaBytes = maxRoomMediaBytesRaw
-    ? parseInt(maxRoomMediaBytesRaw, 10)
-    : CONSTANTS.MAX_ROOM_MEDIA_BYTES;
+  const maxMessagesPerRoom = parseNonNegativeInt(maxMessagesPerRoomRaw, 10000, 'MAX_MESSAGES_PER_ROOM');
+  const maxMediaBytesTotal = parseNonNegativeInt(
+    maxMediaBytesTotalRaw,
+    CONSTANTS.MAX_MEDIA_TOTAL_BYTES,
+    'MAX_MEDIA_BYTES_TOTAL',
+  );
+  const maxFileBytes = parseNonNegativeInt(
+    maxFileBytesRaw,
+    CONSTANTS.MAX_FILE_BYTES,
+    'MAX_FILE_BYTES',
+  );
+  const maxRoomMediaBytes = parseNonNegativeInt(
+    maxRoomMediaBytesRaw,
+    CONSTANTS.MAX_ROOM_MEDIA_BYTES,
+    'MAX_ROOM_MEDIA_BYTES',
+  );
   const mediaDir = (mediaDirRaw ?? '').trim() || './media';
   const wipeOnStartup = parseBool(wipeOnStartupRaw, false);
   const persistentMedia = parseBool(persistentMediaRaw, persistenceEnabled);

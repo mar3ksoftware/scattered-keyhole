@@ -165,15 +165,18 @@ export function providerFromEnv(
   env: Record<string, string | undefined>,
   logger: Logger,
 ): PushProvider {
-  const projectId = env['FCM_PROJECT_ID'];
-  const clientEmail = env['FCM_CLIENT_EMAIL'];
-  const privateKey = env['FCM_PRIVATE_KEY'];
+  // Blank counts as unset: `FCM_PRIVATE_KEY=` in .env must fall back to the
+  // noop provider instead of building an FCM client that can never auth.
+  const projectId = env['FCM_PROJECT_ID']?.trim() || undefined;
+  const clientEmail = env['FCM_CLIENT_EMAIL']?.trim() || undefined;
+  const privateKey = env['FCM_PRIVATE_KEY']?.trim() || undefined;
+  const endpoint = env['FCM_ENDPOINT']?.trim() || undefined;
   if (projectId !== undefined && clientEmail !== undefined && privateKey !== undefined) {
     return new FcmPushProvider({
       projectId,
       clientEmail,
       privateKey,
-      ...(env['FCM_ENDPOINT'] !== undefined ? { endpoint: env['FCM_ENDPOINT'] } : {}),
+      ...(endpoint !== undefined ? { endpoint } : {}),
       logger,
     });
   }

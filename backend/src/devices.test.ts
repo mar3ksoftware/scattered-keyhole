@@ -345,6 +345,42 @@ describe('PairingBoard', () => {
       }),
     ).toBeUndefined();
   });
+
+  test('per-user pending cap evicts the oldest awaiting code, others untouched', () => {
+    let now = 1_000_000;
+    const board = makeBoard(() => now);
+    const make = (user: string) => {
+      const s = board.create({
+        userId: UserId(user),
+        username: user,
+        approverDeviceId: `dev_${user}`,
+        signPub: `sign_${user}`,
+      });
+      now += 1; // strictly increasing createdAt for deterministic eviction
+      return s;
+    };
+
+    const first = make('u1');
+    const second = make('u1');
+    const third = make('u1');
+    const other = make('u2'); // different user is never evicted by u1's cap
+
+    // Fourth create by u1 caps at 3: the oldest (first) goes away.
+    const fourth = make('u1');
+    expect(board.get(first.pairingId)).toBeUndefined();
+    expect(board.get(second.pairingId)).toBeDefined();
+    expect(board.get(third.pairingId)).toBeDefined();
+    expect(board.get(fourth.pairingId)).toBeDefined();
+    expect(board.get(other.pairingId)).toBeDefined();
+    // The evicted code no longer binds a device.
+    expect(
+      board.acceptByCode(first.code, { name: 'x', encPub: 'e', sigPub: 's' }),
+    ).toBeUndefined();
+    // The newest code still works.
+    expect(
+      board.acceptByCode(fourth.code, { name: 'y', encPub: 'e2', sigPub: 's2' })?.state,
+    ).toBe('accepted');
+  });
 });
 
 describe('cert + login proof', () => {

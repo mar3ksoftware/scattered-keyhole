@@ -1175,7 +1175,10 @@ describe('pre-login rate limit', () => {
       if (payload.state === 'expired') expired += 1;
     });
 
-    for (let i = 0; i < 13; i += 1) {
+    // The poll limiter has its own 30/min budget (split from join so a
+    // second device behind the same NAT is not limited out of pairing);
+    // spam past that budget to prove the cutoff still exists.
+    for (let i = 0; i < 35; i += 1) {
       client.emit(EVENTS.CLIENT.DEVICE_PAIR_STATUS, { pairingId: 'pair_never_exists_xyz' });
     }
     await waitFor(() => errors > 0, 'rate limited status', 5000);

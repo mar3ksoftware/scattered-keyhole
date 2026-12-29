@@ -354,4 +354,14 @@ describe('providerFromEnv', () => {
     const partial = providerFromEnv({ FCM_PROJECT_ID: 'p' }, logger);
     expect(partial.name).toBe('noop');
   });
+
+  test('blank values count as unset, not as configured', () => {
+    // `FCM_PRIVATE_KEY=` left in .env must not build a client that can
+    // never authenticate — fall back to noop.
+    const blank = providerFromEnv(
+      { FCM_PROJECT_ID: 'p', FCM_CLIENT_EMAIL: 'e@p.iam.gserviceaccount.com', FCM_PRIVATE_KEY: '  ' },
+      logger,
+    );
+    expect(blank.name).toBe('noop');
+  });
 });

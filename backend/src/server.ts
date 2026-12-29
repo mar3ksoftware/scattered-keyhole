@@ -266,6 +266,13 @@ export function createServer(
   const inviteCreateLimiters = new RateLimiterRegistry(10, 60_000);
   const joinLimiters = new RateLimiterRegistry(10, 60_000);
   const reportLimiters = new RateLimiterRegistry(5, 3_600_000);
+  // Pairing has its own per-IP budgets: `device:pair:status` polls on a
+  // 1.2s×5 then 6.5s backoff (≈9/min steady state) and used to share the
+  // 10/min join budget, so a second device behind the same NAT got limited
+  // out of an otherwise valid pairing. Accept stays one-shot but no longer
+  // competes with the poller either.
+  const pairingAcceptLimiters = new RateLimiterRegistry(10, 60_000);
+  const pairingPollLimiters = new RateLimiterRegistry(30, 60_000);
   // Per-boot salt for abuse-report hashes: rows are unlinkable across
   // restarts and useless outside this process.
   const abuseSalt = randomBytes(16).toString('base64url');
@@ -2881,7 +2888,8 @@ export function createServer(
 
     socket.on(EVENTS.CLIENT.DEVICE_PAIR_ACCEPT, (payload) => {
       const ipKey = `ip:${String(socket.handshake.address ?? socket.id)}`;
-      if (!joinLimiters.check(ipKey).allowed) {
+      if (pairingAcceptLimiters.size > 20_000) pairingAcceptLimiters.destroy();
+      if (!pairingAcceptLimiters.check(ipKey).allowed) {
         socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
         return;
       }
@@ -2955,6 +2963,22 @@ export function createServer(
         socket.emit(EVENTS.SERVER.ERROR, { message: 'Invalid certificate' });
         return;
       }
+      // Conclude the in-memory session FIRST: a concurrent deny/TTL during
+      // the signature await must not leave an orphan linked row that no
+      // device ever received keys for. If the row write then fails, the
+      // secondary's login fails cleanly with unknown_device.
+      const approved = pairingBoard.markApproved(valResult.data.pairingId, {
+        cert: valResult.data.cert,
+        keyBlob: {
+          ciphertext: valResult.data.ciphertext,
+          iv: valResult.data.iv,
+        },
+        deviceId: pending.deviceId,
+      });
+      if (approved === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Pairing is not awaiting approval' });
+        return;
+      }
       const inserted = deviceStore.insertLinked({
         userId: String(session.userId),
         username: session.username,
@@ -2970,18 +2994,6 @@ export function createServer(
         socket.emit(EVENTS.SERVER.ERROR, {
           message: `Device limit reached (${CONSTANTS.MAX_LINKED_DEVICES} linked devices)`,
         });
-        return;
-      }
-      const approved = pairingBoard.markApproved(valResult.data.pairingId, {
-        cert: valResult.data.cert,
-        keyBlob: {
-          ciphertext: valResult.data.ciphertext,
-          iv: valResult.data.iv,
-        },
-        deviceId: pending.deviceId,
-      });
-      if (approved === undefined) {
-        socket.emit(EVENTS.SERVER.ERROR, { message: 'Pairing is not awaiting approval' });
         return;
       }
       for (const sid of userRegistry.getSocketIdsForUser(session.userId)) {
@@ -3023,7 +3035,8 @@ export function createServer(
 
     socket.on(EVENTS.CLIENT.DEVICE_PAIR_STATUS, (payload) => {
       const ipKey = `ip:${String(socket.handshake.address ?? socket.id)}`;
-      if (!joinLimiters.check(ipKey).allowed) {
+      if (pairingPollLimiters.size > 20_000) pairingPollLimiters.destroy();
+      if (!pairingPollLimiters.check(ipKey).allowed) {
         socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
         return;
       }

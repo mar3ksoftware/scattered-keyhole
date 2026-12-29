@@ -246,7 +246,9 @@ flutter run -t lib/main_play.dart   # FCM push enabled
 
 Without that file — and in the default `lib/main.dart` entry point used by
 F-Droid and development builds — the app runs WebSocket-only and the push
-toggle simply does not appear.
+toggle simply does not appear. The backend also needs the FCM service
+account variables (`FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`
+— see Configuration) or pushes are silently dropped server-side.
 
 ### Configuration
 
@@ -259,6 +261,8 @@ All backend settings live in `backend/.env` (see `backend/.env.example`).
 | `DB_PATH` | `chat.db` | SQLite database path |
 | `TLS_CERT_FILE` / `TLS_KEY_FILE` | unset | Enable HTTPS (both must be set) |
 | `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | unset | Enable SFU group calls (LiveKit) |
+| `FCM_PROJECT_ID` / `FCM_CLIENT_EMAIL` / `FCM_PRIVATE_KEY` | unset | Enable push delivery (Firebase service account; all three required, blank = disabled) |
+| `FCM_ENDPOINT` | unset | Redirect FCM token exchange + send to a proxy/test host |
 | `PERSISTENCE_ENABLED` | `false` | Master switch for persistent rooms |
 | `PERSISTENT_DEFAULT` | `false` | Default for new rooms/DMs |
 | `ALLOW_DM_PERSISTENCE` | `false` | Allow DMs to persist |
