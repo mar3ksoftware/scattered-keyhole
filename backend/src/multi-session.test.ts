@@ -326,6 +326,47 @@ describe('multi-session', () => {
     b1b.disconnect();
     b2.disconnect();
   });
+
+  test('direct-target call signaling rings only the anchor session', async () => {
+    // Account with an anchor (first session) + a side socket (second device).
+    const anchor = tracked();
+    await connect(anchor);
+    await joinAs(anchor, 'ms_caller', { deviceId: 'dev_c1', name: 'Laptop' });
+    const side = tracked();
+    await connect(side);
+    await joinAs(side, 'ms_caller', { deviceId: 'dev_c2', name: 'Phone' });
+
+    // Callee with the same anchor + side layout.
+    const calleeAnchor = tracked();
+    await connect(calleeAnchor);
+    await joinAs(calleeAnchor, 'ms_callee', { deviceId: 'dev_k1', name: 'Desk' });
+    const calleeSide = tracked();
+    await connect(calleeSide);
+    await joinAs(calleeSide, 'ms_callee', { deviceId: 'dev_k2', name: 'Tablet' });
+
+    let sideRang = false;
+    calleeSide.on(EVENTS.SERVER.CALL_OFFER, () => {
+      sideRang = true;
+    });
+    const onAnchor = waitEvent<{ fromUsername: string; sdp: string }>(
+      calleeAnchor,
+      EVENTS.SERVER.CALL_OFFER,
+    );
+    anchor.emit(EVENTS.CLIENT.CALL_OFFER, { to: 'ms_callee', sdp: 'v=0-test' });
+
+    const offer = await onAnchor;
+    expect(offer.fromUsername).toBe('ms_caller');
+    expect(offer.sdp).toBe('v=0-test');
+    await delay(250);
+    // Spec decision 6: the second device must NOT ring for a call the
+    // account already has open (documented v1 limitation).
+    expect(sideRang).toBe(false);
+
+    anchor.disconnect();
+    side.disconnect();
+    calleeAnchor.disconnect();
+    calleeSide.disconnect();
+  });
 });
 
 // ── offline queue drain ────────────────────────────────────────────────

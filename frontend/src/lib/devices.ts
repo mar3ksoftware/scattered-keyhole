@@ -420,6 +420,24 @@ export class DevicesController {
     this.refresh();
   }
 
+  // A generic SERVER.ERROR while a pairing flow is live (invalid code,
+  // device cap, bad approval signature, rate limit): fail the flow loudly
+  // instead of letting the secondary poll until the pairing TTL expires.
+  // No pairing in flight → nothing to fail, the toast alone stands.
+  handleError(message: string): void {
+    const wasPending = this.#pendingLink !== null || this.#link !== null;
+    const wasPairing = this.#pairing !== null;
+    if (!wasPending && !wasPairing) return;
+    this.#pendingLink = null;
+    this.#link = null;
+    this.#pairing = null;
+    this.#signingKey = null;
+    this.#update({
+      pairing: null,
+      linking: { phase: 'error', message },
+    });
+  }
+
   handleLoginError(payload: DeviceLoginErrorPayload): void {
     if (
       payload.reason === 'revoked' ||

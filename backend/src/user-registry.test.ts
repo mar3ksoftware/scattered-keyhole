@@ -117,6 +117,24 @@ describe('UserRegistry', () => {
     expect(registry.size).toBe(0);
   });
 
+  test('removeUserBySocketId also drops the side-socket mappings', () => {
+    registry.addUser('sid', SocketId('sock-anchor'));
+    expect(registry.addSideSocket(UserId('sid'), SocketId('sock-side1'))).toBe(true);
+    expect(registry.addSideSocket(UserId('sid'), SocketId('sock-side2'))).toBe(true);
+    expect(registry.getUserBySocketId(SocketId('sock-side1'))).toBeDefined();
+
+    // Removing the account via any of its sockets must leave no side
+    // entry resolving to the now-removed user.
+    const removed = registry.removeUserBySocketId(SocketId('sock-side1'));
+    expect(removed?.userId).toBe(UserId('sid'));
+    expect(registry.size).toBe(0);
+    expect(registry.getUserBySocketId(SocketId('sock-anchor'))).toBeUndefined();
+    expect(registry.getUserBySocketId(SocketId('sock-side1'))).toBeUndefined();
+    expect(registry.getUserBySocketId(SocketId('sock-side2'))).toBeUndefined();
+    expect(registry.sideSocketCount(UserId('sid'))).toBe(0);
+    expect(registry.getSocketIdsForUser(UserId('sid'))).toEqual([]);
+  });
+
   test('removeUserBySocketId returns undefined for unknown socket', () => {
     const removed: UserInfo | undefined = registry.removeUserBySocketId(SocketId('nonesuch'));
     expect(removed).toBeUndefined();

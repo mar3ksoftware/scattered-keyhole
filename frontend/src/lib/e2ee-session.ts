@@ -623,20 +623,29 @@ export class E2eeSession {
 
   // Adopts an exported session (linked device): identity, PQ keys, peers.
   // Existing local records are loaded first so the imported material wins,
-  // then everything is written back so a reload keeps it.
+  // then everything is written back so a reload keeps it. Persistence is
+  // awaited before resolving: the caller emits device:login next, and a
+  // quick tab close right after must not lose the imported key material.
   async importState(state: KeySyncExport): Promise<void> {
+    if (!Array.isArray(state.peers)) {
+      throw new Error('key-sync payload is missing a peers array');
+    }
     const keyPair = await importKeyPairJwk(state.identity);
     await this.#ensurePeersLoaded();
     this.#keyPair = keyPair;
     this.#keyPairPromise = Promise.resolve(keyPair);
-    void this.#persistKeyPair(keyPair);
+    await this.#persistKeyPair(keyPair);
     if (state.pq !== undefined) {
       this.#pqKeyPair = {
         publicKey: b64ToBytes(state.pq.publicKey),
         privateKey: b64ToBytes(state.pq.privateKey),
       };
     }
+    const saves: Promise<void>[] = [];
     for (const record of state.peers) {
+      if (record === null || typeof record !== 'object' || typeof record.peer !== 'string') {
+        continue; // malformed peer record — skip, keys re-exchange anyway
+      }
       if (record.publicKey !== undefined) {
         this.#peerPublicKeys.set(record.peer, record.publicKey);
       }
@@ -660,7 +669,8 @@ export class E2eeSession {
         }
       }
       this.#purgedDuringLoad.delete(record.peer);
-      void this.#savePeerRecord(record.peer);
+      saves.push(this.#savePeerRecord(record.peer));
     }
+    await Promise.all(saves);
   }
 }

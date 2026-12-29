@@ -100,6 +100,7 @@ class FakeSocketService implements SocketService {
   void disconnect() {
     disconnectCalled = true;
     isConnected = false;
+    _record(ChatEvents.disconnect, null);
   }
 
   // ── Outbound ───────────────────────────────────────────────────────────
@@ -834,6 +835,9 @@ class FakeSocketService implements SocketService {
       _record(ChatEvents.pushSet, payload);
 
   @override
+  void sendAuthLogout() => _record(ChatEvents.authLogout, const <String, dynamic>{});
+
+  @override
   Unsubscribe onDeviceListResult(
     void Function(DeviceListResultPayload payload) handler,
   ) {
@@ -1362,6 +1366,27 @@ void main() {
       controller.clearError();
       expect(controller.error, isNull);
     });
+
+    test('a generic error during pairing fails the devices flow too', () async {
+      // Secondary flow is live: enterCode → accepted (waiting).
+      await controller.devices.enterCode('ABCD2345', 'Mobile app');
+      fake.fire(
+        ChatEvents.devicePairAccepted,
+        const DevicePairAcceptedPayload(pairingId: 'p1'),
+      );
+      expect(controller.devices.view.linking?.phase, 'waiting');
+
+      fake.fire(
+        ChatEvents.error,
+        const ErrorPayload(message: 'Invalid or expired pairing code'),
+      );
+      expect(controller.error, isNotNull);
+      expect(controller.devices.view.linking?.phase, 'error');
+      expect(
+        controller.devices.view.linking?.message,
+        'Invalid or expired pairing code',
+      );
+    });
   });
 
   group('e2ee send flow', () {
@@ -1665,6 +1690,13 @@ void main() {
 
       controller.logout();
 
+      // Item 14: the media token must be revoked server-side before the
+      // socket drops, so auth:logout is emitted ahead of disconnect.
+      expect(fake.payloadsOf(ChatEvents.authLogout), hasLength(1));
+      expect(
+        fake.emitted.indexWhere((e) => e.$1 == ChatEvents.authLogout),
+        lessThan(fake.emitted.indexWhere((e) => e.$1 == ChatEvents.disconnect)),
+      );
       expect(controller.me, isNull);
       expect(controller.users, isEmpty);
       expect(controller.groups, isEmpty);

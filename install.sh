@@ -169,6 +169,13 @@ if [[ -z "${SKIP_CONFIG:-}" ]]; then
       echo "# LIVEKIT_API_SECRET="
     fi
     echo ""
+    echo "# Push (FCM): all three required together, blank = push disabled."
+    echo "# Firebase console -> Project settings -> Service accounts."
+    echo "# FCM_PROJECT_ID="
+    echo "# FCM_CLIENT_EMAIL="
+    echo "# FCM_PRIVATE_KEY="
+    echo "# FCM_ENDPOINT="
+    echo ""
     echo "# ── Persistence policy ──"
     echo "PERSISTENCE_ENABLED=$PERSISTENCE_ENABLED"
     echo "PERSISTENT_DEFAULT=$PERSISTENT_DEFAULT"

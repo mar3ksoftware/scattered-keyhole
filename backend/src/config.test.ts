@@ -46,6 +46,31 @@ describe('createConfig TLS', () => {
   });
 });
 
+describe('createConfig bounds', () => {
+  test('PORT must be a valid TCP port', () => {
+    expect(createConfig({ PORT: '65535' }).port).toBe(65535);
+    expect(() => createConfig({ PORT: '65536' })).toThrow('Invalid PORT');
+    expect(() => createConfig({ PORT: '0' })).toThrow('Invalid PORT');
+    expect(() => createConfig({ PORT: '-1' })).toThrow('Invalid PORT');
+    expect(() => createConfig({ PORT: 'abc' })).toThrow('Invalid PORT');
+  });
+
+  test('MAX_* caps reject NaN and negative values', () => {
+    expect(() => createConfig({ MAX_MESSAGES_PER_ROOM: 'abc' })).toThrow(
+      'Invalid MAX_MESSAGES_PER_ROOM',
+    );
+    expect(() => createConfig({ MAX_FILE_BYTES: '-5' })).toThrow('Invalid MAX_FILE_BYTES');
+    expect(() => createConfig({ MAX_MEDIA_BYTES_TOTAL: 'NaN' })).toThrow(
+      'Invalid MAX_MEDIA_BYTES_TOTAL',
+    );
+    expect(() => createConfig({ MAX_ROOM_MEDIA_BYTES: '12.5x' })).toThrow(
+      'Invalid MAX_ROOM_MEDIA_BYTES',
+    );
+    // Valid values still parse.
+    expect(createConfig({ MAX_MESSAGES_PER_ROOM: '500' }).maxMessagesPerRoom).toBe(500);
+  });
+});
+
 describe('createConfig LiveKit', () => {
   test('all three vars are read and trimmed', () => {
     const config = createConfig({

@@ -46,8 +46,8 @@ function createEnv(opts?: {
   return {
     handler,
     store,
-    token: auth.issue('alice'),
-    otherToken: auth.issue('bob'),
+    token: auth.issue('alice', 'sock-a'),
+    otherToken: auth.issue('bob', 'sock-b'),
     setStoreNow: (value: number): void => {
       storeNow = value;
     },

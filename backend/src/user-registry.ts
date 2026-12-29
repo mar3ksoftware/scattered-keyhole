@@ -99,6 +99,17 @@ export class UserRegistry {
     }
     this.#users.delete(user.userId);
     this.#socketToUser.delete(socketId);
+    // Drop every other mapping of this account too (anchor + sides): the
+    // user entry is gone, so stale lookups must not resolve to a removed
+    // user even when removal was triggered by a side socket.
+    this.#socketToUser.delete(user.socketId);
+    const sides = this.#sideSockets.get(user.userId);
+    if (sides !== undefined) {
+      for (const sideSocketId of sides) {
+        this.#socketToUser.delete(sideSocketId);
+      }
+      this.#sideSockets.delete(user.userId);
+    }
     const timer = this.#pendingRemoval.get(user.userId);
     if (timer !== undefined) {
       clearTimeout(timer);

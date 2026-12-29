@@ -854,6 +854,10 @@ export type StarredListPayload = {
   readonly userId?: string;
 };
 
+// `auth:logout` — fire-and-forget: revoke this socket's media token before
+// the client disconnects. Empty strict payload.
+export type AuthLogoutPayload = Record<string, never>;
+
 export type StarredResultPayload = {
   readonly ids: readonly string[];
 };
@@ -1091,6 +1095,7 @@ export const EVENTS = {
     DEVICE_LOGIN: 'device:login',
     PUSH_REGISTER: 'push:register',
     PUSH_SET: 'push:set',
+    AUTH_LOGOUT: 'auth:logout',
   },
   SERVER: {
     USER_JOINED: 'user:joined',
@@ -1339,6 +1344,7 @@ export type ClientToServerEvents = {
   readonly [EVENTS.CLIENT.DEVICE_LOGIN]: (payload: DeviceLoginPayload) => void;
   readonly [EVENTS.CLIENT.PUSH_REGISTER]: (payload: PushRegisterPayload) => void;
   readonly [EVENTS.CLIENT.PUSH_SET]: (payload: PushSetPayload) => void;
+  readonly [EVENTS.CLIENT.AUTH_LOGOUT]: (payload: AuthLogoutPayload) => void;
 };
 
 // ── Utility ───────────────────────────────────────────────────────────

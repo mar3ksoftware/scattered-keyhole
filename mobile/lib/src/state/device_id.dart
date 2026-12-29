@@ -27,14 +27,27 @@ abstract final class DeviceIdentity {
   static Future<void> preload() => _preload ??= _resolve();
 
   static Future<void> _resolve() async {
+    // Cold-start race: getDeviceId() may have already generated and cached
+    // an in-memory id while this async resolve was in flight (connect()
+    // fires before preload completes). Overwriting _cached here would split
+    // one session across two ids — duplicate self rows, push misrouting.
+    // Session consistency wins: the first id seen is kept for the whole
+    // session; an existing stored id is left untouched for the next launch.
+    final raced = _cached;
     try {
       final prefs = await SharedPreferences.getInstance();
       final stored = prefs.getString(prefsKey);
+      if (raced != null) {
+        if (stored == null || stored.isEmpty) {
+          await prefs.setString(prefsKey, raced); // fresh install: make it durable
+        }
+        return;
+      }
       if (stored != null && stored.isNotEmpty) {
         _cached = stored;
         return;
       }
-      final generated = _cached ?? _generate();
+      final generated = _generate();
       _cached = generated;
       await prefs.setString(prefsKey, generated);
     } catch (_) {

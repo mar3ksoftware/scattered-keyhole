@@ -832,6 +832,9 @@ class FakeSocketService implements SocketService {
       _record(ChatEvents.pushSet, payload);
 
   @override
+  void sendAuthLogout() => _record(ChatEvents.authLogout, const <String, dynamic>{});
+
+  @override
   Unsubscribe onDeviceListResult(
     void Function(DeviceListResultPayload payload) handler,
   ) {

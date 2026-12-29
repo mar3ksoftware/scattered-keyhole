@@ -162,6 +162,106 @@ test('invalid key material is rejected', async () => {
   );
 });
 
+// ── ECDSA P-256 (Item 14 pairing / device:login on plain HTTP) ──────────
+
+const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' } as const;
+const ECDSA_SHA256 = { name: 'ECDSA', hash: 'SHA-256' } as const;
+
+test('ECDSA fallback signatures verify natively and vice versa', async () => {
+  const msg = new TextEncoder().encode('sk-device-login:v1:dev_test:1700000000000');
+
+  // Fallback signs → native verifies (pairing cert / device:login path).
+  const fbPair = (await subtle.generateKey(ECDSA, true, ['sign', 'verify'])) as CryptoKeyPair;
+  const fbSig = await subtle.sign(ECDSA_SHA256, fbPair.privateKey, msg);
+  assert.equal(u8(fbSig).length, 64);
+  const nativePub = await native.importKey(
+    'raw',
+    await subtle.exportKey('raw', fbPair.publicKey),
+    ECDSA,
+    false,
+    ['verify'],
+  );
+  assert.equal(await native.verify(ECDSA_SHA256, nativePub, fbSig, msg), true);
+
+  // Native signs → fallback verifies (cross-implementation acceptance).
+  const nativePair = (await native.generateKey(ECDSA, true, ['sign', 'verify'])) as CryptoKeyPair;
+  const nativeSig = await native.sign(ECDSA_SHA256, nativePair.privateKey, msg);
+  const fbPub = await subtle.importKey(
+    'raw',
+    await native.exportKey('raw', nativePair.publicKey),
+    ECDSA,
+    false,
+    ['verify'],
+  );
+  assert.equal(await subtle.verify(ECDSA_SHA256, fbPub, nativeSig, msg), true);
+
+  // Tampered message and tampered signature both fail closed.
+  assert.equal(
+    await subtle.verify(ECDSA_SHA256, fbPub, nativeSig, new TextEncoder().encode('other')),
+    false,
+  );
+  const bad = Uint8Array.from(u8(nativeSig));
+  bad[0] ^= 0x01;
+  assert.equal(await subtle.verify(ECDSA_SHA256, fbPub, bad, msg), false);
+});
+
+test('ECDSA JWK and raw export/import round-trip across implementations', async () => {
+  const fbPair = (await subtle.generateKey(ECDSA, true, ['sign', 'verify'])) as CryptoKeyPair;
+
+  // Private JWK: fallback → native import → sign → fallback verify.
+  const privJwk = await subtle.exportKey('jwk', fbPair.privateKey);
+  assert.equal(privJwk.kty, 'EC');
+  assert.equal(privJwk.crv, 'P-256');
+  assert.equal(typeof privJwk.d, 'string');
+  const nativePriv = await native.importKey('jwk', privJwk, ECDSA, false, ['sign']);
+  const msg = new TextEncoder().encode('cert body');
+  const sigFromNative = await native.sign(ECDSA_SHA256, nativePriv, msg);
+  assert.equal(await subtle.verify(ECDSA_SHA256, fbPair.publicKey, sigFromNative, msg), true);
+
+  // Public JWK: native export → fallback import → verify native signature.
+  const nativePair = (await native.generateKey(ECDSA, true, ['sign', 'verify'])) as CryptoKeyPair;
+  const pubJwk = await native.exportKey('jwk', nativePair.publicKey);
+  const fbPub = await subtle.importKey('jwk', pubJwk, ECDSA, false, ['verify']);
+  const nativeSig = await native.sign(
+    ECDSA_SHA256,
+    nativePair.privateKey,
+    new TextEncoder().encode('x'),
+  );
+  assert.equal(
+    await subtle.verify(ECDSA_SHA256, fbPub, nativeSig, new TextEncoder().encode('x')),
+    true,
+  );
+
+  // Raw 65-byte public point matches in both directions.
+  const fbRaw = await subtle.exportKey('raw', fbPair.publicKey);
+  assert.equal(u8(fbRaw).length, 65);
+  const nativePubFromRaw = await native.importKey('raw', fbRaw, ECDSA, false, ['verify']);
+  const fbSig2 = await subtle.sign(ECDSA_SHA256, fbPair.privateKey, new TextEncoder().encode('x'));
+  assert.equal(
+    await native.verify(ECDSA_SHA256, nativePubFromRaw, fbSig2, new TextEncoder().encode('x')),
+    true,
+  );
+  const nativeRaw = await native.exportKey('raw', nativePair.publicKey);
+  const fbPubFromRaw = await subtle.importKey('raw', nativeRaw, ECDSA, true, ['verify']);
+  eq(await subtle.exportKey('raw', fbPubFromRaw), nativeRaw);
+});
+
+test('ECDSA rejects wrong usages, curves and hashes', async () => {
+  const pair = (await subtle.generateKey(ECDSA, true, ['sign', 'verify'])) as CryptoKeyPair;
+  await assert.rejects(() =>
+    subtle.sign({ name: 'ECDSA', hash: 'SHA-512' }, pair.privateKey, new Uint8Array([1])),
+  );
+  await assert.rejects(() =>
+    subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-384' }, true, ['sign']),
+  );
+  // An ECDH key cannot sign; an ECDSA key cannot derive.
+  const ecdh = await subtle.generateKey(ECDH, true, ['deriveBits']);
+  await assert.rejects(() => subtle.sign(ECDSA_SHA256, ecdh.privateKey, new Uint8Array([1])));
+  await assert.rejects(() =>
+    subtle.deriveBits({ name: 'ECDH', public: pair.publicKey }, pair.privateKey, 256),
+  );
+});
+
 test('installInsecureCrypto patches only what is missing', () => {
   const bare: { subtle?: unknown; randomUUID?: () => string } = {};
   installInsecureCrypto(bare);

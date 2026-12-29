@@ -82,6 +82,9 @@ export class OfflineMessageStore {
   // Hands every queued message to the recipient and removes them: a queued
   // message is delivered exactly once, in send order.
   takeFor(username: string): QueuedDm[] {
+    // Sweep first: a row older than the TTL must never be delivered, even
+    // if no enqueue happened recently enough to trigger the periodic sweep.
+    this.sweepExpired();
     const rows = this.#db
       .query(
         `SELECT id, from_user, from_username, to_user, to_username, ciphertext, iv, timestamp

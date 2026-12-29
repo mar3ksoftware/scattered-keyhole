@@ -141,6 +141,12 @@ decyduje, czy trwalosc jest w ogole dozwolona.
 - Kilka sesji naraz: kazde logowanie haslem i kazde powiazane urzadzenie
   pozostaje zalogowane rownolegle; Ustawienia -> Urzadzenia listuja je wszystkie
   z czasem ostatniej obecnosci i cofnieniem uprawnien dla kazdego z osobna.
+- Polaczenia telefoniczne przypisywane sa do jednej sesji: sygnalizacja
+  polaczen 1:1 i grupowych (offer/answer/ICE, czat w polaczeniu, podniesiona
+  reka) trafia wylacznie do kotwicowej sesji konta, wiec drugie powiazane
+  urzadzenie ani nie dzwoni na polaczenie, ktore konto ma juz otwarte, ani
+  nie moze do niego dolaczyc (ograniczenie v1; wiadomosci i wszystko inne
+  trafiaja na kazde urzadzenie).
 - Powiadomienia push sa opcjonalne i bez tresci: serwer moze wysylac wylacznie
   stala pare "Scattered Keyhole" / "New message" - bez nadawcy, bez rozmowy,
   bez tresci, bez licznikow. Build F-Droid/rozwojowy nie ma pushu w ogole
@@ -238,7 +244,10 @@ flutter run -t lib/main_play.dart   # push przez FCM
 
 Bez tego pliku - oraz w domyslnym punkcie wejscia `lib/main.dart` uzywanym
 przez buildy F-Droid i rozwojowe - aplikacja dziala wylacznie na WebSocket,
-a przelacznik push po prostu sie nie pojawia.
+a przelacznik push po prostu sie nie pojawia. Backend takze potrzebuje
+zmiennych uslugi FCM (`FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`,
+`FCM_PRIVATE_KEY` - patrz Konfiguracja), inaczej pushy sa po stronie
+serwera bezszelestnie odrzucane.
 
 ### Konfiguracja
 
@@ -251,6 +260,8 @@ Wszystkie ustawienia backendu w `backend/.env` (szablon: `backend/.env.example`)
 | `DB_PATH` | `chat.db` | Sciezka do SQLite |
 | `TLS_CERT_FILE` / `TLS_KEY_FILE` | nieustawione | Wlacza HTTPS (obie musza byc ustawione) |
 | `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | nieustawione | Wlacza SFU polaczen grupowych (LiveKit) |
+| `FCM_PROJECT_ID` / `FCM_CLIENT_EMAIL` / `FCM_PRIVATE_KEY` | nieustawione | Wlacza dostarczanie pushy (konto uslugi Firebase; wszystkie trzy razem, puste = wylaczone) |
+| `FCM_ENDPOINT` | nieustawione | Przekierowuje wymiane tokenow i wysylke FCM na host proxy/testowy |
 | `PERSISTENCE_ENABLED` | `false` | Glowny wlacznik pokojow trwalych |
 | `PERSISTENT_DEFAULT` | `false` | Domyslne dla nowych pokojow/DM-ow |
 | `ALLOW_DM_PERSISTENCE` | `false` | Pozwala DM-om byc trwalymi |
@@ -413,7 +424,7 @@ Co sie dzieje, gdy wiadomosc przychodzi, gdy odbiorca jest offline:
 | Grupa trwala, czlonek offline | Przechowywana z historia pokoju i odtwarzana przy ponownym dolaczeniu; czlonek offline dostaje push |
 | Grupa efemeryczna, czlonek offline | Nic nie jest kolejkowane i nic nie jest odtwarzane - czlonek po prostu pomija te wiadomosci |
 | Wyciszona rozmowa | Brak pushu |
-| Grupa tylko z wzmiankami | Push tylko przy wzmiance @ (wiadomosci prywatne zawsze pushuja) |
+| Grupa tylko z wzmiankami | Brak pushu dla grup tylko z wzmiankami (serwer nie widzi wzmianek E2EE); wiadomosci prywatne zawsze pushuja, chyba ze sa wyciszone |
 | Tresc pushu | Zawsze stala para "Scattered Keyhole" / "New message" - nigdy kto napisal ani co |
 | Urzadzenie cofniete lub wygasle | Natychmiast wyrzucone; jego pushy i przyszle logowania sa odrzucane |
 

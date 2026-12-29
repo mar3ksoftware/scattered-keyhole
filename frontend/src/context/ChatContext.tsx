@@ -1430,6 +1430,11 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     pendingDecryptsRef.current.clear();
     lastReceiptRef.current = {};
     teardownGroupCall();
+    // Item 14: revoke this socket's media token server-side BEFORE the
+    // disconnect — otherwise the bearer stays valid for the full TTL.
+    if (socketRef.current.connected) {
+      socketRef.current.emit(EVENTS.CLIENT.AUTH_LOGOUT, {});
+    }
     socketRef.current.disconnect();
     e2eeRef.current = new E2eeSession();
     e2eeRef.current.onKeyReady = handleKeyReady;
@@ -3223,6 +3228,10 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       // A rejected join only surfaces as this generic error — abort the
       // pending join rather than sticking on "Joining call…".
       groupCallRef.current?.serverError();
+      // Pairing flows also fail through this channel (invalid code, device
+      // cap, rate limit): surface it in the devices panel instead of
+      // polling until the pairing TTL expires.
+      devicesController.handleError(data.message);
     });
 
     // ── Tier-1 events ──

@@ -36,6 +36,7 @@ import { CONSTANTS, EVENTS, GroupId, UserId as makeUserId, SocketId } from './ty
 import type { UserDirectory } from './user-directory';
 import type { UserRegistry } from './user-registry';
 import {
+  validateAuthLogoutPayload,
   validateCallAnswerPayload,
   validateCallChatPayload,
   validateCallEndPayload,
@@ -265,6 +266,13 @@ export function createServer(
   const inviteCreateLimiters = new RateLimiterRegistry(10, 60_000);
   const joinLimiters = new RateLimiterRegistry(10, 60_000);
   const reportLimiters = new RateLimiterRegistry(5, 3_600_000);
+  // Pairing has its own per-IP budgets: `device:pair:status` polls on a
+  // 1.2s×5 then 6.5s backoff (≈9/min steady state) and used to share the
+  // 10/min join budget, so a second device behind the same NAT got limited
+  // out of an otherwise valid pairing. Accept stays one-shot but no longer
+  // competes with the poller either.
+  const pairingAcceptLimiters = new RateLimiterRegistry(10, 60_000);
+  const pairingPollLimiters = new RateLimiterRegistry(30, 60_000);
   // Per-boot salt for abuse-report hashes: rows are unlinkable across
   // restarts and useless outside this process.
   const abuseSalt = randomBytes(16).toString('base64url');
@@ -382,7 +390,7 @@ export function createServer(
         socket.emit(EVENTS.SERVER.GROUP_KICK_TALLY, tally);
       }
     }
-    socket.emit(EVENTS.SERVER.MEDIA_TOKEN, { token: mediaAuth.issue(userId) });
+    socket.emit(EVENTS.SERVER.MEDIA_TOKEN, { token: mediaAuth.issue(userId, String(socket.id)) });
 
     // DM timers have no snapshot event of their own: replay every entry
     // involving this user so a restarted client relearns its timers.
@@ -881,7 +889,10 @@ export function createServer(
       if (sender === undefined) return;
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
-      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_OFFER, {
+      // Item 14 decision 6: direct-target call signaling goes to the ANCHOR
+      // socket only — a second device of the account must not ring/answer a
+      // call it cannot join (documented v1 limitation).
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.CALL_OFFER, {
         from: sender.userId,
         fromUsername: sender.username,
         sdp: valResult.data.sdp,
@@ -901,7 +912,7 @@ export function createServer(
       if (sender === undefined) return;
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
-      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_ANSWER, {
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.CALL_ANSWER, {
         from: sender.userId,
         fromUsername: sender.username,
         sdp: valResult.data.sdp,
@@ -921,7 +932,7 @@ export function createServer(
       if (sender === undefined) return;
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
-      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_ICE, {
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.CALL_ICE, {
         from: sender.userId,
         fromUsername: sender.username,
         candidate: valResult.data.candidate,
@@ -941,7 +952,7 @@ export function createServer(
       if (sender === undefined) return;
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
-      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_END, {
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.CALL_END, {
         from: sender.userId,
         fromUsername: sender.username,
       });
@@ -960,7 +971,7 @@ export function createServer(
       if (sender === undefined) return;
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
-      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_REJECT, {
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.CALL_REJECT, {
         from: sender.userId,
         fromUsername: sender.username,
       });
@@ -2877,7 +2888,8 @@ export function createServer(
 
     socket.on(EVENTS.CLIENT.DEVICE_PAIR_ACCEPT, (payload) => {
       const ipKey = `ip:${String(socket.handshake.address ?? socket.id)}`;
-      if (!joinLimiters.check(ipKey).allowed) {
+      if (pairingAcceptLimiters.size > 20_000) pairingAcceptLimiters.destroy();
+      if (!pairingAcceptLimiters.check(ipKey).allowed) {
         socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
         return;
       }
@@ -2951,6 +2963,22 @@ export function createServer(
         socket.emit(EVENTS.SERVER.ERROR, { message: 'Invalid certificate' });
         return;
       }
+      // Conclude the in-memory session FIRST: a concurrent deny/TTL during
+      // the signature await must not leave an orphan linked row that no
+      // device ever received keys for. If the row write then fails, the
+      // secondary's login fails cleanly with unknown_device.
+      const approved = pairingBoard.markApproved(valResult.data.pairingId, {
+        cert: valResult.data.cert,
+        keyBlob: {
+          ciphertext: valResult.data.ciphertext,
+          iv: valResult.data.iv,
+        },
+        deviceId: pending.deviceId,
+      });
+      if (approved === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Pairing is not awaiting approval' });
+        return;
+      }
       const inserted = deviceStore.insertLinked({
         userId: String(session.userId),
         username: session.username,
@@ -2966,18 +2994,6 @@ export function createServer(
         socket.emit(EVENTS.SERVER.ERROR, {
           message: `Device limit reached (${CONSTANTS.MAX_LINKED_DEVICES} linked devices)`,
         });
-        return;
-      }
-      const approved = pairingBoard.markApproved(valResult.data.pairingId, {
-        cert: valResult.data.cert,
-        keyBlob: {
-          ciphertext: valResult.data.ciphertext,
-          iv: valResult.data.iv,
-        },
-        deviceId: pending.deviceId,
-      });
-      if (approved === undefined) {
-        socket.emit(EVENTS.SERVER.ERROR, { message: 'Pairing is not awaiting approval' });
         return;
       }
       for (const sid of userRegistry.getSocketIdsForUser(session.userId)) {
@@ -3019,7 +3035,8 @@ export function createServer(
 
     socket.on(EVENTS.CLIENT.DEVICE_PAIR_STATUS, (payload) => {
       const ipKey = `ip:${String(socket.handshake.address ?? socket.id)}`;
-      if (!joinLimiters.check(ipKey).allowed) {
+      if (pairingPollLimiters.size > 20_000) pairingPollLimiters.destroy();
+      if (!pairingPollLimiters.check(ipKey).allowed) {
         socket.emit(EVENTS.SERVER.ERROR, { message: 'Rate limit exceeded' });
         return;
       }
@@ -3196,6 +3213,17 @@ export function createServer(
       socket.emit(EVENTS.SERVER.PUSH_RESULT, ok ? { ok: true } : { ok: false, error: 'no_device' });
     });
 
+    // `auth:logout`: the client is about to disconnect on purpose — drop the
+    // media token issued to THIS socket so uploads stop immediately instead
+    // of lingering for the full TTL. Other devices keep their own tokens.
+    socket.on(EVENTS.CLIENT.AUTH_LOGOUT, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) return;
+      const valResult = validateAuthLogoutPayload(payload);
+      if (!valResult.success) return;
+      mediaAuth.revoke(String(socket.id));
+    });
+
     socket.on(EVENTS.CLIENT.GROUP_CALL_JOIN, (payload) => {
       const rlResult = rateLimiters.check(socket.id);
       if (!rlResult.allowed) {
@@ -3343,7 +3371,7 @@ export function createServer(
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
 
-      io.to(String(target.userId)).emit(EVENTS.SERVER.GROUP_CALL_OFFER, {
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.GROUP_CALL_OFFER, {
         groupId: String(groupId),
         from: sender.userId,
         fromUsername: sender.username,
@@ -3381,7 +3409,7 @@ export function createServer(
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
 
-      io.to(String(target.userId)).emit(EVENTS.SERVER.GROUP_CALL_ANSWER, {
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.GROUP_CALL_ANSWER, {
         groupId: String(groupId),
         from: sender.userId,
         fromUsername: sender.username,
@@ -3419,7 +3447,7 @@ export function createServer(
       const target = userRegistry.getUserByUsername(valResult.data.to);
       if (target === undefined) return;
 
-      io.to(String(target.userId)).emit(EVENTS.SERVER.GROUP_CALL_ICE, {
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.GROUP_CALL_ICE, {
         groupId: String(groupId),
         from: sender.userId,
         fromUsername: sender.username,
@@ -3522,7 +3550,7 @@ export function createServer(
       // Echo to the sender so both sides render from the same event; an
       // offline target simply has no socket in the room and never receives
       // it — nothing is persisted anywhere.
-      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_CHAT, relay);
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.CALL_CHAT, relay);
       socket.emit(EVENTS.SERVER.CALL_CHAT, relay);
     });
 
@@ -3581,7 +3609,7 @@ export function createServer(
         fromUsername: sender.username,
         raised: valResult.data.raised,
       };
-      io.to(String(target.userId)).emit(EVENTS.SERVER.CALL_HAND, relay);
+      io.to(String(target.socketId)).emit(EVENTS.SERVER.CALL_HAND, relay);
       socket.emit(EVENTS.SERVER.CALL_HAND, relay);
     });
 

@@ -1250,6 +1250,34 @@ describe('Socket.io Server', () => {
     expect(secondToken).not.toBe(firstToken);
   });
 
+  test('34b: auth:logout revokes only the emitting socket media token', async () => {
+    const alice = createClient(port);
+    clients.push(alice);
+    await connect(alice);
+    const aliceTokenPromise = waitEvent<MediaTokenPayload>(alice, EVENTS.SERVER.MEDIA_TOKEN);
+    await join(alice, 'logoutalice');
+    const aliceToken = (await aliceTokenPromise).token;
+
+    const bob = createClient(port);
+    clients.push(bob);
+    await connect(bob);
+    const bobTokenPromise = waitEvent<MediaTokenPayload>(bob, EVENTS.SERVER.MEDIA_TOKEN);
+    await join(bob, 'logoutbob');
+    const bobToken = (await bobTokenPromise).token;
+
+    const aliceIdentity = mediaAuth.verify(aliceToken);
+    const bobIdentity = mediaAuth.verify(bobToken);
+    expect(aliceIdentity?.userId).toBeTruthy();
+    expect(bobIdentity?.userId).toBeTruthy();
+
+    alice.emit(EVENTS.CLIENT.AUTH_LOGOUT, {});
+    await delay(80);
+
+    // The emitting socket's token is dead; the other device keeps theirs.
+    expect(mediaAuth.verify(aliceToken)).toBeUndefined();
+    expect(mediaAuth.verify(bobToken)).toEqual(bobIdentity);
+  });
+
   test('35: activity from a joined socket broadcasts presence:update', async () => {
     const alice = createClient(port);
     clients.push(alice);

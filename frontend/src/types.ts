@@ -928,6 +928,9 @@ export type PushSetPayload = {
   readonly enabled: boolean;
 };
 
+// `auth:logout` — empty strict body: revoke this socket's media token.
+export type AuthLogoutPayload = Record<string, never>;
+
 export type PushResultPayload = {
   readonly ok: boolean;
   readonly error?: string;
@@ -1085,6 +1088,7 @@ export type ClientToServerEvents = {
   'device:login': (payload: DeviceLoginPayload) => void;
   'push:register': (payload: PushRegisterPayload) => void;
   'push:set': (payload: PushSetPayload) => void;
+  'auth:logout': (payload: AuthLogoutPayload) => void;
 };
 
 export type ServerToClientEvents = {
@@ -1272,6 +1276,7 @@ export const EVENTS = {
     DEVICE_LOGIN: 'device:login',
     PUSH_REGISTER: 'push:register',
     PUSH_SET: 'push:set',
+    AUTH_LOGOUT: 'auth:logout',
   },
   SERVER: {
     USER_JOINED: 'user:joined',

@@ -134,6 +134,11 @@ persistence is allowed at all.
 - Several sessions at once: every password login and every linked device
   stays signed in together; Settings → Devices lists them all with
   last-seen times and per-device revoke.
+- Calls are anchored to one session: 1:1 and group call signaling
+  (offer/answer/ICE, in-call chat, raise hand) reaches only the account's
+  anchor session, so a second linked device neither rings for nor can
+  join a call the account already has open (v1 limitation; messages and
+  everything else reach every device).
 - Push notifications are opt-in and zero-content: the server can only
   ever send the fixed pair "Scattered Keyhole" / "New message" — no
   sender, no conversation, no content, no counts. The F-Droid/development
@@ -241,7 +246,9 @@ flutter run -t lib/main_play.dart   # FCM push enabled
 
 Without that file — and in the default `lib/main.dart` entry point used by
 F-Droid and development builds — the app runs WebSocket-only and the push
-toggle simply does not appear.
+toggle simply does not appear. The backend also needs the FCM service
+account variables (`FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`
+— see Configuration) or pushes are silently dropped server-side.
 
 ### Configuration
 
@@ -254,6 +261,8 @@ All backend settings live in `backend/.env` (see `backend/.env.example`).
 | `DB_PATH` | `chat.db` | SQLite database path |
 | `TLS_CERT_FILE` / `TLS_KEY_FILE` | unset | Enable HTTPS (both must be set) |
 | `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | unset | Enable SFU group calls (LiveKit) |
+| `FCM_PROJECT_ID` / `FCM_CLIENT_EMAIL` / `FCM_PRIVATE_KEY` | unset | Enable push delivery (Firebase service account; all three required, blank = disabled) |
+| `FCM_ENDPOINT` | unset | Redirect FCM token exchange + send to a proxy/test host |
 | `PERSISTENCE_ENABLED` | `false` | Master switch for persistent rooms |
 | `PERSISTENT_DEFAULT` | `false` | Default for new rooms/DMs |
 | `ALLOW_DM_PERSISTENCE` | `false` | Allow DMs to persist |
@@ -413,7 +422,7 @@ What happens when a message arrives while the recipient is away:
 | Persistent group, member offline | Stored with the room history and replayed on rejoin; an offline member gets a push |
 | Ephemeral group, member offline | Nothing is queued and nothing is replayed — the member simply misses those messages |
 | Muted conversation | No push |
-| Group with "mentions only" | Push only when you are @mentioned (DMs always push) |
+| Group with "mentions only" | No push for mention-only groups (the server cannot see E2EE mentions); DMs always push unless muted |
 | Push content | Always the fixed pair "Scattered Keyhole" / "New message" — never who wrote or what |
 | Revoked or expired device | Kicked immediately; its pushes and future logins are rejected |
 
