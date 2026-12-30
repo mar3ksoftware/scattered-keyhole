@@ -2963,6 +2963,23 @@ export function createServer(
         socket.emit(EVENTS.SERVER.ERROR, { message: 'Invalid certificate' });
         return;
       }
+      // Device-cap pre-flight BEFORE concluding the session: with the
+      // session-first order below, an insertLinked('limit') failure would
+      // leave the secondary with approved keys but no row (bogus
+      // unknown_device on login). Mirrors insertLinked's own rule (an
+      // existing row for the same deviceId may still upsert) and runs
+      // synchronously into the insert, so the limit cannot be hit after
+      // markApproved.
+      const existingRow = deviceStore.get(String(session.userId), pending.deviceId);
+      if (
+        existingRow === undefined &&
+        deviceStore.countActiveLinked(String(session.userId)) >= CONSTANTS.MAX_LINKED_DEVICES
+      ) {
+        socket.emit(EVENTS.SERVER.ERROR, {
+          message: `Device limit reached (${CONSTANTS.MAX_LINKED_DEVICES} linked devices)`,
+        });
+        return;
+      }
       // Conclude the in-memory session FIRST: a concurrent deny/TTL during
       // the signature await must not leave an orphan linked row that no
       // device ever received keys for. If the row write then fails, the

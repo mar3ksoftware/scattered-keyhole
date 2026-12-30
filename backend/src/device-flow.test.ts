@@ -829,6 +829,35 @@ describe('pairing rejections', () => {
       CONSTANTS.MAX_LINKED_DEVICES,
     );
 
+    // The pre-flight runs BEFORE markApproved, so the pairing session is
+    // still pending: freeing a slot lets the SAME approval succeed instead
+    // of stranding the secondary with approved keys but no row (which used
+    // to surface as a bogus unknown_device "revoked or expired" on login).
+    const linked = harnessB.deviceStore
+      .list(String(self.userId))
+      .filter((r) => r.kind === 'linked' && !r.revoked);
+    expect(linked.length).toBe(CONSTANTS.MAX_LINKED_DEVICES);
+    const victim = linked[0];
+    if (victim === undefined) {
+      throw new Error('expected an active linked row to revoke');
+    }
+    harnessB.deviceStore.revoke(String(self.userId), victim.deviceId);
+    const retryApprovedP = waitEvent<DevicePairApprovedPayload>(
+      approver,
+      EVENTS.SERVER.DEVICE_PAIR_APPROVED,
+    );
+    approver.emit(EVENTS.CLIENT.DEVICE_PAIR_APPROVE, {
+      pairingId: created.pairingId,
+      cert,
+      sig: await signEc(signPriv, cert),
+      ciphertext: 'a2V5YmxvYg==',
+      iv: 'aXY=',
+    });
+    await retryApprovedP;
+    expect(harnessB.deviceStore.countActiveLinked(String(self.userId))).toBe(
+      CONSTANTS.MAX_LINKED_DEVICES,
+    );
+
     approver.disconnect();
     secondary.disconnect();
   });
