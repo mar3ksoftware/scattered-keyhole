@@ -8,7 +8,7 @@ import { CONSTANTS } from '../types';
 import { EmojiPicker } from './EmojiPicker';
 
 type MessageInputProps = {
-  readonly onSend: (text: string, reply: ReplyRef | null) => Promise<boolean>;
+  readonly onSend: (text: string, reply: ReplyRef | null, burnSeconds?: number) => Promise<boolean>;
   // Item 11.1: the composer stages 1–10 files plus an optional caption and
   // hands the whole batch over in one call.
   readonly onAttach: (files: readonly File[], caption: string) => Promise<boolean>;
@@ -29,6 +29,9 @@ type MessageInputProps = {
   readonly mentionSuggestions?: readonly string[] | undefined;
   readonly onTyping: () => void;
   readonly onStopTyping: () => void;
+  // Item 15.1: show the burn-on-read control (DM conversations only — the
+  // group redact gate does not allow a non-author burn in v1).
+  readonly burnEnabled?: boolean;
 };
 
 const MAX_POLL_OPTIONS = 10;
@@ -37,6 +40,15 @@ const MAX_POLL_QUESTION = 200;
 const MAX_POLL_OPTION = 60;
 // Voice cap: the recorder stops and sends itself at this point (C6).
 const MAX_VOICE_SECONDS = 300;
+
+// Item 15.1 burn-on-read delays (seconds). The picker offers a fixed set;
+// the envelope accepts any integer 1..3600 (drop-never-reject on parse).
+const BURN_DELAYS: readonly { readonly seconds: number; readonly label: string }[] = [
+  { seconds: 5, label: '5 seconds' },
+  { seconds: 30, label: '30 seconds' },
+  { seconds: 120, label: '2 minutes' },
+  { seconds: 3600, label: '1 hour' },
+];
 
 // The caret sits inside an `@…` token when the text right before it starts
 // with `@` at a word boundary.
@@ -60,6 +72,7 @@ export function MessageInput({
   mentionSuggestions,
   onTyping,
   onStopTyping,
+  burnEnabled = false,
 }: MessageInputProps) {
   const { displayNameOf } = useChat();
   const [text, setText] = useState('');
@@ -98,6 +111,13 @@ export function MessageInput({
   const recordTickRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const autoStopRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSendRef = useRef(false);
+
+  // ── Burn on read (item 15.1) ──
+  // One-shot per message: armed delay rides the outgoing envelope, then
+  // resets after a successful send.
+  const [burnSeconds, setBurnSeconds] = useState<number | null>(null);
+  const [burnMenuOpen, setBurnMenuOpen] = useState(false);
+  const burnRootRef = useRef<HTMLDivElement>(null);
 
   const suggestions = useMemo(() => {
     if (mentionSuggestions === undefined) return [];
@@ -146,11 +166,14 @@ export function MessageInput({
     setIsSending(true);
     setSendError(null);
     try {
-      const sent = await onSend(trimmed, reply);
+      const sent = await onSend(trimmed, reply, burnSeconds ?? undefined);
       if (sent) {
         setText('');
         onClearReply();
         onStopTyping();
+        // One-shot: the next message starts unburned.
+        setBurnSeconds(null);
+        setBurnMenuOpen(false);
       } else {
         setSendError('Message not sent. Please try again.');
       }
@@ -159,7 +182,7 @@ export function MessageInput({
     } finally {
       setIsSending(false);
     }
-  }, [text, disabled, isSending, onSend, reply, onClearReply, onStopTyping]);
+  }, [text, disabled, isSending, onSend, reply, burnSeconds, onClearReply, onStopTyping]);
 
   const handleAttach = useCallback(
     async (files: readonly File[], caption: string) => {
@@ -452,6 +475,25 @@ export function MessageInput({
   );
 
   const isDisabled = disabled || isSending || text.trim().length === 0;
+
+  // Close the burn delay menu on a click (or Escape) outside it.
+  useEffect(() => {
+    if (!burnMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (burnRootRef.current !== null && !burnRootRef.current.contains(event.target as Node)) {
+        setBurnMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') setBurnMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [burnMenuOpen]);
 
   return (
     <div className="flex flex-col gap-1 p-4 border-t border-zinc-200/50 dark:border-zinc-800/50">
@@ -839,6 +881,81 @@ export function MessageInput({
               <path d="M12 19v3" />
             </svg>
           </button>
+          {burnEnabled && (
+            <div ref={burnRootRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setBurnMenuOpen((open) => !open)}
+                disabled={disabled || isSending}
+                aria-label="Burn after reading"
+                aria-expanded={burnMenuOpen}
+                title="Burn after reading"
+                className={`transition-colors p-2 disabled:opacity-50 ${
+                  burnSeconds !== null
+                    ? 'text-rose-400 hover:text-rose-300'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-800 dark:text-zinc-200'
+                }`}
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill={burnSeconds !== null ? 'currentColor' : 'none'}
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
+                </svg>
+              </button>
+              {burnMenuOpen && (
+                <ul
+                  aria-label="Burn after reading delay"
+                  className="absolute bottom-full left-0 z-40 mb-2 w-40 rounded-lg border border-zinc-300/70 dark:border-zinc-700/70 bg-zinc-50 dark:bg-zinc-900 p-1 shadow-xl"
+                >
+                  <li key="off">
+                    <button
+                      type="button"
+                      aria-pressed={burnSeconds === null}
+                      onClick={() => {
+                        setBurnSeconds(null);
+                        setBurnMenuOpen(false);
+                      }}
+                      className={`w-full rounded-md px-3 py-1.5 text-left text-sm transition-colors ${
+                        burnSeconds === null
+                          ? 'bg-indigo-600/30 text-indigo-200'
+                          : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/70 dark:bg-zinc-800/70'
+                      }`}
+                    >
+                      Off
+                    </button>
+                  </li>
+                  {BURN_DELAYS.map((delay) => (
+                    <li key={delay.seconds}>
+                      <button
+                        type="button"
+                        aria-pressed={burnSeconds === delay.seconds}
+                        onClick={() => {
+                          setBurnSeconds(delay.seconds);
+                          setBurnMenuOpen(false);
+                        }}
+                        className={`w-full rounded-md px-3 py-1.5 text-left text-sm transition-colors ${
+                          burnSeconds === delay.seconds
+                            ? 'bg-indigo-600/30 text-indigo-200'
+                            : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/70 dark:bg-zinc-800/70'
+                        }`}
+                      >
+                        {delay.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <EmojiPicker onEmojiSelect={handleEmojiSelect} />
           <div className="relative flex-1">
             <input

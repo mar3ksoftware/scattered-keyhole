@@ -123,3 +123,43 @@ test('media envelope: a bad cap/al drops the key but keeps the message', () => {
   if (badCap.kind !== 'media') return;
   assert.equal(badCap.cap, undefined);
 });
+
+// ── Item 15.1: burn-on-read (`burn` inside the encrypted envelope) ─────
+
+test('burn: a valid delay rides the text envelope and survives parse', () => {
+  const parsed = parseEnvelope(wrapTextEnvelope('hi', null, undefined, 30));
+  assert.equal(parsed.kind, 'text');
+  if (parsed.kind !== 'text') return;
+  assert.equal(parsed.burnSeconds, 30);
+
+  // The bounds themselves are valid endpoints.
+  assert.equal(burnSecondsOf(parseEnvelope(wrapTextEnvelope('a', null, undefined, 1))), 1);
+  assert.equal(burnSecondsOf(parseEnvelope(wrapTextEnvelope('a', null, undefined, 3600))), 3600);
+});
+
+test('burn matrix: junk burns nothing but still renders (drop-never-reject)', () => {
+  for (const bad of [0, -5, 3601, 2.5, Number.NaN, '30', null, {}]) {
+    const parsed = parseEnvelope(JSON.stringify({ t: 'text', b: 'hi', burn: bad }));
+    assert.equal(parsed.kind, 'text', `${String(bad)} should still render`);
+    if (parsed.kind !== 'text') return;
+    assert.equal(parsed.burnSeconds, undefined, `${String(bad)} should drop the field`);
+  }
+});
+
+test('burn: absent burn parses to no field, and wrap omits out-of-range values', () => {
+  assert.equal(burnSecondsOf(parseEnvelope(wrapTextEnvelope('hi'))), undefined);
+
+  // Wrap-side bounds: invalid caller values are omitted, never thrown —
+  // a bad caller still sends the message (it simply never burns).
+  for (const bad of [0, -1, 3601, 2.5]) {
+    const fields = JSON.parse(wrapTextEnvelope('x', null, undefined, bad)) as Record<
+      string,
+      unknown
+    >;
+    assert.equal('burn' in fields, false, `${String(bad)} must not be wrapped`);
+  }
+});
+
+function burnSecondsOf(parsed: ReturnType<typeof parseEnvelope>): number | undefined {
+  return parsed.kind === 'text' ? parsed.burnSeconds : undefined;
+}

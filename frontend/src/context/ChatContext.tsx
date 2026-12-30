@@ -694,12 +694,21 @@ function bodyOfPlaintext(
   readonly mediaAlbum?: readonly MediaDescriptor[];
   readonly poll: DecryptedMessage['poll'];
   readonly expiresAt: number | null;
+  readonly burnSeconds: number | null;
   readonly isSystem: boolean;
 } {
   // Poll questions stay out of `body` on purpose: unread/mention parsing
   // never sees them (C5), and the reply excerpt reads `poll.question`.
   if (decryptionFailed) {
-    return { body: '', reply: null, media: null, poll: null, expiresAt: null, isSystem: false };
+    return {
+      body: '',
+      reply: null,
+      media: null,
+      poll: null,
+      expiresAt: null,
+      burnSeconds: null,
+      isSystem: false,
+    };
   }
   const parsed = parseEnvelope(plaintext);
   if (parsed.kind === 'media') {
@@ -711,6 +720,7 @@ function bodyOfPlaintext(
       ...(parsed.al !== undefined ? { mediaAlbum: parsed.al } : {}),
       poll: null,
       expiresAt: parsed.expiresAt,
+      burnSeconds: null,
       isSystem: false,
     };
   }
@@ -721,6 +731,7 @@ function bodyOfPlaintext(
       media: null,
       poll: null,
       expiresAt: parsed.expiresAt,
+      burnSeconds: parsed.burnSeconds ?? null,
       isSystem: false,
     };
   }
@@ -731,6 +742,7 @@ function bodyOfPlaintext(
       media: null,
       poll: parsed.poll,
       expiresAt: parsed.expiresAt,
+      burnSeconds: null,
       isSystem: false,
     };
   }
@@ -741,13 +753,22 @@ function bodyOfPlaintext(
       media: null,
       poll: null,
       expiresAt: parsed.expiresAt,
+      burnSeconds: null,
       isSystem: true,
     };
   }
   if (parsed.kind === 'avatar') {
     // Avatar envelopes are diverted before this ever runs; the branch keeps
     // the mapping total so a stray one renders as an empty bubble, not JSON.
-    return { body: '', reply: null, media: null, poll: null, expiresAt: null, isSystem: false };
+    return {
+      body: '',
+      reply: null,
+      media: null,
+      poll: null,
+      expiresAt: null,
+      burnSeconds: null,
+      isSystem: false,
+    };
   }
   return {
     body: parsed.text,
@@ -755,6 +776,7 @@ function bodyOfPlaintext(
     media: null,
     poll: null,
     expiresAt: parsed.expiresAt,
+    burnSeconds: null,
     isSystem: false,
   };
 }
@@ -786,6 +808,8 @@ function buildDecryptedMessage(
     poll: unwrapped.poll,
     // `expiresAt` is optional: absent when the envelope carried no valid `exp`.
     ...(unwrapped.expiresAt !== null ? { expiresAt: unwrapped.expiresAt } : {}),
+    // Item 15.1: optional burn-on-read delay; absent when no valid `burn`.
+    ...(unwrapped.burnSeconds !== null ? { burnSeconds: unwrapped.burnSeconds } : {}),
     ...(unwrapped.isSystem ? { isSystem: true } : {}),
   };
 }
@@ -885,6 +909,7 @@ export type ChatContextValue = {
     toUsername: string,
     body: string,
     reply?: ReplyRef | null,
+    burnSeconds?: number,
   ) => Promise<boolean>;
   readonly sendMediaMessage: (
     toUsername: string,
@@ -979,6 +1004,14 @@ export type ChatContextValue = {
   readonly promoteMember: (groupId: string, username: string) => void;
   readonly demoteMember: (groupId: string, username: string) => void;
   readonly redactMessage: (target: ConversationTarget, targetId: string) => void;
+  // Item 15.1: start the burn-on-read countdown for an incoming message.
+  // Idempotent per message id — the clock starts on first render and never
+  // restarts on re-render or remount.
+  readonly startBurnCountdown: (
+    target: ConversationTarget,
+    messageId: string,
+    seconds: number,
+  ) => void;
   // ── Item 12: invites, roles, announce, report, block ──
   readonly createInvite: (
     groupId: string,
@@ -1739,16 +1772,22 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
   );
 
   // Text sends always go out as a v2 envelope; media keeps its own descriptor.
-  // A live conversation timer stamps `exp` at wrap time (spec C).
+  // A live conversation timer stamps `exp` at wrap time (spec C). `burnSeconds`
+  // (item 15.1) stamps `burn` inside the envelope — server never sees it.
   const sendMessage = useCallback(
-    (toUsername: string, body: string, reply?: ReplyRef | null): Promise<boolean> => {
+    (
+      toUsername: string,
+      body: string,
+      reply?: ReplyRef | null,
+      burnSeconds?: number,
+    ): Promise<boolean> => {
       // Item 12.4: outbound DM to a blocked user is refused client-side.
       if (isBlocked(toUsername, stateRef.current.blocked)) {
         showError(`You blocked ${toUsername}. Unblock them in Settings to message again.`);
         return Promise.resolve(false);
       }
       const exp = expForTimer(timerSecondsFor({ kind: 'dm', username: toUsername }), Date.now());
-      return sendEncrypted(toUsername, wrapTextEnvelope(body, reply ?? null, exp));
+      return sendEncrypted(toUsername, wrapTextEnvelope(body, reply ?? null, exp, burnSeconds));
     },
     [sendEncrypted, showError, timerSecondsFor],
   );
@@ -2370,12 +2409,63 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     if (next !== null) dispatch({ type: 'SET_BLOCKED', payload: next });
   }, []);
 
-  const redactMessage = useCallback((target: ConversationTarget, targetId: string) => {
-    socketRef.current.emit(EVENTS.CLIENT.MESSAGE_REDACT, {
-      ...scopePayload(target),
-      targetId,
-    });
-  }, []);
+  const redactMessage = useCallback(
+    (target: ConversationTarget, targetId: string) => {
+      // Optimistic apply mirrors deleteMessage: the UI redacts instantly and
+      // rolls back if the relay rejects (the server also echoes MESSAGE_DELETED
+      // back to the actor, but the handler is idempotent on `deleted`).
+      enqueueOp(() => dispatch({ type: 'DELETE_MESSAGE', payload: { targetId, deleted: false } }));
+      dispatch({ type: 'DELETE_MESSAGE', payload: { targetId, deleted: true } });
+      socketRef.current.emit(EVENTS.CLIENT.MESSAGE_REDACT, {
+        ...scopePayload(target),
+        targetId,
+      });
+    },
+    [enqueueOp],
+  );
+
+  // ── Item 15.1: burn-on-read countdowns ──
+  // Deadlines live in a ref map keyed by message id so re-renders and
+  // remounts never restart the clock: the timer starts on the message's
+  // first render and fires exactly once. At expiry the local copy redacts
+  // and the existing message:redact event syncs the peer (tombstone +
+  // live broadcast).
+  const burnTimersRef = useRef(
+    new Map<
+      string,
+      { readonly timer: ReturnType<typeof setTimeout>; readonly target: ConversationTarget }
+    >(),
+  );
+
+  const startBurnCountdown = useCallback(
+    (target: ConversationTarget, messageId: string, seconds: number) => {
+      const map = burnTimersRef.current;
+      if (map.has(messageId)) return;
+      const timer = setTimeout(() => {
+        map.delete(messageId);
+        const snapshot = stateRef.current;
+        const hit =
+          snapshot.messages.find((m) => m.id === messageId) ??
+          snapshot.groupMessages.find((m) => m.id === messageId);
+        // Already gone (tombstoned by the peer or purged) → nothing to burn.
+        if (hit === undefined || hit.deleted) return;
+        redactMessage(target, messageId);
+      }, seconds * 1000);
+      map.set(messageId, { timer, target });
+    },
+    [redactMessage],
+  );
+
+  // Drop every pending burn timer when the provider unmounts (logout /
+  // teardown): a stale timer must never redact after the session is gone.
+  useEffect(
+    () => () => {
+      const map = burnTimersRef.current;
+      for (const entry of map.values()) clearTimeout(entry.timer);
+      map.clear();
+    },
+    [],
+  );
 
   // Optimistic pin/unpin (spec B): apply locally, roll back if the server
   // rejects with message_rejected. A pin never leaves the client when the
@@ -3310,7 +3400,11 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
         payload.groupId !== undefined ? stateRef.current.groupMessages : stateRef.current.messages;
       const original = list.find((m) => m.id === payload.targetId);
       if (original === undefined) return;
-      if (original.fromUsername !== payload.fromUsername) return;
+      // Item 15.1: no actor-vs-author check — the relay authorizes every
+      // redact (author/moderator in groups, either participant in a DM), so
+      // a peer- or moderator-actor broadcast is legitimate by construction.
+      // The old author-match guard swallowed those (and never updated the
+      // originator, who is excluded from the fan-out). Idempotence only:
       if (original.deleted) return;
       dispatch({
         type: 'DELETE_MESSAGE',
@@ -3708,6 +3802,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     promoteMember,
     demoteMember,
     redactMessage,
+    startBurnCountdown,
     startCall,
     acceptCall,
     rejectCall,

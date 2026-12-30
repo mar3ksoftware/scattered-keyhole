@@ -111,6 +111,9 @@ export type ParsedEnvelope =
       readonly body: string;
       readonly reply: ReplyRef | null;
       readonly expiresAt: number | null;
+      // Item 15.1: burn-on-read delay (seconds) when the envelope carried a
+      // valid `burn`; absent otherwise. Rides inside the ciphertext.
+      readonly burnSeconds?: number;
     }
   | { readonly kind: 'poll'; readonly poll: PollDefinition; readonly expiresAt: number | null }
   | { readonly kind: 'system'; readonly text: string; readonly expiresAt: number | null }
@@ -141,6 +144,10 @@ export type DecryptedMessage = {
   readonly expiresAt?: number;
   // Tier-4 E: system control message (rendered centered/muted).
   readonly isSystem?: boolean;
+  // Item 15.1: burn-on-read delay (seconds); present only when the envelope
+  // carried a valid `burn`. Incoming messages start a countdown on first
+  // render; the flag itself never leaves the ciphertext.
+  readonly burnSeconds?: number;
 };
 
 // ── Media types ──
