@@ -42,15 +42,26 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [displayName, setDisplayName] = useState('');
   const [status, setStatus] = useState('');
 
+  // Refresh the profile fields when the modal is open and state changed —
+  // but do NOT touch the active tab here: a login/profile update landing
+  // mid-flow (e.g. device:login_success after pairing approval) used to
+  // bounce the user back to Account and unmount the Devices panel,
+  // swallowing the "Device linked" confirmation.
   useEffect(() => {
     if (isOpen && user !== null) {
       const profile = profiles[user.username];
       setDisplayName(profile?.displayName ?? user.username);
       setStatus(profile?.status ?? '');
+    }
+  }, [isOpen, user, profiles]);
+
+  // Tab + search reset belongs to the open transition only.
+  useEffect(() => {
+    if (isOpen) {
       setTab('account');
       setSearch('');
     }
-  }, [isOpen, user, profiles]);
+  }, [isOpen]);
 
   const handleSaveProfile = useCallback(() => {
     if (user === null) return;

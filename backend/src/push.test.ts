@@ -359,7 +359,11 @@ describe('providerFromEnv', () => {
     // `FCM_PRIVATE_KEY=` left in .env must not build a client that can
     // never authenticate — fall back to noop.
     const blank = providerFromEnv(
-      { FCM_PROJECT_ID: 'p', FCM_CLIENT_EMAIL: 'e@p.iam.gserviceaccount.com', FCM_PRIVATE_KEY: '  ' },
+      {
+        FCM_PROJECT_ID: 'p',
+        FCM_CLIENT_EMAIL: 'e@p.iam.gserviceaccount.com',
+        FCM_PRIVATE_KEY: '  ',
+      },
       logger,
     );
     expect(blank.name).toBe('noop');

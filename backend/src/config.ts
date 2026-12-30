@@ -153,7 +153,11 @@ function createConfig(env: typeof process.env = process.env): Config {
   const persistentDefault = parseBool(persistentDefaultRaw, false);
   const allowDmPersistence = parseBool(allowDmPersistenceRaw, false);
   const allowGroupPersistence = parseBool(allowGroupPersistenceRaw, persistenceEnabled);
-  const maxMessagesPerRoom = parseNonNegativeInt(maxMessagesPerRoomRaw, 10000, 'MAX_MESSAGES_PER_ROOM');
+  const maxMessagesPerRoom = parseNonNegativeInt(
+    maxMessagesPerRoomRaw,
+    10000,
+    'MAX_MESSAGES_PER_ROOM',
+  );
   const maxMediaBytesTotal = parseNonNegativeInt(
     maxMediaBytesTotalRaw,
     CONSTANTS.MAX_MEDIA_TOTAL_BYTES,
