@@ -373,13 +373,11 @@ describe('PairingBoard', () => {
     expect(board.get(fourth.pairingId)).toBeDefined();
     expect(board.get(other.pairingId)).toBeDefined();
     // The evicted code no longer binds a device.
-    expect(
-      board.acceptByCode(first.code, { name: 'x', encPub: 'e', sigPub: 's' }),
-    ).toBeUndefined();
+    expect(board.acceptByCode(first.code, { name: 'x', encPub: 'e', sigPub: 's' })).toBeUndefined();
     // The newest code still works.
-    expect(
-      board.acceptByCode(fourth.code, { name: 'y', encPub: 'e2', sigPub: 's2' })?.state,
-    ).toBe('accepted');
+    expect(board.acceptByCode(fourth.code, { name: 'y', encPub: 'e2', sigPub: 's2' })?.state).toBe(
+      'accepted',
+    );
   });
 });
 
