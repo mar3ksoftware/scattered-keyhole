@@ -108,7 +108,7 @@ void main() {
 
     // ── Item 15.1: burn-on-read ─────────────────────────────────────────
 
-    testWidgets('incoming burn messages carry the flame chip, own do not',
+    testWidgets('burn messages carry the flame chip, tombstones do not',
         (tester) async {
       final timestamp = DateTime(2026, 3, 5, 14, 7).millisecondsSinceEpoch;
       await tester.pumpWidget(
@@ -142,8 +142,8 @@ void main() {
         ),
       );
 
-      // Only the live incoming burn message shows the chip.
-      expect(find.text('🔥'), findsOneWidget);
+      // Live burn messages show the chip (own and incoming); tombstones drop it.
+      expect(find.text('🔥'), findsNWidgets(2));
     });
   });
 

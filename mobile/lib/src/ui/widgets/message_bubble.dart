@@ -600,7 +600,10 @@ class MessageBubble extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (burnSeconds != null && !isOwn && !deleted)
+          // Item 15.1: the flame marks any live burn message (own or
+          // incoming) — the sender sees that it will burn, the recipient
+          // that it burns on view. Tombstones drop the chip.
+          if (burnSeconds != null && !deleted)
             const Padding(
               padding: EdgeInsets.only(right: 4),
               child: Text(
