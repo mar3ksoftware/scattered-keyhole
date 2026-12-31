@@ -30,6 +30,7 @@ class MessageView {
     this.edited = false,
     this.deleted = false,
     this.isSystem = false,
+    this.burnSeconds,
   });
 
   factory MessageView.fromPrivate(DecryptedMessage message) {
@@ -49,6 +50,7 @@ class MessageView {
       edited: message.edited,
       deleted: message.deleted,
       isSystem: message.isSystem,
+      burnSeconds: message.burnSeconds,
     );
   }
 
@@ -119,6 +121,10 @@ class MessageView {
   /// Tier-4 system control message (rendered centered/muted).
   final bool isSystem;
 
+  /// Item 15.1: burn-on-read delay in seconds (DM incoming only); null
+  /// when the message carries no valid `burn`.
+  final int? burnSeconds;
+
   /// Body as rendered: the envelope body when known, the raw payload else.
   String get displayText => body ?? text;
 }
@@ -158,6 +164,7 @@ class MessageBubble extends StatelessWidget {
     this.edited = false,
     this.deleted = false,
     this.isSystem = false,
+    this.burnSeconds,
     this.reactions,
     this.readState = MessageReadState.none,
     this.segments,
@@ -201,6 +208,7 @@ class MessageBubble extends StatelessWidget {
       edited: view.edited,
       deleted: view.deleted,
       isSystem: view.isSystem,
+      burnSeconds: view.burnSeconds,
       reactions: view.id == null ? null : controller?.reactionsFor(view.id!),
       readState: readState,
       segments: segments,
@@ -239,6 +247,10 @@ class MessageBubble extends StatelessWidget {
   final bool edited;
   final bool deleted;
   final bool isSystem;
+
+  /// Item 15.1: burn-on-read delay in seconds; renders the flame chip on
+  /// incoming burn-marked messages (set only by `MessageView.fromPrivate`).
+  final int? burnSeconds;
 
   /// Aggregated reactions: emoji → usernames (C5).
   final Map<String, Set<String>>? reactions;
@@ -588,6 +600,17 @@ class MessageBubble extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Item 15.1: the flame marks any live burn message (own or
+          // incoming) — the sender sees that it will burn, the recipient
+          // that it burns on view. Tombstones drop the chip.
+          if (burnSeconds != null && !deleted)
+            const Padding(
+              padding: EdgeInsets.only(right: 4),
+              child: Text(
+                '🔥',
+                style: TextStyle(fontSize: 11),
+              ),
+            ),
           Text(
             _time,
             style: const TextStyle(

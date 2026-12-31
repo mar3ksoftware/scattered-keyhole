@@ -205,9 +205,15 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
         ? { kind: 'group', groupId: selectedGroup }
         : null;
 
-  const handleSend = (text: string, pendingReply: ReplyRef | null): Promise<boolean> => {
+  const handleSend = (
+    text: string,
+    pendingReply: ReplyRef | null,
+    burnSeconds?: number,
+  ): Promise<boolean> => {
     if (selectedUser !== null) {
-      return sendMessage(selectedUser, text, pendingReply);
+      // Item 15.1: burn-on-read is DM-only in v1 — the group redact gate
+      // (author-or-moderator, item 12.2) rejects a non-author burn.
+      return sendMessage(selectedUser, text, pendingReply, burnSeconds);
     }
     if (selectedGroup !== null) {
       return sendGroupMessage(selectedGroup, text, pendingReply);
@@ -536,6 +542,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
               onAttach={handleAttach}
               onSendPoll={handlePollSend}
               onSendVoice={handleVoice}
+              burnEnabled={selectedUser !== null}
               disabled={connectionStatus !== 'connected' || announceLocked}
               disabledPlaceholder={
                 announceLocked ? 'Only admins can post announcements…' : undefined

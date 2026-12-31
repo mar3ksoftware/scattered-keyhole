@@ -138,6 +138,7 @@ class DecryptedMessage {
     this.mediaAlbum,
     this.poll,
     this.expiresAt,
+    this.burnSeconds,
     this.isSystem = false,
   });
 
@@ -166,6 +167,7 @@ class DecryptedMessage {
           : null,
       poll: PollDefinition.tryFromJson(json['poll']),
       expiresAt: json['expiresAt'] is int ? json['expiresAt'] as int : null,
+      burnSeconds: json['burnSeconds'] is int ? json['burnSeconds'] as int : null,
     );
   }
 
@@ -206,6 +208,11 @@ class DecryptedMessage {
   /// Disappearance deadline in Unix epoch ms from the envelope's `exp`
   /// (spec C); null when the timer is off or the value was malformed.
   final int? expiresAt;
+
+  /// Item 15.1: burn-on-read delay in seconds from the envelope's `burn`;
+  /// null when absent or malformed. Incoming messages start a countdown on
+  /// first render; the flag itself never leaves the ciphertext.
+  final int? burnSeconds;
   final bool isSystem;
 
   /// The other participant in this conversation, regardless of direction.
@@ -231,6 +238,7 @@ class DecryptedMessage {
       'mediaAlbum': mediaAlbum!.map((d) => d.toJson()).toList(growable: false),
     if (poll != null) 'poll': poll!.toJson(),
     if (expiresAt != null) 'expiresAt': expiresAt,
+    if (burnSeconds != null) 'burnSeconds': burnSeconds,
   };
 
   DecryptedMessage copyWith({
@@ -246,6 +254,7 @@ class DecryptedMessage {
     List<MediaDescriptor>? mediaAlbum,
     PollDefinition? poll,
     int? expiresAt,
+    int? burnSeconds,
     bool? isSystem,
   }) {
     return DecryptedMessage(
@@ -267,6 +276,7 @@ class DecryptedMessage {
       mediaAlbum: mediaAlbum ?? this.mediaAlbum,
       poll: poll ?? this.poll,
       expiresAt: expiresAt ?? this.expiresAt,
+      burnSeconds: burnSeconds ?? this.burnSeconds,
       isSystem: isSystem ?? this.isSystem,
     );
   }

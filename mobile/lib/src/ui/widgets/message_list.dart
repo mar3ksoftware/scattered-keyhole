@@ -175,6 +175,23 @@ class _MessageListState extends State<MessageList> {
           itemCount: _messages.length,
           itemBuilder: (context, index) {
             final message = _messages[index];
+            // Item 15.1: the FIRST render of an incoming burn-marked DM
+            // starts the countdown. Idempotent in the controller, so
+            // rebuilds and scroll re-entries never restart the clock.
+            // Group burn is not registered (the group redact gate would
+            // reject a non-author burn) — fromGroup never sets burnSeconds
+            // and the target check double-guards it.
+            final controller = widget.controller;
+            final target = widget.target;
+            if (controller != null &&
+                target != null &&
+                target.isDm &&
+                !message.isOwn &&
+                !message.deleted &&
+                message.burnSeconds != null &&
+                message.id != null) {
+              controller.startBurnCountdown(target, message.id!, message.burnSeconds!);
+            }
             return _SwipeableMessage(
               message: message,
               onReply: widget.onReply == null ? null : () => widget.onReply!(message),

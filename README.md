@@ -60,6 +60,11 @@ persistence is allowed at all.
   replies, edits, and delete-for-everyone.
 - Disappearing messages with per-conversation timers (off, 24 hours, 7 days,
   30 days).
+- Burn-on-read direct messages: a per-message delay (5 seconds, 30 seconds,
+  2 minutes or 1 hour) starts the moment the recipient first sees the
+  message; when it runs out, the message is redacted on both devices. The
+  delay travels inside the encrypted payload, so the server does not even
+  learn that the message burns.
 - Pinned messages and group descriptions.
 - Unread badges and @mentions.
 - Polls in four modes — single, multiple, quiz (correct answers revealed
@@ -394,6 +399,7 @@ minimum:
 | Group membership | Routing group ciphertext | Visible to members; no hidden membership lists |
 | Group names/descriptions | Shown in group lists | Stored per group only; no other group content |
 | Disappearing-timer settings | All members must agree on expiry | One integer per conversation; nothing else |
+| Burn-on-read flag | Redacting a direct message after it is viewed | Nothing: the flag and its delay ride inside the E2EE envelope, expiry reuses the existing redact event — no new field, no new event |
 | Attachment ciphertext + descriptors | Fetching and decrypting media | Memory/disk blob, 24 h TTL, LRU-evicted under per-room and server-wide quotas; the descriptor (id, key, iv, digest, chunk layout) travels only inside E2EE |
 | Media room claim | Per-room storage quotas and LRU eviction | Group uploads pass `?room=` for a room the sender already belongs to; DMs stay unattributed, and the server sees only opaque ciphertext byte counts — never file names, types or content |
 | Avatar ciphertext | Profile pictures | Memory/disk blob, 30-day TTL, re-encoded to 256 px on device so no EXIF leaves it; the key travels only inside E2EE |
@@ -439,6 +445,9 @@ What happens when a message arrives while the recipient is away:
 - The metadata scrub covers photos, MP4/MOV, WebM and MP3. Inner metadata
   of documents (PDF, Office, ZIP, ...) is not rewritten — those files are
   sent exactly as you picked them.
+- Burn-on-read counts from the first time the recipient actually sees the
+  message; a message that is never opened falls back to the offline queue
+  TTL (500 messages per recipient, 30 days).
 
 ## How E2EE works
 

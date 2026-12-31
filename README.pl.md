@@ -62,6 +62,11 @@ decyduje, czy trwalosc jest w ogole dozwolona.
   przeczytania, reakcjami, odpowiedziami, edycja i usuwaniem dla wszystkich.
 - Wiadomosci znikajace z timerami per rozmowa (wylaczone, 24 godziny, 7 dni,
   30 dni).
+- Wiadomosci przepalajace sie po odczycie (DM): opoznienie per wiadomosc
+  (5 sekund, 30 sekund, 2 minuty albo 1 godzina) zaczyna sie w chwili
+  pierwszego wyswietlenia przez odbiorce; po jego wygasnieciu wiadomosc
+  jest kasowana po obu stronach. Opoznienie jedzie w zaszyfrowanej
+  kopercie, wiec serwer nawet nie wie, ze wiadomosc sie przepala.
 - Przypiete wiadomosci i opisy grup.
 - Liczniki nieprzeczytanych i wzmianki @.
 - Ankiety w czterech trybach - jednokrotny, wielokrotny (quiz z ujawnianiem
@@ -396,6 +401,7 @@ Wszystko, co serwer moze zobaczyc, po co to istnieje i jak jest ograniczane:
 | Czlonkostwo grup | Routowanie szyfrogramu grupowego | Widoczne dla czlonkow; brak ukrytych list czlonkow |
 | Nazwy i opisy grup | Pokazywane na listach grup | Zapisywane per grupa; nic wiecej z tresci grup |
 | Ustawienia timerow znikajacych | Wszyscy czlonkowie musza zgadzac sie na wygasanie | Jeden integer per rozmowa; nic wiecej |
+| Flaga przepalania po odczycie | Redakcja wiadomosci prywatnej po jej obejrzeniu | Nic: flaga i opoznienie jedza w kopercie E2EE, wygasniecie wykorzystuje istniejace zdarzenie redakcji - zadne nowe pole, zadne nowe zdarzenie |
 | Szyfrogram zalacznikow + deskryptory | Pobieranie i odszyfrowywanie mediow | Blok w pamieci/dysku, TTL 24h, usuwany przez LRU pod limitami per pokoj i dla calego serwera; deskryptor (id, klucz, iv, skrot, uklad czesci) wedruje wylacznie w E2EE |
 | Zastrzezenie pokoju mediow | Limity pamieci na pokoj i usuwanie LRU | Przesylania grupowe podaja `?room=` tylko dla pokoju, do ktorego nadawca juz nalezy; DM pozostaja bez przypisania, a serwer widzi tylko nieprzejrzyste liczniki bajtow - nigdy nazw plikow, typow ani tresci |
 | Szyfrogram avatarow | Zdjecia profilowe | Blok w pamieci/dysku, TTL 30 dni, re-kodowany do 256 px na urzadzeniu wiec zadne EXIF go nie opuszcza; klucz wedruje wylacznie w E2EE |
@@ -442,6 +448,9 @@ Co sie dzieje, gdy wiadomosc przychodzi, gdy odbiorca jest offline:
 - Czyszczenie metadanych obejmuje zdjecia, MP4/MOV, WebM i MP3. Wewnetrzne
   metadane dokumentow (PDF, Office, ZIP, ...) nie sa przepisywane - takie
   pliki sa wysylane dokladnie tak, jak je wybrales.
+- Przepalanie po odczycie liczy sie od chwili pierwszego wyswietlenia
+  wiadomosci przez odbiorce; wiadomosc, ktorej nikt nie otworzyl, wraca do
+  limitu kolejki offline (500 wiadomosci na odbiorce, 30 dni).
 
 ## Jak dziala E2EE
 

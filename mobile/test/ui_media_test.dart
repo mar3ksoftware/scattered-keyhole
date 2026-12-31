@@ -129,7 +129,7 @@ void main() {
           home: Scaffold(
             body: MessageComposer(
               enabled: true,
-              onSend: (_) async => true,
+              onSend: (_, {int? burnSeconds}) async => true,
               onAttach: () {
                 invoked++;
                 return pending.future;
@@ -158,7 +158,10 @@ void main() {
         MaterialApp(
           theme: buildAppTheme(),
           home: Scaffold(
-            body: MessageComposer(enabled: true, onSend: (_) async => true),
+            body: MessageComposer(
+              enabled: true,
+              onSend: (_, {int? burnSeconds}) async => true,
+            ),
           ),
         ),
       );

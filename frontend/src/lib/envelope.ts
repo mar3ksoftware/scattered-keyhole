@@ -37,6 +37,23 @@ function parseExpiresAt(fields: Record<string, unknown>): number | null {
   return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
 }
 
+// Item 15.1: burn-on-read delay rides inside the encrypted envelope (like
+// `exp`), so the server never learns the flag. Valid = integer seconds in
+// 1..3600; anything else drops (drop-never-reject) and the message simply
+// never burns.
+export const BURN_MIN_SECONDS = 1;
+export const BURN_MAX_SECONDS = 3600;
+
+function parseBurnSeconds(fields: Record<string, unknown>): number | undefined {
+  const raw = fields['burn'];
+  return typeof raw === 'number' &&
+    Number.isInteger(raw) &&
+    raw >= BURN_MIN_SECONDS &&
+    raw <= BURN_MAX_SECONDS
+    ? raw
+    : undefined;
+}
+
 export function parseEnvelope(plaintext: string): ParsedEnvelope {
   let parsed: unknown;
   try {
@@ -75,7 +92,14 @@ export function parseEnvelope(plaintext: string): ParsedEnvelope {
   if (parsed['t'] === 'text') {
     const body = parsed['b'];
     if (typeof body !== 'string') return { kind: 'raw', text: plaintext, expiresAt };
-    return { kind: 'text', body, reply: parseReplyRef(parsed['r']), expiresAt };
+    const burnSeconds = parseBurnSeconds(parsed);
+    return {
+      kind: 'text',
+      body,
+      reply: parseReplyRef(parsed['r']),
+      expiresAt,
+      ...(burnSeconds !== undefined ? { burnSeconds } : {}),
+    };
   }
 
   if (parsed['t'] === 'poll') {
@@ -136,11 +160,29 @@ function parsePollFields(fields: Record<string, unknown>): PollDefinition | null
 
 // Every newly sent text message goes through here, reply or not. `exp` is
 // the conversation-timer expiry (epoch ms) stamped at wrap time; when the
-// timer is off the field is left out entirely.
-export function wrapTextEnvelope(body: string, reply?: ReplyRef | null, exp?: number): string {
-  const envelope: { t: 'text'; b: string; r?: ReplyRef; exp?: number } = { t: 'text', b: body };
+// timer is off the field is left out entirely. `burn` (item 15.1) is the
+// burn-on-read delay in seconds; out-of-range values are dropped rather
+// than rejected so a bad caller still sends the message (no burn).
+export function wrapTextEnvelope(
+  body: string,
+  reply?: ReplyRef | null,
+  exp?: number,
+  burn?: number,
+): string {
+  const envelope: { t: 'text'; b: string; r?: ReplyRef; exp?: number; burn?: number } = {
+    t: 'text',
+    b: body,
+  };
   if (reply != null) envelope.r = reply;
   if (exp !== undefined) envelope.exp = exp;
+  if (
+    burn !== undefined &&
+    Number.isInteger(burn) &&
+    burn >= BURN_MIN_SECONDS &&
+    burn <= BURN_MAX_SECONDS
+  ) {
+    envelope.burn = burn;
+  }
   return JSON.stringify(envelope);
 }
 

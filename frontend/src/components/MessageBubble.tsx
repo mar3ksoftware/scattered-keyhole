@@ -121,6 +121,7 @@ export function MessageBubble({
     pins,
     sendPin,
     redactMessage,
+    startBurnCountdown,
     starredIds,
     starMessage,
   } = useChat();
@@ -150,6 +151,17 @@ export function MessageBubble({
   const target: ConversationTarget = isGroup
     ? { kind: 'group', groupId: message.groupId }
     : { kind: 'dm', username: isOwn ? message.toUsername : message.fromUsername };
+
+  // Item 15.1: the FIRST render of an incoming burn-marked DM starts the
+  // countdown. Idempotent in the context map, so re-renders and remounts
+  // never restart the clock. Group burn is not registered: the group redact
+  // gate (item 12.2, author-or-moderator) would reject a non-author burn,
+  // so v1 ships DM burn only.
+  const burnSeconds = isGroup ? undefined : message.burnSeconds;
+  useEffect(() => {
+    if (isOwn || isDeleted || burnSeconds === undefined) return;
+    startBurnCountdown({ kind: 'dm', username: message.fromUsername }, message.id, burnSeconds);
+  }, [message.id, message.fromUsername, burnSeconds, isOwn, isDeleted, startBurnCountdown]);
 
   // Close the hover menu / quick picker when clicking away or pressing Escape.
   useEffect(() => {
@@ -463,6 +475,15 @@ export function MessageBubble({
         {starredIds.has(message.id) && (
           <span aria-label="Starred" className="text-amber-400">
             ★
+          </span>
+        )}
+        {!isGroup && burnSeconds !== undefined && !isDeleted && (
+          <span
+            aria-label="Burns after reading"
+            title="Burns after being read"
+            className="text-rose-400/90"
+          >
+            🔥
           </span>
         )}
         <span>

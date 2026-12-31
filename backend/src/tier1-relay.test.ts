@@ -808,6 +808,75 @@ describe('Tier-1 relays', () => {
     expect(payload.reason).toBe('Not a group member');
   });
 
+  // ── message:redact in DMs (item 15.1: burn-on-read) ──────────────────
+
+  test('RD1: the DM recipient may redact — burn reaches the author plus an actor echo', async () => {
+    const a = createClient(port); // author of the burned message
+    const b = createClient(port); // recipient whose view burned it
+    clients.push(a, b);
+    await Promise.all([connect(a), connect(b)]);
+    await join(a, 'rd1_a');
+    await join(b, 'rd1_b');
+
+    const authorSees = waitEvent<MessageDeletedPayload>(a, EVENTS.SERVER.MESSAGE_DELETED);
+    const actorEcho = waitEvent<MessageDeletedPayload>(b, EVENTS.SERVER.MESSAGE_DELETED);
+    // The flag lives inside the ciphertext, so the relay cannot verify
+    // authorship: either DM participant may redact (the old gate rejected
+    // EVERY DM redact — its peer-vs-sender comparison was always unequal).
+    b.emit(EVENTS.CLIENT.MESSAGE_REDACT, { to: 'rd1_a', targetId: TARGET_ID });
+
+    const [payload, echo] = await Promise.all([authorSees, actorEcho]);
+    expect(payload.fromUsername).toBe('rd1_b');
+    expect(payload.to).toBe('rd1_a');
+    expect(payload.targetId).toBe(TARGET_ID);
+    expect(typeof payload.timestamp).toBe('number');
+    expect(echo.targetId).toBe(TARGET_ID);
+  });
+
+  test('RD2: the DM author can still redact own message for the peer', async () => {
+    const a = createClient(port);
+    const b = createClient(port);
+    clients.push(a, b);
+    await Promise.all([connect(a), connect(b)]);
+    await join(a, 'rd2_a');
+    await join(b, 'rd2_b');
+
+    const peerSees = waitEvent<MessageDeletedPayload>(b, EVENTS.SERVER.MESSAGE_DELETED);
+    a.emit(EVENTS.CLIENT.MESSAGE_REDACT, { to: 'rd2_b', targetId: TARGET_ID });
+    const payload = await peerSees;
+    expect(payload.fromUsername).toBe('rd2_a');
+    expect(payload.to).toBe('rd2_b');
+    expect(payload.targetId).toBe(TARGET_ID);
+  });
+
+  test('RD3: a recipient redact is tombstoned and replayed to the offline author', async () => {
+    const a = createClient(port);
+    const b = createClient(port);
+    clients.push(a, b);
+    await Promise.all([connect(a), connect(b)]);
+    await join(a, 'rd3_a');
+    await join(b, 'rd3_b');
+
+    // The author goes offline before the recipient's burn fires.
+    const left = waitEvent<UserLeftPayload>(b, EVENTS.SERVER.USER_LEFT);
+    a.io.engine.close();
+    await left;
+
+    b.emit(EVENTS.CLIENT.MESSAGE_REDACT, { to: 'rd3_a', targetId: TARGET_ID });
+    await delay(150);
+
+    // The author comes back: the join-time tombstone replay redacts the
+    // message it missed while offline (tombstone.to = the reconnecting
+    // author's username).
+    const c = createClient(port);
+    clients.push(c);
+    await connect(c);
+    const replay = waitEvent<MessageDeletedPayload>(c, EVENTS.SERVER.MESSAGE_DELETED);
+    await join(c, 'rd3_a');
+    const payload = await replay;
+    expect(payload.targetId).toBe(TARGET_ID);
+  });
+
   // ── profile:update / profile:updated ─────────────────────────────────
 
   test('P1: profile:update broadcasts profile:updated to every active session', async () => {

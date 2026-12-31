@@ -168,7 +168,7 @@ void main() {
         home: Scaffold(
           body: MessageComposer(
             enabled: true,
-            onSend: (_) async => true,
+            onSend: (_, {int? burnSeconds}) async => true,
             onSendPoll: onSendPoll,
             voiceRecorder: voiceRecorder,
           ),

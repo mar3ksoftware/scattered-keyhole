@@ -7,6 +7,7 @@ import 'package:scattered_keyhole/src/net/chat_events.dart';
 import 'package:scattered_keyhole/src/state/chat_controller.dart';
 import 'package:scattered_keyhole/src/ui/theme/app_theme.dart';
 import 'package:scattered_keyhole/src/ui/widgets/message_bubble.dart';
+import 'package:scattered_keyhole/src/ui/widgets/message_composer.dart';
 
 import 'ui_test_support.dart';
 
@@ -103,6 +104,132 @@ void main() {
       expect(find.text('[Encrypted]'), findsOneWidget);
       expect(find.text('[Decryption failed]'), findsOneWidget);
       expect(find.byIcon(Icons.lock_outline), findsNWidgets(2));
+    });
+
+    // ── Item 15.1: burn-on-read ─────────────────────────────────────────
+
+    testWidgets('burn messages carry the flame chip, tombstones do not',
+        (tester) async {
+      final timestamp = DateTime(2026, 3, 5, 14, 7).millisecondsSinceEpoch;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: ListView(
+              children: [
+                MessageBubble(
+                  text: 'burns after reading',
+                  isOwn: false,
+                  timestamp: timestamp,
+                  burnSeconds: 30,
+                ),
+                MessageBubble(
+                  text: 'mine burns too',
+                  isOwn: true,
+                  timestamp: timestamp,
+                  burnSeconds: 30,
+                ),
+                MessageBubble(
+                  text: 'already gone',
+                  isOwn: false,
+                  timestamp: timestamp,
+                  burnSeconds: 30,
+                  deleted: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // Live burn messages show the chip (own and incoming); tombstones drop it.
+      expect(find.text('🔥'), findsNWidgets(2));
+    });
+  });
+
+  group('burn-on-read composer (item 15.1)', () {
+    testWidgets('the flame picks a one-shot delay passed to onSend',
+        (tester) async {
+      var sends = 0;
+      int? sentBurn;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: MessageComposer(
+              enabled: true,
+              burnEnabled: true,
+              onSend: (text, {int? burnSeconds}) async {
+                sends++;
+                sentBurn = burnSeconds;
+                return true;
+              },
+            ),
+          ),
+        ),
+      );
+
+      // Menu: Off / 5s / 30s / 2min / 1h, closed until the flame is tapped.
+      final flame = find.byKey(const Key('burn-toggle-button'));
+      expect(flame, findsOneWidget);
+      expect(find.byKey(const Key('burn-option-30')), findsNothing);
+
+      await tester.tap(flame);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('burn-option-null')), findsOneWidget);
+      expect(find.byKey(const Key('burn-option-5')), findsOneWidget);
+      expect(find.byKey(const Key('burn-option-30')), findsOneWidget);
+      expect(find.byKey(const Key('burn-option-120')), findsOneWidget);
+      expect(find.byKey(const Key('burn-option-3600')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('burn-option-30')));
+      await tester.pumpAndSettle();
+      // The menu closes and the flame lights up.
+      expect(find.byKey(const Key('burn-option-30')), findsNothing);
+      expect(
+        tester.widget<IconButton>(flame).icon,
+        isA<Icon>().having((icon) => icon.color, 'color', AppColors.accentSoft),
+      );
+
+      await tester.enterText(find.byType(TextField), 'secret draft');
+      await tester.pump();
+      expect(
+        tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Send'))
+            .onPressed,
+        isNotNull,
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Send'));
+      await tester.pumpAndSettle();
+      expect(sends, 1);
+      expect(sentBurn, 30);
+
+      // One-shot: the next send starts with the flame off.
+      await tester.tap(flame);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ChoiceChip>(find.byKey(const Key('burn-option-null')))
+            .selected,
+        isTrue,
+      );
+    });
+
+    testWidgets('the flame stays hidden when the host disables it',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: MessageComposer(
+              enabled: true,
+              burnEnabled: false,
+              onSend: (text, {int? burnSeconds}) async => true,
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byKey(const Key('burn-toggle-button')), findsNothing);
     });
   });
 

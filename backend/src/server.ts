@@ -2432,18 +2432,14 @@ export function createServer(
           });
           return;
         }
-      } else {
-        // DM: only the two participants; redacting others' messages requires
-        // admin — DMs have no admin, so only the sender can delete own.
-        if (resolved.conversation.peer.userId !== sender.userId) {
-          // allow only if sender is one of the two; redact of peer's own msg
-          // in DM requires admin — none exists, so reject.
-          socket.emit(EVENTS.SERVER.MESSAGE_REJECTED, {
-            reason: "Only admins can delete others' messages",
-          });
-          return;
-        }
       }
+      // DM (item 15.1): EITHER participant may redact. Authorship of
+      // ephemeral ciphertext is unknowable to the relay (the burn flag lives
+      // inside it), message:delete has always accepted both sides, and
+      // burn-on-read requires the recipient to trigger the sync delete.
+      // The old branch compared the resolved peer against the sender —
+      // always unequal, since `to` resolves to the OTHER participant — so it
+      // rejected every DM redact, including the author's own.
 
       const tombstoneEntry: {
         messageId: string;
