@@ -631,7 +631,11 @@ void main() {
       expect(controller.messagesForPeer('alice').single.deleted, isFalse);
     });
 
-    test('a relayed delete only tombstones when the author matches', () async {
+    test('a relayed delete tombstones for any authorized actor', () async {
+      // Item 15.1: the relay authorizes every redact (author/moderator in
+      // groups, either participant in a DM), so the client must not filter
+      // on the broadcast actor — a recipient's burn arrives under the
+      // recipient's username, and a moderator delete under the moderator's.
       await receiveAliceMessage('still here', id: 'del-3');
       fake.fire(
         ChatEvents.messageDeleted,
@@ -643,8 +647,9 @@ void main() {
           timestamp: 50,
         ),
       );
-      expect(controller.messagesForPeer('alice').single.deleted, isFalse);
+      expect(controller.messagesForPeer('alice').single.deleted, isTrue);
 
+      // Idempotence: a second broadcast for the same target changes nothing.
       fake.fire(
         ChatEvents.messageDeleted,
         const MessageDeletedPayload(
@@ -656,6 +661,91 @@ void main() {
         ),
       );
       expect(controller.messagesForPeer('alice').single.deleted, isTrue);
+
+      // An unknown target is still ignored.
+      fake.fire(
+        ChatEvents.messageDeleted,
+        const MessageDeletedPayload(
+          from: 'u-alice',
+          fromUsername: 'alice',
+          to: 'me',
+          targetId: 'ghost',
+          timestamp: 52,
+        ),
+      );
+      expect(controller.messagesForPeer('alice').single.deleted, isTrue);
+    });
+
+    // ── Item 15.1: burn-on-read countdowns ─────────────────────────────
+
+    group('burn-on-read (item 15.1)', () {
+      test('expiry tombstones the local copy and emits message:redact',
+          () async {
+        final id = await receiveAliceMessage('burn me', id: 'burn-1');
+        controller.startBurnCountdown(
+          const ConversationTarget.dm('alice'),
+          id,
+          1,
+        );
+        expect(controller.messagesForPeer('alice').single.deleted, isFalse);
+
+        await Future<void>.delayed(const Duration(milliseconds: 1300));
+
+        expect(controller.messagesForPeer('alice').single.deleted, isTrue);
+        final payload = fake.payloadsOf(ChatEvents.messageRedact).single
+            as MessageDeletePayload;
+        expect(payload.targetId, id);
+        expect(payload.to, 'alice');
+        expect(payload.groupId, isNull);
+      });
+
+      test('a second registration for the same message is a no-op', () async {
+        final id = await receiveAliceMessage('once', id: 'burn-2');
+        const target = ConversationTarget.dm('alice');
+        controller.startBurnCountdown(target, id, 1);
+        controller.startBurnCountdown(target, id, 1);
+
+        await Future<void>.delayed(const Duration(milliseconds: 1300));
+
+        expect(fake.payloadsOf(ChatEvents.messageRedact), hasLength(1));
+        expect(controller.messagesForPeer('alice').single.deleted, isTrue);
+      });
+
+      test('out-of-range delays register nothing', () async {
+        final id = await receiveAliceMessage('no burn', id: 'burn-3');
+        const target = ConversationTarget.dm('alice');
+        controller.startBurnCountdown(target, id, 0);
+        controller.startBurnCountdown(target, id, 3601);
+
+        await Future<void>.delayed(const Duration(milliseconds: 1300));
+
+        expect(controller.messagesForPeer('alice').single.deleted, isFalse);
+        expect(fake.payloadsOf(ChatEvents.messageRedact), isEmpty);
+      });
+
+      test('an already-tombstoned message never re-redacts', () async {
+        final id = await receiveAliceMessage('gone already', id: 'burn-4');
+        fake.fire(
+          ChatEvents.messageDeleted,
+          MessageDeletedPayload(
+            from: 'u-alice',
+            fromUsername: 'alice',
+            to: 'me',
+            targetId: id,
+            timestamp: 900,
+          ),
+        );
+        expect(controller.messagesForPeer('alice').single.deleted, isTrue);
+
+        controller.startBurnCountdown(
+          const ConversationTarget.dm('alice'),
+          id,
+          1,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 1300));
+
+        expect(fake.payloadsOf(ChatEvents.messageRedact), isEmpty);
+      });
     });
 
     test('group edit fans out one ciphertext per keyed member and applies', () async {

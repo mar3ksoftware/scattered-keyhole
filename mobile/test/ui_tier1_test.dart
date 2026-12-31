@@ -201,7 +201,7 @@ void main() {
           home: Scaffold(
             body: MessageComposer(
               enabled: true,
-              onSend: (_) async => true,
+              onSend: (_, {int? burnSeconds}) async => true,
               editingBody: 'original draft',
               onCancelEdit: () => cancelled = true,
             ),

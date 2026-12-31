@@ -1038,6 +1038,39 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     ));
   }
 
+  // ── Item 15.1: burn-on-read countdowns ──────────────────────────────
+  // Deadlines live in a map keyed by message id so rebuilds and list
+  // re-entries never restart the clock: the timer starts on the message's
+  // first render and fires exactly once. At expiry the local copy redacts
+  // and the existing message:redact event syncs the peer (tombstone +
+  // live broadcast).
+  final Map<String, ({ConversationTarget target, Timer timer})> _burnTimers = {};
+
+  /// Starts the burn countdown for an incoming message. Idempotent per
+  /// message id — a second call for a live timer is a no-op.
+  void startBurnCountdown(ConversationTarget target, String messageId, int seconds) {
+    if (seconds < kBurnMinSeconds || seconds > kBurnMaxSeconds) return;
+    if (_burnTimers.containsKey(messageId)) return;
+    final timer = Timer(Duration(seconds: seconds), () {
+      _burnTimers.remove(messageId);
+      if (_disposed) return;
+      final original = _privateById(messageId) ?? _groupById(messageId);
+      // Already gone (tombstoned by the peer or purged) → nothing to burn.
+      final gone = switch (original) {
+        DecryptedMessage(:final deleted) => deleted,
+        DecryptedGroupMessage(:final deleted) => deleted,
+        _ => true,
+      };
+      if (gone) return;
+      final key = conversationKeyOfMessage(original!);
+      final next = clearPinForMessage(_pinned, key, messageId);
+      if (!identical(next, _pinned)) _pinned = next;
+      _applyDeleted(messageId, true);
+      redactMessage(target, messageId);
+    });
+    _burnTimers[messageId] = (target: target, timer: timer);
+  }
+
   void kickReset(String groupId, String username) {
     _socket.sendKickReset(GroupTargetPayload(groupId: groupId, username: username));
   }
@@ -1254,12 +1287,13 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     String toUsername,
     String body, {
     Map<String, dynamic>? reply,
+    int? burnSeconds,
   }) {
     final exp = expForTimer(
       _effectiveTimerFor(ConversationTarget.dm(toUsername)),
       DateTime.now().millisecondsSinceEpoch,
     );
-    return _sendEncrypted(toUsername, wrapTextEnvelope(body, reply, exp));
+    return _sendEncrypted(toUsername, wrapTextEnvelope(body, reply, exp, burnSeconds));
   }
 
   /// Low-level `message:send` for an already-wrapped plaintext (media
@@ -4385,11 +4419,14 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     final Object? original = targetIsGroup
         ? _groupById(payload.targetId)
         : _privateById(payload.targetId);
+    // Item 15.1: no actor-vs-author check — the relay authorizes every
+    // redact (author/moderator in groups, either participant in a DM), so a
+    // peer- or moderator-actor broadcast is legitimate by construction. The
+    // old author-match guard swallowed those (recipient burns, moderator
+    // deletes). Idempotence only.
     final owned = switch (original) {
-      DecryptedMessage(:final fromUsername, :final deleted) =>
-        fromUsername == payload.fromUsername && !deleted,
-      DecryptedGroupMessage(:final fromUsername, :final deleted) =>
-        fromUsername == payload.fromUsername && !deleted,
+      DecryptedMessage(:final deleted) => !deleted,
+      DecryptedGroupMessage(:final deleted) => !deleted,
       _ => false,
     };
     if (!owned) return;
@@ -5426,6 +5463,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       mediaAlbum: unwrapped.mediaAlbum,
       poll: unwrapped.poll,
       expiresAt: unwrapped.expiresAt,
+      burnSeconds: unwrapped.burnSeconds,
       isSystem: unwrapped.isSystem,
     );
   }
@@ -5441,6 +5479,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     List<MediaDescriptor>? mediaAlbum,
     PollDefinition? poll,
     int? expiresAt,
+    int? burnSeconds,
     bool isSystem,
   })
   _unwrapPlaintext(String plaintext, bool decryptionFailed) {
@@ -5453,6 +5492,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
         mediaAlbum: null,
         poll: null,
         expiresAt: null,
+        burnSeconds: null,
         isSystem: false,
       );
     }
@@ -5466,6 +5506,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
         mediaAlbum: parsed.mediaAlbum,
         poll: null,
         expiresAt: parsed.expiresAt,
+        burnSeconds: null,
         isSystem: false,
       );
     }
@@ -5478,6 +5519,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
         mediaAlbum: null,
         poll: parsed.poll,
         expiresAt: parsed.expiresAt,
+        burnSeconds: null,
         isSystem: false,
       );
     }
@@ -5490,6 +5532,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
         mediaAlbum: null,
         poll: null,
         expiresAt: parsed.expiresAt,
+        burnSeconds: parsed.burnSeconds,
         isSystem: false,
       );
     }
@@ -5502,6 +5545,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
         mediaAlbum: null,
         poll: null,
         expiresAt: parsed.expiresAt,
+        burnSeconds: null,
         isSystem: true,
       );
     }
@@ -5513,6 +5557,7 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       mediaAlbum: null,
       poll: null,
       expiresAt: parsed.expiresAt,
+      burnSeconds: null,
       isSystem: false,
     );
   }
@@ -5774,6 +5819,11 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       timer.cancel();
     }
     _typingHideTimers.clear();
+    // Item 15.1: a pending burn must never redact after teardown.
+    for (final entry in _burnTimers.values) {
+      entry.timer.cancel();
+    }
+    _burnTimers.clear();
     for (final unsubscribe in _subscriptions) {
       unsubscribe();
     }

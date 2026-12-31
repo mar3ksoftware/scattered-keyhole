@@ -60,7 +60,7 @@ void main() {
         tester,
         MessageComposer(
           enabled: true,
-          onSend: (_) async => true,
+          onSend: (_, {int? burnSeconds}) async => true,
           onSendPoll: onSendPoll,
         ),
       );
@@ -100,7 +100,7 @@ void main() {
         tester,
         MessageComposer(
           enabled: true,
-          onSend: (_) async => true,
+          onSend: (_, {int? burnSeconds}) async => true,
           onSendPoll: (question, options, mode, correct) async {
             sent = (question, options, mode, correct);
             return true;

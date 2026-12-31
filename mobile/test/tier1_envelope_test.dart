@@ -218,4 +218,55 @@ void main() {
       expect(parsed.media, isNotNull);
     });
   });
+
+  // ── Item 15.1: burn-on-read (`burn` inside the encrypted envelope) ─────
+
+  group('burn-on-read (item 15.1)', () {
+    test('a valid delay rides the text envelope and survives parse', () {
+      final parsed = parseEnvelope(wrapTextEnvelope('hi', null, null, 30));
+      expect(parsed.isText, isTrue);
+      expect(parsed.burnSeconds, 30);
+
+      // The bounds themselves ride.
+      expect(parseEnvelope(wrapTextEnvelope('a', null, null, 1)).burnSeconds, 1);
+      expect(
+        parseEnvelope(wrapTextEnvelope('a', null, null, 3600)).burnSeconds,
+        3600,
+      );
+    });
+
+    test('junk burns nothing but still renders (drop-never-reject)', () {
+      const bad = <Object?>['30', 0, 3601, -5, 0.5, null, true];
+      for (final value in bad) {
+        final parsed = parseEnvelope(
+          jsonEncode(<String, Object?>{'t': 'text', 'b': 'hi', 'burn': value}),
+        );
+        expect(
+          parsed.isText,
+          isTrue,
+          reason: 'burn=$value must still render',
+        );
+        expect(
+          parsed.burnSeconds,
+          isNull,
+          reason: 'burn=$value should drop the field',
+        );
+      }
+    });
+
+    test('absent burn parses to no field, and wrap omits out-of-range', () {
+      expect(parseEnvelope(wrapTextEnvelope('hi')).burnSeconds, isNull);
+
+      // A bad caller still sends the message (it simply never burns).
+      for (final bad in <int?>[0, -1, 3601]) {
+        final wrapped = wrapTextEnvelope('hi', null, null, bad);
+        expect(
+          jsonDecode(wrapped),
+          isNot(contains('burn')),
+          reason: 'burn=$bad must not be wrapped',
+        );
+        expect(parseEnvelope(wrapped).burnSeconds, isNull);
+      }
+    });
+  });
 }

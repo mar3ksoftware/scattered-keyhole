@@ -22,6 +22,7 @@ class MessageComposer extends StatefulWidget {
     super.key,
     required this.onSend,
     required this.enabled,
+    this.burnEnabled = false,
     this.onAttach,
     this.onSendPoll,
     this.voiceRecorder,
@@ -40,7 +41,15 @@ class MessageComposer extends StatefulWidget {
   });
 
   /// Attempts to send the trimmed text; returns false when it did not go out.
-  final Future<bool> Function(String text) onSend;
+  /// `burnSeconds` (item 15.1) carries the burn-on-read delay for this send,
+  /// null when the flame is off.
+  final Future<bool> Function(String text, {int? burnSeconds}) onSend;
+
+  // ── Item 15.1: burn-on-read ───────────────────────────────────────────
+
+  /// The host enables the flame only for DMs (v1 scope) — the group redact
+  /// gate would reject a burn from a non-author.
+  final bool burnEnabled;
 
   // ── Item 11.1: staged attachment tray ────────────────────────────────
 
@@ -142,6 +151,11 @@ class _MessageComposerState extends State<MessageComposer> {
   String _pollMode = 'single';
   final Set<int> _pollCorrect = <int>{};
   bool _pollSending = false;
+
+  // ── Item 15.1: burn-on-read delay ───────────────────────────────────
+  /// One-shot selection: applied to the next text send, then reset.
+  int? _burnSeconds;
+  bool _burnMenuOpen = false;
 
   bool get _editing => widget.editingBody != null;
 
@@ -266,7 +280,7 @@ class _MessageComposerState extends State<MessageComposer> {
     try {
       sent = sendFiles != null
           ? await sendFiles(_captionController.text.trim())
-          : await widget.onSend(text);
+          : await widget.onSend(text, burnSeconds: _burnSeconds);
     } catch (_) {
       sent = false;
     }
@@ -280,6 +294,10 @@ class _MessageComposerState extends State<MessageComposer> {
           _captionController.clear();
         } else {
           _textController.clear();
+          // Item 15.1: the burn choice is one-shot — the next message
+          // starts with the flame off.
+          _burnSeconds = null;
+          _burnMenuOpen = false;
         }
         _localError = null;
         _suggestions = const <String>[];
@@ -632,6 +650,41 @@ class _MessageComposerState extends State<MessageComposer> {
     );
   }
 
+  // ── Item 15.1: burn delay menu ────────────────────────────────────────
+
+  /// Delay choices: Off plus the web's five presets (5s/30s/2min/1h).
+  /// Picking one sets the one-shot selection and closes the menu.
+  Widget _burnPanel() {
+    const choices = <(String, int?)>[
+      ('Off', null),
+      ('5s', 5),
+      ('30s', 30),
+      ('2min', 120),
+      ('1h', 3600),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          for (final (label, seconds) in choices)
+            ChoiceChip(
+              key: Key('burn-option-$seconds'),
+              label: Text(label, style: const TextStyle(fontSize: 12)),
+              selected: _burnSeconds == seconds,
+              onSelected: (_) {
+                setState(() {
+                  _burnSeconds = seconds;
+                  _burnMenuOpen = false;
+                });
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
   // ── Poll panel (C1) ────────────────────────────────────────────────
 
   Widget _pollPanel() {
@@ -953,6 +1006,7 @@ class _MessageComposerState extends State<MessageComposer> {
           _editBar(),
           _stagedTray(),
           if (_pollOpen && widget.onSendPoll != null) _pollPanel(),
+          if (_burnMenuOpen && widget.burnEnabled && !_editing) _burnPanel(),
           _autocomplete(),
           if (_recording && voice != null)
             _recordingBar(voice)
@@ -975,6 +1029,21 @@ class _MessageComposerState extends State<MessageComposer> {
                             ),
                           )
                         : const Icon(Icons.attach_file_outlined, size: 22),
+                  ),
+                if (widget.burnEnabled && !_editing)
+                  IconButton(
+                    key: const Key('burn-toggle-button'),
+                    tooltip: 'Burn after reading',
+                    onPressed: _busy || !widget.enabled
+                        ? null
+                        : () => setState(() => _burnMenuOpen = !_burnMenuOpen),
+                    icon: Icon(
+                      Icons.local_fire_department,
+                      size: 22,
+                      color: _burnSeconds != null
+                          ? AppColors.accentSoft
+                          : null,
+                    ),
                   ),
                 if (widget.onSendPoll != null && !_editing)
                   IconButton(

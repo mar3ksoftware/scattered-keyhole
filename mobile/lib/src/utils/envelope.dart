@@ -27,6 +27,11 @@ class ParsedEnvelope {
   /// null when absent or malformed (drop-never-reject).
   final int? expiresAt;
 
+  /// Item 15.1: burn-on-read delay in seconds parsed from the top-level
+  /// `burn` field; null when absent or malformed (drop-never-reject). Rides
+  /// inside the ciphertext — the server never learns the flag.
+  final int? burnSeconds;
+
   const ParsedEnvelope({
     this.text,
     this.media,
@@ -34,6 +39,7 @@ class ParsedEnvelope {
     this.raw,
     this.reply,
     this.expiresAt,
+    this.burnSeconds,
     this.systemText,
     this.avatar,
     this.mediaCap,
@@ -72,6 +78,21 @@ int? _parseExpiresAt(Map<Object?, Object?> envelope) {
   if (raw is double) {
     if (!raw.isFinite || raw <= 0 || raw > _kMaxExpDouble) return null;
     return raw.toInt();
+  }
+  return null;
+}
+
+/// Item 15.1 burn-on-read bounds (seconds), mirroring the web client.
+const int kBurnMinSeconds = 1;
+const int kBurnMaxSeconds = 3600;
+
+/// Parses the envelope's `burn` field (item 15.1): an integer within
+/// 1..3600 rides along, anything else (string, double, null, out of range)
+/// drops the field only so the message still renders and simply never burns.
+int? _parseBurnSeconds(Map<Object?, Object?> envelope) {
+  final raw = envelope['burn'];
+  if (raw is int && raw >= kBurnMinSeconds && raw <= kBurnMaxSeconds) {
+    return raw;
   }
   return null;
 }
@@ -143,6 +164,7 @@ ParsedEnvelope parseEnvelope(String decrypted) {
       text: b,
       reply: _parseReplyRef(envelope['r']),
       expiresAt: expiresAt,
+      burnSeconds: _parseBurnSeconds(envelope),
     );
   }
 
@@ -167,13 +189,23 @@ ParsedEnvelope parseEnvelope(String decrypted) {
   return ParsedEnvelope(raw: decrypted, expiresAt: expiresAt);
 }
 
-/// Wraps a text send in the canonical envelope `{t:'text', b, r?, exp?}`.
+/// Wraps a text send in the canonical envelope `{t:'text', b, r?, exp?, burn?}`.
 /// [exp] is the disappearance deadline in epoch ms; omit it (or pass null)
-/// for a timer-off send (spec C).
-String wrapTextEnvelope(String body, [Map<String, dynamic>? reply, int? exp]) {
+/// for a timer-off send (spec C). [burn] (item 15.1) is the burn-on-read
+/// delay in seconds; out-of-range values are omitted rather than rejected
+/// so a bad caller still sends the message (it simply never burns).
+String wrapTextEnvelope(
+  String body, [
+  Map<String, dynamic>? reply,
+  int? exp,
+  int? burn,
+]) {
   final envelope = <String, dynamic>{'t': 'text', 'b': body};
   if (reply != null) envelope['r'] = reply;
   if (exp != null) envelope['exp'] = exp;
+  if (burn != null && burn >= kBurnMinSeconds && burn <= kBurnMaxSeconds) {
+    envelope['burn'] = burn;
+  }
   return jsonEncode(envelope);
 }
 

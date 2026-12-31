@@ -179,7 +179,7 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Future<bool> _send(String text) async {
+  Future<bool> _send(String text, {int? burnSeconds}) async {
     final editing = _editing;
     if (editing != null) {
       final target = _target;
@@ -206,7 +206,12 @@ class _ChatScreenState extends State<ChatScreen> {
             text,
             reply: replyRef,
           )
-        : await _controller.sendMessage(_peer!, text, reply: replyRef);
+        : await _controller.sendMessage(
+            _peer!,
+            text,
+            reply: replyRef,
+            burnSeconds: burnSeconds,
+          );
     if (sent && _reply != null && mounted) {
       setState(() => _reply = null);
     }
@@ -753,6 +758,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                     ConnectionStatus.connected &&
                                 !announceLocked,
                             onSend: _send,
+                            // Item 15.1: burn-on-read is DM-only in v1.
+                            burnEnabled: _target?.isDm ?? false,
                             onAttach: _attach,
                             onSendPoll: _sendPoll,
                             voiceRecorder: _voice,
