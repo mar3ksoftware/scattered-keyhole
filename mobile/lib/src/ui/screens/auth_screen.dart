@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../net/server_config.dart';
 import '../../state/chat_controller.dart';
+import '../../state/panic_pin.dart';
 import '../../state/quick_login.dart';
 import '../theme/app_theme.dart';
 import '../widgets/connection_status.dart';
@@ -679,8 +680,32 @@ class _SignInFormState extends State<_SignInForm> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     setState(() => _clientError = null);
+
+    // Item 15.3: a panic PIN typed with NO password is the duress path.
+    // Drop the session (local state only — the auth screen has no
+    // authenticated session, so nothing about the wipe goes on the wire)
+    // and wipe this device's account storage: a fresh-install look, and
+    // the server is never told. A wrong or unarmed PIN falls through to
+    // the ordinary password check below, so the duress path is
+    // indistinguishable from a plain failed sign-in.
+    final panicPin = _pin.text.trim();
+    if (_password.text.isEmpty && panicPin.isNotEmpty) {
+      if (await PanicPinStore.isPanicUnlock('', panicPin)) {
+        widget.controller.logout();
+        await PanicPinStore.wipeAccountStorage();
+        _username.clear();
+        _password.clear();
+        _pin.clear();
+        _localPin.clear();
+        if (mounted) {
+          setState(() => _quickLogin = false);
+        }
+        return;
+      }
+    }
+
     if (_username.text.trim().isEmpty) {
       setState(() => _clientError = 'Username is required');
       return;

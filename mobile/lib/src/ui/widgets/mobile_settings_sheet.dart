@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as webrtc;
 
 import '../../state/chat_controller.dart';
+import '../../state/panic_pin.dart';
 import '../theme/app_theme.dart';
 import 'avatar_settings_panel.dart';
 import 'devices_sheet.dart';
@@ -69,10 +70,13 @@ class _MobileSettingsSheetState extends State<MobileSettingsSheet> {
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        // Scrollable so a tall tab (Privacy with the panic-PIN section)
+        // never overflows the sheet on small surfaces.
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             const Text(
               'Settings',
               key: Key('mobile-settings-sheet'),
@@ -253,9 +257,14 @@ class _MobileSettingsSheetState extends State<MobileSettingsSheet> {
                   );
                 },
               ),
+              // Item 15.3: local duress PIN — armed here, consumed on the
+              // sign-in screen; never leaves the device.
+              const SizedBox(height: 12),
+              _PanicPinSection(),
             ],
             if (_tab == 3) DevicesSheet(controller: widget.controller),
           ],
+          ),
         ),
       ),
     );
@@ -342,6 +351,142 @@ class _Tab extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Item 15.3: arm/remove the local duress PIN (Settings → Privacy).
+/// The record never leaves this device — a salted PBKDF2 hash in
+/// SharedPreferences, no server round-trip of any kind.
+class _PanicPinSection extends StatefulWidget {
+  @override
+  State<_PanicPinSection> createState() => _PanicPinSectionState();
+}
+
+class _PanicPinSectionState extends State<_PanicPinSection> {
+  final TextEditingController _pin = TextEditingController();
+  bool _armed = false;
+  String? _note;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    final armed = await PanicPinStore.hasPanicPin();
+    if (mounted) setState(() => _armed = armed);
+  }
+
+  Future<void> _arm() async {
+    try {
+      await PanicPinStore.setPanicPin(_pin.text.trim());
+      _pin.clear();
+      if (mounted) {
+        setState(() {
+          _armed = true;
+          _note = 'Panic PIN armed on this device.';
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _note = 'Panic PIN must be 4-6 digits.');
+    }
+  }
+
+  Future<void> _disarm() async {
+    await PanicPinStore.clear();
+    if (mounted) {
+      setState(() {
+        _armed = false;
+        _note = 'Panic PIN removed.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final valid = RegExp(r'^\d{4,6}$').hasMatch(_pin.text.trim());
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Panic PIN (this device)',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+            Text(
+              _armed ? 'Armed' : 'Off',
+              key: const Key('panic-pin-status'),
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'A second PIN, stored only on this device as a salted hash. '
+          'Entering it on the sign-in screen instead of your password '
+          "wipes this device's keys and history and leaves a fresh-install "
+          'look — the server is never told.',
+          style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('panic-pin-input'),
+                controller: _pin,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  counterText: '',
+                  hintText: _armed ? 'New 4-6 digits' : '4-6 digits',
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              key: const Key('panic-pin-arm'),
+              onPressed: valid ? () => unawaited(_arm()) : null,
+              child: Text(_armed ? 'Replace' : 'Arm'),
+            ),
+            if (_armed)
+              TextButton(
+                key: const Key('panic-pin-remove'),
+                onPressed: () => unawaited(_disarm()),
+                child: const Text('Remove'),
+              ),
+          ],
+        ),
+        if (_note != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              _note!,
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+          ),
+      ],
     );
   }
 }
