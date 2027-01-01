@@ -67,6 +67,12 @@ class FakeSocketService implements SocketService {
   void fireGroupUpdated(GroupUpdatedPayload payload) =>
       fire(ChatEvents.groupUpdated, payload);
 
+  void fireGroupSelfDestructChanged(GroupSelfDestructChangedPayload payload) =>
+      fire(ChatEvents.groupSelfDestructChanged, payload);
+
+  void fireGroupDeleted(GroupDeletedPayload payload) =>
+      fire(ChatEvents.groupDeleted, payload);
+
   void fireMessagePinned(MessagePinnedPayload payload) =>
       fire(ChatEvents.messagePinned, payload);
 
@@ -179,6 +185,10 @@ class FakeSocketService implements SocketService {
   @override
   void sendGroupUpdate(GroupUpdatePayload payload) =>
       _record(ChatEvents.groupUpdate, payload);
+
+  @override
+  void sendGroupSelfDestructSet(GroupSelfDestructSetPayload payload) =>
+      _record(ChatEvents.groupSelfDestructSet, payload);
 
   @override
   void sendPin(MessagePinPayload payload) => _record(ChatEvents.messagePin, payload);
@@ -614,6 +624,22 @@ class FakeSocketService implements SocketService {
   Unsubscribe onGroupUpdated(void Function(GroupUpdatedPayload payload) handler) {
     return _register(ChatEvents.groupUpdated, (data) {
       handler(data! as GroupUpdatedPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onGroupSelfDestructChanged(
+    void Function(GroupSelfDestructChangedPayload payload) handler,
+  ) {
+    return _register(ChatEvents.groupSelfDestructChanged, (data) {
+      handler(data! as GroupSelfDestructChangedPayload);
+    });
+  }
+
+  @override
+  Unsubscribe onGroupDeleted(void Function(GroupDeletedPayload payload) handler) {
+    return _register(ChatEvents.groupDeleted, (data) {
+      handler(data! as GroupDeletedPayload);
     });
   }
 

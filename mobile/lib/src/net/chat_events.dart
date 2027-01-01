@@ -26,6 +26,7 @@ abstract final class ChatEvents {
   static const groupUpdate = 'group:update';
   static const groupTopology = 'group:topology';
   static const groupPersistentSet = 'group:persistent:set';
+  static const groupSelfDestructSet = 'group:selfdestruct:set';
   static const groupHistory = 'group:history';
   static const messagePin = 'message:pin';
   static const messageStar = 'message:star';
@@ -90,6 +91,8 @@ abstract final class ChatEvents {
   static const pollVoted = 'poll:voted';
   static const pollClosed = 'poll:closed';
   static const groupUpdated = 'group:updated';
+  static const groupSelfDestructChanged = 'group:selfdestruct:changed';
+  static const groupDeleted = 'group:deleted';
   static const groupHistoryResult = 'group:history:result';
   static const groupCallRoster = 'group_call:roster';
   static const groupCallJoined = 'group_call:joined';

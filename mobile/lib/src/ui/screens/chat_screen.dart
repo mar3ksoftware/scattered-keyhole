@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'dart:typed_data';
@@ -11,6 +12,7 @@ import '../../state/chat_controller.dart';
 import '../../state/voice_recorder.dart';
 import '../../utils/conversation_keys.dart';
 import '../../utils/envelope.dart';
+import '../../utils/group_meta.dart';
 import '../theme/app_theme.dart';
 import '../widgets/call_chat_sheet.dart';
 import '../widgets/call_details_sheet.dart';
@@ -494,6 +496,10 @@ class _ChatScreenState extends State<ChatScreen> {
                 _ChatHeader(
                   title: title,
                   subtitle: subtitle,
+                  // Item 15.2: self-destruct countdown chip (null = no rule).
+                  selfDestruct: group == null
+                      ? null
+                      : (destroyAt: group.destroyAt, idleDays: group.idleDays),
                   avatar: group == null && peer != null
                       ? UserAvatar(
                           source: _controller,
@@ -530,8 +536,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                     false)
                                 : false,
                             canEditGroup: target.isGroup &&
-                                (group?.isAdmin(_controller.me?.username) ??
-                                    false),
+                                ((group?.isAdmin(_controller.me?.username) ??
+                                        false) ||
+                                    canModerator),
                             onEditGroup: target.isGroup && group != null
                                 ? () => showEditGroupModal(
                                       context,
@@ -540,6 +547,20 @@ class _ChatScreenState extends State<ChatScreen> {
                                           group.isAdmin(
                                             _controller.me?.username,
                                           ),
+                                      // Item 15.2: details stay admin-only;
+                                      // moderators reach the self-destruct
+                                      // section through the same dialog.
+                                      canEditDetails: group.isAdmin(
+                                        _controller.me?.username,
+                                      ),
+                                      canSetSelfDestruct: canModerator,
+                                      onApplySelfDestruct:
+                                          (destroyAt, idleDays) => _controller
+                                              .setGroupSelfDestruct(
+                                                group.groupId,
+                                                destroyAt: destroyAt,
+                                                idleDays: idleDays,
+                                              ),
                                       onToggleAnnounce: (enabled) =>
                                           _controller.setAnnounceOnly(
                                         group.groupId,
@@ -903,6 +924,7 @@ class _ChatHeader extends StatelessWidget {
     this.onLeaveGroupCall,
     this.isAdmin = false,
     this.avatar,
+    this.selfDestruct,
   });
 
   final String title;
@@ -938,6 +960,10 @@ class _ChatHeader extends StatelessWidget {
   /// Leaves the active group call from the header.
   final VoidCallback? onLeaveGroupCall;
   final bool isAdmin;
+
+  /// Item 15.2: active self-destruct rules of the open group (both fields
+  /// together, `null` each = no rule); null outside a group.
+  final ({int? destroyAt, int? idleDays})? selfDestruct;
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
@@ -1004,6 +1030,7 @@ class _ChatHeader extends StatelessWidget {
                 ],
               ),
             ),
+            if (selfDestruct != null) _SelfDestructBadge(rules: selfDestruct),
             if (callLabel != null)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -1078,6 +1105,86 @@ class _ChatHeader extends StatelessWidget {
             ConnectionBadge(status: status, showLabel: showStatusLabel),
             TextButton(onPressed: onLogout, child: const Text('Logout')),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Item 15.2: compact countdown chip for the open room's self-destruct
+/// rules. Ticks every 30 s while a fixed deadline is armed (the label's
+/// smallest unit is a minute) and re-snaps when the rule itself changes.
+class _SelfDestructBadge extends StatefulWidget {
+  const _SelfDestructBadge({required this.rules});
+
+  final ({int? destroyAt, int? idleDays})? rules;
+
+  @override
+  State<_SelfDestructBadge> createState() => _SelfDestructBadgeState();
+}
+
+class _SelfDestructBadgeState extends State<_SelfDestructBadge> {
+  Timer? _ticker;
+  DateTime _now = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _arm();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SelfDestructBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.rules?.destroyAt != widget.rules?.destroyAt) {
+      // A new (or cleared) deadline must not show a stale countdown.
+      _now = DateTime.now();
+      _arm();
+    }
+  }
+
+  void _arm() {
+    _ticker?.cancel();
+    _ticker = null;
+    if (widget.rules?.destroyAt == null) return;
+    _ticker = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted) return;
+      setState(() => _now = DateTime.now());
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rules = widget.rules;
+    if (rules == null) return const SizedBox.shrink();
+    final chip = selfDestructChip(rules.destroyAt, rules.idleDays, _now);
+    if (chip == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(right: 4),
+      child: Tooltip(
+        message: chip.title,
+        child: Container(
+          key: const Key('self-destruct-chip'),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: AppColors.warningTint,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: AppColors.warningBorder),
+          ),
+          child: Text(
+            chip.text,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.warning,
+            ),
+          ),
         ),
       ),
     );

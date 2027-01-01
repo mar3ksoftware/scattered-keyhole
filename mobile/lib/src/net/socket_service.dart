@@ -104,6 +104,10 @@ abstract interface class SocketService {
   /// `group:update` — rename a group and/or set its description (admin only).
   void sendGroupUpdate(GroupUpdatePayload payload);
 
+  /// `group:selfdestruct:set` — moderator-only self-destruct rules
+  /// (Item 15.2); both rule fields travel together.
+  void sendGroupSelfDestructSet(GroupSelfDestructSetPayload payload);
+
   /// `message:pin` — pin or unpin a message in the conversation's slot.
   void sendPin(MessagePinPayload payload);
 
@@ -352,6 +356,14 @@ abstract interface class SocketService {
 
   /// `group:updated` — full group state after a metadata change (spec A).
   Unsubscribe onGroupUpdated(void Function(GroupUpdatedPayload payload) handler);
+
+  /// `group:selfdestruct:changed` — full-state rule apply (Item 15.2).
+  Unsubscribe onGroupSelfDestructChanged(
+    void Function(GroupSelfDestructChangedPayload payload) handler,
+  );
+
+  /// `group:deleted` — the sweeper purged the room (Item 15.2).
+  Unsubscribe onGroupDeleted(void Function(GroupDeletedPayload payload) handler);
 
   /// `message:pinned` — a pin/unpin was relayed to conversation members.
   Unsubscribe onMessagePinned(void Function(MessagePinnedPayload payload) handler);
@@ -621,6 +633,11 @@ class IoSocketService implements SocketService {
   @override
   void sendGroupUpdate(GroupUpdatePayload payload) {
     _socket.emit(ChatEvents.groupUpdate, payload.toJson());
+  }
+
+  @override
+  void sendGroupSelfDestructSet(GroupSelfDestructSetPayload payload) {
+    _socket.emit(ChatEvents.groupSelfDestructSet, payload.toJson());
   }
 
   @override
@@ -1165,6 +1182,22 @@ class IoSocketService implements SocketService {
   Unsubscribe onGroupUpdated(void Function(GroupUpdatedPayload payload) handler) {
     return _on(ChatEvents.groupUpdated, (data) {
       handler(GroupUpdatedPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onGroupSelfDestructChanged(
+    void Function(GroupSelfDestructChangedPayload payload) handler,
+  ) {
+    return _on(ChatEvents.groupSelfDestructChanged, (data) {
+      handler(GroupSelfDestructChangedPayload.fromJson(asJsonMap(data)));
+    });
+  }
+
+  @override
+  Unsubscribe onGroupDeleted(void Function(GroupDeletedPayload payload) handler) {
+    return _on(ChatEvents.groupDeleted, (data) {
+      handler(GroupDeletedPayload.fromJson(asJsonMap(data)));
     });
   }
 
