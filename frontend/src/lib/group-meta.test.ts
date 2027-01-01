@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { GroupInfo, GroupInfoJson } from '../types';
 import {
+  applyGroupSelfDestruct,
   applyGroupUpdated,
   buildGroupCreatePayload,
   canCreateGroup,
@@ -9,6 +10,10 @@ import {
   isValidGroupDescription,
   isValidGroupName,
   normalizeGroupInfo,
+  parseSelfDestructForm,
+  selfDestructChip,
+  selfDestructCountdown,
+  toLocalInputValue,
 } from './group-meta';
 
 const GROUP: GroupInfo = {
@@ -130,4 +135,86 @@ test('group:updated for an unknown group is ignored', () => {
   });
   // Same reference: the reducer can skip the state swap.
   assert.equal(next, input);
+});
+
+// ── Item 15.2: self-destruct ──
+
+test('group:selfdestruct:changed applies both rules and preserves the rest', () => {
+  const next = applyGroupSelfDestruct([GROUP], {
+    groupId: 'grp-1',
+    destroyAt: 1_700_000_000_000,
+    idleDays: 7,
+  });
+  assert.equal(next[0]?.destroyAt, 1_700_000_000_000);
+  assert.equal(next[0]?.idleDays, 7);
+  assert.equal(next[0]?.name, GROUP.name);
+  assert.deepEqual(next[0]?.members, GROUP.members);
+});
+
+test('group:selfdestruct:changed clears both rules with nulls', () => {
+  const active: GroupInfo = { ...GROUP, destroyAt: 1_700_000_000_000, idleDays: 3 };
+  const next = applyGroupSelfDestruct([active], {
+    groupId: 'grp-1',
+    destroyAt: null,
+    idleDays: null,
+  });
+  assert.equal(next[0]?.destroyAt, null);
+  assert.equal(next[0]?.idleDays, null);
+});
+
+test('group:selfdestruct:changed for an unknown group keeps the reference', () => {
+  const input = [GROUP];
+  const next = applyGroupSelfDestruct(input, { groupId: 'ghost', destroyAt: 1, idleDays: null });
+  assert.equal(next, input);
+});
+
+test('countdown formats the largest two non-zero units', () => {
+  const now = 1_700_000_000_000;
+  assert.equal(selfDestructCountdown(now + 90 * 86_400_000 + 3_600_000, now), '90d 1h');
+  assert.equal(selfDestructCountdown(now + 5 * 3_600_000 + 10 * 60_000, now), '5h 10m');
+  assert.equal(selfDestructCountdown(now + 45 * 60_000, now), '45m');
+  assert.equal(selfDestructCountdown(now + 30_000, now), '30s');
+  assert.equal(selfDestructCountdown(now - 5_000, now), '0s', 'a passed deadline reads 0s');
+});
+
+test('header chip: deadline outranks idle, idle alone still shows, off = null', () => {
+  const now = 1_700_000_000_000;
+  const both = selfDestructChip({ destroyAt: now + 86_400_000, idleDays: 7 }, now);
+  assert.equal(both?.text, '🔥 1d 0h');
+  assert.equal(both?.title, 'Room will self-destruct in 1d 0h');
+
+  const idleOnly = selfDestructChip({ destroyAt: null, idleDays: 7 }, now);
+  assert.equal(idleOnly?.text, '🔥 idle 7d');
+  assert.equal(idleOnly?.title, 'Room will self-destruct after 7 idle days');
+
+  assert.equal(selfDestructChip({ destroyAt: null, idleDays: null }, now), null);
+  assert.equal(selfDestructChip({}, now), null, 'absent fields (old servers) = no chip');
+});
+
+test('self-destruct form parse: empty clears, bad input never silently clears', () => {
+  const now = 1_700_000_000_000;
+
+  // Both empty = clear both rules (a valid, intentional action).
+  assert.deepEqual(parseSelfDestructForm('', '', now), { destroyAt: null, idleDays: null });
+
+  // Valid values parse to wire numbers; idle 0 reads as a clear.
+  const future = toLocalInputValue(now + 86_400_000);
+  const parsed = parseSelfDestructForm(future, '7', now);
+  assert.equal(parsed?.idleDays, 7);
+  assert.equal(parsed?.destroyAt, Math.floor((now + 86_400_000) / 60_000) * 60_000);
+  assert.equal(parseSelfDestructForm('', '0', now)?.idleDays, null);
+
+  // Invalid: past deadline, beyond horizon, idle out of range or fractional.
+  assert.equal(parseSelfDestructForm(toLocalInputValue(now - 60_000), '', now), null);
+  assert.equal(parseSelfDestructForm(toLocalInputValue(now + 401 * 86_400_000), '', now), null);
+  assert.equal(parseSelfDestructForm('', '400', now), null);
+  assert.equal(parseSelfDestructForm('', '1.5', now), null);
+  assert.equal(parseSelfDestructForm('', '-1', now), null);
+  assert.equal(parseSelfDestructForm('not-a-date', '', now), null);
+});
+
+test('toLocalInputValue round-trips through new Date to the same minute', () => {
+  const ms = 1_700_000_000_000;
+  const parsed = new Date(toLocalInputValue(ms)).getTime();
+  assert.equal(parsed, Math.floor(ms / 60_000) * 60_000);
 });

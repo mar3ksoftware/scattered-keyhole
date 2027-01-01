@@ -99,6 +99,7 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
     sendPin,
     setDisappearing,
     updateGroup,
+    setGroupSelfDestruct,
     setAnnounceOnly,
     getSafetyNumber,
     callState,
@@ -358,13 +359,23 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
             ? (seconds) => setDisappearing(conversationTarget, seconds)
             : undefined
         }
-        canEditGroup={selectedGroupInfo !== undefined && canAdmin}
+        canEditGroup={selectedGroupInfo !== undefined && (canAdmin || canModerator)}
         onOpenInvites={
           selectedGroupInfo !== undefined && canModerator ? () => setShowInvites(true) : undefined
         }
         onOpenMedia={conversationTarget !== null ? () => setShowMediaGallery(true) : undefined}
         onEditGroup={
-          selectedGroupInfo !== undefined && canAdmin ? () => setEditingGroup(true) : undefined
+          selectedGroupInfo !== undefined && (canAdmin || canModerator)
+            ? () => setEditingGroup(true)
+            : undefined
+        }
+        selfDestruct={
+          selectedGroupInfo === undefined
+            ? undefined
+            : {
+                destroyAt: selectedGroupInfo.destroyAt ?? null,
+                idleDays: selectedGroupInfo.idleDays ?? null,
+              }
         }
         groupTopology={selectedGroupInfo?.topology}
         onSelectTopology={
@@ -581,6 +592,9 @@ export function ChatArea({ selectedUser, selectedGroup, onBack, showBack }: Chat
           group={selectedGroupInfo}
           canToggleAnnounce={canAdmin}
           onToggleAnnounce={(enabled) => setAnnounceOnly(selectedGroupInfo.groupId, enabled)}
+          canEditDetails={canAdmin}
+          canSetSelfDestruct={canModerator}
+          onApplySelfDestruct={(patch) => setGroupSelfDestruct(selectedGroupInfo.groupId, patch)}
           onSave={(name, description) => {
             updateGroup(selectedGroupInfo.groupId, name, description);
             setEditingGroup(false);

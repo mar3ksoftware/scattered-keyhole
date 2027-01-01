@@ -3,11 +3,13 @@ import { test } from 'node:test';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ChatContext, type ChatContextValue } from '../context/ChatContext';
+import type { GroupInfo } from '../types';
 import { Avatar } from './Avatar';
 import { AvatarSettingsPanel } from './AvatarSettingsPanel';
 import { ChatHeader } from './ChatHeader';
 import { ConversationSettingsMenu } from './ConversationSettingsMenu';
 import { CreateGroupForm } from './CreateGroupModal';
+import { EditGroupForm } from './EditGroupModal';
 import { GroupCallControls } from './GroupCallControls';
 import { GroupCallOverlay } from './GroupCallOverlay';
 import { MessageActionMenu } from './MessageActionMenu';
@@ -643,4 +645,105 @@ test('message action menu shows Report only when reporting is wired', () => {
 
   const own = render(<MessageActionMenu {...base} />);
   assert.ok(!own.includes('Report'));
+});
+
+// ── Item 15.2: self-destruct UI ──
+
+const SD_GROUP: GroupInfo = {
+  groupId: 'grp-1',
+  name: 'Doomed',
+  description: '',
+  disappearing: 0,
+  persistent: false,
+  topology: 'mesh',
+  announceOnly: false,
+  members: [{ userId: 'u1', username: 'alice', isAdmin: true, role: 'owner' }],
+  createdBy: 'alice',
+  createdAt: 1,
+};
+
+test('header chip shows the self-destruct countdown with an accessible title', () => {
+  const html = render(
+    <ChatHeader
+      username="Doomed"
+      onLogout={() => {}}
+      selfDestruct={{ destroyAt: Date.now() + 86_400_000, idleDays: null }}
+    />,
+  );
+  assert.ok(html.includes('🔥'));
+  assert.ok(html.includes('Room will self-destruct in'));
+});
+
+test('header chip falls back to the idle window and hides with no rules', () => {
+  const idle = render(
+    <ChatHeader
+      username="Doomed"
+      onLogout={() => {}}
+      selfDestruct={{ destroyAt: null, idleDays: 7 }}
+    />,
+  );
+  assert.ok(idle.includes('🔥 idle 7d'));
+  assert.ok(idle.includes('Room will self-destruct after 7 idle days'));
+
+  const off = render(<ChatHeader username="Team" onLogout={() => {}} />);
+  assert.ok(!off.includes('Room will self-destruct'));
+  assert.ok(!off.includes('🔥'), 'no chip without rules');
+});
+
+test('edit form gates the self-destruct section on the moderator flag', () => {
+  const admin = render(<EditGroupForm group={SD_GROUP} onSave={() => {}} onClose={() => {}} />);
+  assert.ok(!admin.includes('data-testid="self-destruct-section"'));
+  assert.ok(admin.includes('Save'), 'admins keep the details editor');
+
+  const moderator = render(
+    <EditGroupForm
+      group={SD_GROUP}
+      onSave={() => {}}
+      onClose={() => {}}
+      canEditDetails={false}
+      canSetSelfDestruct
+      onApplySelfDestruct={() => {}}
+    />,
+  );
+  assert.ok(moderator.includes('data-testid="self-destruct-section"'));
+  assert.ok(moderator.includes('Destroy on date'));
+  assert.ok(moderator.includes('Destroy after idle days'));
+  assert.ok(moderator.includes('Apply self-destruct'));
+  assert.ok(!moderator.includes('edit-group-name'), 'moderators cannot edit details');
+  assert.ok(!moderator.includes('Save'), 'and cannot save them');
+});
+
+test('apply stays disabled while the prefilled deadline is in the past', () => {
+  const past = render(
+    <EditGroupForm
+      group={{ ...SD_GROUP, destroyAt: Date.now() - 60_000 }}
+      onSave={() => {}}
+      onClose={() => {}}
+      canSetSelfDestruct
+      onApplySelfDestruct={() => {}}
+    />,
+  );
+  const applyAt = past.indexOf('Apply self-destruct');
+  assert.ok(applyAt > 0);
+  const openTag = past.lastIndexOf('<button', applyAt);
+  assert.ok(
+    past.slice(openTag, applyAt).includes('disabled=""'),
+    'a past deadline must not be re-applied',
+  );
+
+  const future = render(
+    <EditGroupForm
+      group={{ ...SD_GROUP, destroyAt: Date.now() + 3_600_000 }}
+      onSave={() => {}}
+      onClose={() => {}}
+      canSetSelfDestruct
+      onApplySelfDestruct={() => {}}
+    />,
+  );
+  const futureAt = future.indexOf('Apply self-destruct');
+  const futureOpen = future.lastIndexOf('<button', futureAt);
+  assert.ok(
+    !future.slice(futureOpen, futureAt).includes('disabled=""'),
+    'a valid future deadline applies',
+  );
 });

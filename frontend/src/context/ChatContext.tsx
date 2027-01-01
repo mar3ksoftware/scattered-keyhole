@@ -69,6 +69,7 @@ import {
   type GroupCallSnapshot,
 } from '../lib/group-calls';
 import {
+  applyGroupSelfDestruct,
   applyGroupUpdated,
   buildGroupCreatePayload,
   canSaveGroupEdit,
@@ -217,6 +218,16 @@ type ChatAction =
   | { type: 'SET_GROUPS'; payload: readonly GroupInfo[] }
   | { type: 'ADD_GROUP'; payload: GroupInfo }
   | { type: 'REMOVE_GROUP'; payload: string }
+  // Item 15.2: full-state rule apply; a purged room drops everywhere.
+  | {
+      type: 'APPLY_SELFDESTRUCT';
+      payload: {
+        readonly groupId: string;
+        readonly destroyAt: number | null;
+        readonly idleDays: number | null;
+      };
+    }
+  | { type: 'PURGE_GROUP'; payload: string }
   | { type: 'ADD_GROUP_MESSAGE'; payload: DecryptedGroupMessage }
   | { type: 'SET_DIRECTORY'; payload: readonly string[] }
   | { type: 'ADD_DIRECTORY_USER'; payload: string }
@@ -408,6 +419,37 @@ export function reducer(state: ChatState, action: ChatAction): ChatState {
     }
     case 'REMOVE_GROUP':
       return { ...state, groups: state.groups.filter((g) => g.groupId !== action.payload) };
+    case 'APPLY_SELFDESTRUCT': {
+      const groups = applyGroupSelfDestruct(state.groups, action.payload);
+      // Unknown group: same reference, no state swap (contract as UPDATE_GROUP).
+      return groups === state.groups ? state : { ...state, groups };
+    }
+    case 'PURGE_GROUP': {
+      // Item 15.2: `group:deleted` — the room is gone, so every local
+      // trace of it goes: the row, its timeline, the unread entry, the
+      // pin and any kick tally (group messages are pairwise ciphertext,
+      // there is no group key store to wipe).
+      const groupId = action.payload;
+      const key = `group:${groupId}`;
+      const hasGroup = state.groups.some((g) => g.groupId === groupId);
+      const hasMessages = state.groupMessages.some((m) => m.groupId === groupId);
+      const hasTally = state.kickTallies.some((t) => t.groupId === groupId);
+      const hasUnread = state.unread[key] !== undefined;
+      const hasPin = state.pins[key] !== undefined;
+      if (!hasGroup && !hasMessages && !hasTally && !hasUnread && !hasPin) return state;
+      const unread = { ...state.unread };
+      delete unread[key];
+      const pins = { ...state.pins };
+      delete pins[key];
+      return {
+        ...state,
+        groups: state.groups.filter((g) => g.groupId !== groupId),
+        groupMessages: state.groupMessages.filter((m) => m.groupId !== groupId),
+        kickTallies: state.kickTallies.filter((t) => t.groupId !== groupId),
+        unread,
+        pins,
+      };
+    }
     case 'SET_DIRECTORY':
       return { ...state, directory: action.payload };
     case 'ADD_DIRECTORY_USER':
@@ -1101,6 +1143,10 @@ export type ChatContextValue = {
   readonly getSafetyNumber: (peerUsername: string) => Promise<string | null>;
   readonly setDisappearing: (target: ConversationTarget, seconds: number) => void;
   readonly updateGroup: (groupId: string, name: string, description: string) => void;
+  readonly setGroupSelfDestruct: (
+    groupId: string,
+    patch: { readonly destroyAt?: number | null; readonly idleDays?: number | null },
+  ) => void;
   // Public expiry seam (spec C): called by the 10 s sweeper and by tests.
   readonly purgeExpired: (nowMs?: number) => void;
 };
@@ -1818,6 +1864,18 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       description,
     });
   }, []);
+
+  // Item 15.2: self-destruct rules — same no-optimistic contract; the
+  // `group:selfdestruct:changed` broadcast replaces both fields.
+  const setGroupSelfDestruct = useCallback(
+    (
+      groupId: string,
+      patch: { readonly destroyAt?: number | null; readonly idleDays?: number | null },
+    ) => {
+      socketRef.current.emit(EVENTS.CLIENT.GROUP_SELFDESTRUCT_SET, { groupId, ...patch });
+    },
+    [],
+  );
 
   const addMember = useCallback((groupId: string, username: string) => {
     socketRef.current.emit(EVENTS.CLIENT.GROUP_MEMBER_ADD, { groupId, username });
@@ -3177,6 +3235,20 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
       }
     });
 
+    // Item 15.2: full-state rule apply (actor included) — no optimistic
+    // update, the broadcast carries both fields together.
+    socket.on(EVENTS.SERVER.GROUP_SELFDESTRUCT_CHANGED, (payload) => {
+      dispatch({ type: 'APPLY_SELFDESTRUCT', payload });
+    });
+
+    // The sweeper purged the room: drop it everywhere and say why.
+    socket.on(EVENTS.SERVER.GROUP_DELETED, (payload) => {
+      const group = stateRef.current.groups.find((g) => g.groupId === payload.groupId);
+      const name = group?.name;
+      dispatch({ type: 'PURGE_GROUP', payload: payload.groupId });
+      showError(`${name ?? 'The room'} has self-destructed.`);
+    });
+
     socket.on(EVENTS.SERVER.GROUP_KICK_TALLY, (tally) => {
       dispatch({ type: 'UPSERT_KICK_TALLY', payload: tally });
     });
@@ -3898,6 +3970,7 @@ export function ChatProvider({ children }: { readonly children: ReactNode }) {
     getSafetyNumber,
     setDisappearing,
     updateGroup,
+    setGroupSelfDestruct,
     purgeExpired: purgeExpiredNow,
   };
 
