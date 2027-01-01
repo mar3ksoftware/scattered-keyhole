@@ -67,6 +67,11 @@ export class StarredStore {
     }));
   }
 
+  // Item 15.2: stars live in a purged conversation.
+  purgeConversation(conversationKey: string): void {
+    this.#db.run('DELETE FROM starred_messages WHERE conversation_key = ?', [conversationKey]);
+  }
+
   destroy(): void {
     this.#db.close();
   }

@@ -106,6 +106,11 @@ export class TombstoneStore {
     return this.listFor(filter);
   }
 
+  // Item 15.2: a purged room leaves no tombstones to replay.
+  purgeGroup(groupId: string): void {
+    this.#entries = this.#entries.filter((e) => e.groupId !== groupId);
+  }
+
   destroy(): void {
     if (this.#sweepTimer !== undefined) {
       clearInterval(this.#sweepTimer);

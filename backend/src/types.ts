@@ -492,6 +492,14 @@ export type GroupInfo = {
   readonly members: readonly GroupMember[];
   readonly createdBy: UserId;
   readonly createdAt: number;
+  // Item 15.2: self-destruct. `destroyAt` is a fixed epoch-ms deadline,
+  // `idleDays` an inactivity window; null = off. `lastActivityAt` is bumped
+  // on group create and every group message send — it feeds the idle rule.
+  // Group rows are memory-only (existing behavior), so these travel with
+  // the row and vanish with it.
+  readonly destroyAt?: number | null;
+  readonly idleDays?: number | null;
+  readonly lastActivityAt?: number;
 };
 
 export type GroupEncryptedPayload = {
@@ -837,6 +845,29 @@ export type GroupUpdatedPayload = {
   readonly timestamp: number;
 };
 
+// Item 15.2: self-destruct set (client → server) and its full-state
+// broadcast. `null`/0 clears a rule; at least one field must be present.
+export type GroupSelfDestructSetPayload = {
+  readonly groupId: string;
+  readonly destroyAt?: number | null;
+  readonly idleDays?: number | null;
+};
+
+export type GroupSelfDestructChangedPayload = {
+  readonly groupId: string;
+  readonly destroyAt: number | null;
+  readonly idleDays: number | null;
+  readonly u: string;
+  readonly timestamp: number;
+};
+
+// S→C: the sweeper purged the room — drop it locally (messages, keys).
+export type GroupDeletedPayload = {
+  readonly groupId: string;
+  readonly reason: 'selfdestruct';
+  readonly timestamp: number;
+};
+
 export type MessagePinPayload = {
   readonly to?: string;
   readonly groupId?: string;
@@ -1008,6 +1039,12 @@ export const CONSTANTS = {
   TOMBSTONE_CAP: 1000,
   TOMBSTONE_TTL_MS: 24 * 60 * 60 * 1000,
   TOMBSTONE_SWEEP_INTERVAL_MS: 30_000,
+  // Item 15.2: self-destruct — the sweeper runs from boot at this cadence;
+  // idle windows are capped at a year and deadlines at 400 days ahead
+  // (deadlines in the past are valid: they purge on the next sweep).
+  SELF_DESTRUCT_SWEEP_INTERVAL_MS: 1_000,
+  MAX_SELF_DESTRUCT_IDLE_DAYS: 365,
+  SELF_DESTRUCT_HORIZON_MS: 400 * 24 * 60 * 60 * 1000,
   // Mesh calls fan out every stream to every peer, so the room size is capped
   // where upload bandwidth stops being the bottleneck; larger rooms use SFU.
   MAX_MESH_CALL_PARTICIPANTS: 6,
@@ -1048,6 +1085,7 @@ export const EVENTS = {
     USER_LOGIN: 'user:login',
     GROUP_CREATE: 'group:create',
     GROUP_UPDATE: 'group:update',
+    GROUP_SELFDESTRUCT_SET: 'group:selfdestruct:set',
     GROUP_MEMBER_ADD: 'group:member:add',
     GROUP_MEMBER_REMOVE: 'group:member:remove',
     GROUP_KICK_VOTE: 'group:kick:vote',
@@ -1128,6 +1166,8 @@ export const EVENTS = {
     GROUP_CREATED: 'group:created',
     GROUP_CREATED_ERROR: 'group:created_error',
     GROUP_UPDATED: 'group:updated',
+    GROUP_SELFDESTRUCT_CHANGED: 'group:selfdestruct:changed',
+    GROUP_DELETED: 'group:deleted',
     GROUP_INVITE_CREATED: 'group:invite:created',
     GROUP_INVITE_LIST_RESULT: 'group:invite:list:result',
     GROUP_JOIN_RESULT: 'group:joined',
@@ -1209,6 +1249,10 @@ export type ServerToClientEvents = {
   readonly [EVENTS.SERVER.GROUP_CREATED]: (group: GroupInfo) => void;
   readonly [EVENTS.SERVER.GROUP_CREATED_ERROR]: (payload: GroupErrorPayload) => void;
   readonly [EVENTS.SERVER.GROUP_UPDATED]: (payload: GroupUpdatedPayload) => void;
+  readonly [EVENTS.SERVER.GROUP_SELFDESTRUCT_CHANGED]: (
+    payload: GroupSelfDestructChangedPayload,
+  ) => void;
+  readonly [EVENTS.SERVER.GROUP_DELETED]: (payload: GroupDeletedPayload) => void;
   readonly [EVENTS.SERVER.GROUP_INVITE_CREATED]: (payload: GroupInviteCreatedPayload) => void;
   readonly [EVENTS.SERVER.GROUP_INVITE_LIST_RESULT]: (
     payload: GroupInviteListResultPayload,
@@ -1288,6 +1332,7 @@ export type ClientToServerEvents = {
     readonly description?: string;
   }) => void;
   readonly [EVENTS.CLIENT.GROUP_UPDATE]: (payload: GroupUpdatePayload) => void;
+  readonly [EVENTS.CLIENT.GROUP_SELFDESTRUCT_SET]: (payload: GroupSelfDestructSetPayload) => void;
   readonly [EVENTS.CLIENT.GROUP_MESSAGE_SEND]: (payload: GroupEncryptedPayload) => void;
   readonly [EVENTS.CLIENT.GROUP_MEMBER_ADD]: (payload: GroupTargetPayload) => void;
   readonly [EVENTS.CLIENT.GROUP_MEMBER_REMOVE]: (payload: GroupTargetPayload) => void;

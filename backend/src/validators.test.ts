@@ -8,6 +8,7 @@ import {
   validateGroupCallSfuTokenPayload,
   validateGroupCreatePayload,
   validateGroupMessagePayload,
+  validateGroupSelfDestructPayload,
   validateGroupTargetPayload,
   validateGroupTopologyPayload,
   validateMessageDeletePayload,
@@ -627,5 +628,74 @@ describe('group call validators', () => {
       validateGroupCallIcePayload({ groupId: GROUP_ID, to: 'bob', candidate: '{"x":1}' }).success,
     ).toBe(true);
     expect(validateGroupCallIcePayload({ groupId: GROUP_ID, to: 'bob' }).success).toBe(false);
+  });
+});
+
+describe('validateGroupSelfDestructPayload', () => {
+  const GROUP_ID = 'grp-1';
+
+  test('accepts either rule alone, both together, and explicit clears', () => {
+    const dayMs = 86_400_000;
+    expect(
+      validateGroupSelfDestructPayload({ groupId: GROUP_ID, destroyAt: Date.now() + dayMs })
+        .success,
+    ).toBe(true);
+    expect(validateGroupSelfDestructPayload({ groupId: GROUP_ID, idleDays: 30 }).success).toBe(
+      true,
+    );
+    expect(
+      validateGroupSelfDestructPayload({
+        groupId: GROUP_ID,
+        destroyAt: Date.now() + dayMs,
+        idleDays: 7,
+      }).success,
+    ).toBe(true);
+    // null/0 are clears, not absences — the pair still counts as "set".
+    expect(
+      validateGroupSelfDestructPayload({ groupId: GROUP_ID, destroyAt: null, idleDays: null })
+        .success,
+    ).toBe(true);
+    expect(
+      validateGroupSelfDestructPayload({ groupId: GROUP_ID, destroyAt: 0, idleDays: 0 }).success,
+    ).toBe(true);
+  });
+
+  test('rejects a payload with no rule field at all', () => {
+    expect(validateGroupSelfDestructPayload({ groupId: GROUP_ID }).success).toBe(false);
+    expect(validateGroupSelfDestructPayload({}).success).toBe(false);
+  });
+
+  test('rejects out-of-range idle windows', () => {
+    expect(validateGroupSelfDestructPayload({ groupId: GROUP_ID, idleDays: -1 }).success).toBe(
+      false,
+    );
+    expect(validateGroupSelfDestructPayload({ groupId: GROUP_ID, idleDays: 366 }).success).toBe(
+      false,
+    );
+    expect(validateGroupSelfDestructPayload({ groupId: GROUP_ID, idleDays: 1.5 }).success).toBe(
+      false,
+    );
+  });
+
+  test('rejects deadlines beyond the horizon and accepts ones within it', () => {
+    const dayMs = 86_400_000;
+    expect(
+      validateGroupSelfDestructPayload({ groupId: GROUP_ID, destroyAt: Date.now() + 401 * dayMs })
+        .success,
+    ).toBe(false);
+    expect(
+      validateGroupSelfDestructPayload({ groupId: GROUP_ID, destroyAt: Date.now() + 399 * dayMs })
+        .success,
+    ).toBe(true);
+    // Past deadlines are legal: the sweeper purges on the next tick.
+    expect(
+      validateGroupSelfDestructPayload({ groupId: GROUP_ID, destroyAt: Date.now() - 1000 }).success,
+    ).toBe(true);
+  });
+
+  test('rejects unknown fields (strict schema)', () => {
+    expect(
+      validateGroupSelfDestructPayload({ groupId: GROUP_ID, idleDays: 5, note: 'hi' }).success,
+    ).toBe(false);
   });
 });

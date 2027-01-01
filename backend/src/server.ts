@@ -27,6 +27,7 @@ import type {
   GroupInviteDto,
   GroupMember,
   GroupRole,
+  GroupSelfDestructChangedPayload,
   KickTallyPayload,
   ServerToClientEvents,
   UserId,
@@ -75,6 +76,7 @@ import {
   validateGroupMemberRolePayload,
   validateGroupMessagePayload,
   validateGroupPersistentPayload,
+  validateGroupSelfDestructPayload,
   validateGroupTargetPayload,
   validateGroupTopologyPayload,
   validateGroupUpdatePayload,
@@ -291,6 +293,56 @@ export function createServer(
       }
     }
   };
+
+  // Item 15.2: the self-destruct purge consumer. The store owns the timer
+  // and hands over what it has already removed: live groups (members hear
+  // `group:deleted` and drop their local copy) and orphan rules whose
+  // group died with a restart (persisted rows only, no one to notify).
+  groupStore.setSelfDestructHandler(({ groups, orphanIds }) => {
+    // Every persisted trace of the room goes; the offline queue is
+    // DM-only (group ciphertext never enters it) and room media expires
+    // on its own TTL — nothing else to wipe.
+    const purgeRoom = (groupId: GroupId, name: string): void => {
+      messageStore.purgeGroup(String(groupId));
+      persistentMessageStore?.purgeGroup(String(groupId));
+      starredStore?.purgeConversation(`group:${String(groupId)}`);
+      notificationPrefsStore?.purgeConversation(`group:${String(groupId)}`);
+      tombstoneStore.purgeGroup(String(groupId));
+      groupInviteStore.purgeGroup(groupId);
+      kickVoteStore.cancel(groupId);
+      for (const key of [...groupMessageAuthors.keys()]) {
+        if (key.startsWith(`${String(groupId)}|`)) groupMessageAuthors.delete(key);
+      }
+      logger.info({ groupId: String(groupId), name }, 'group self-destructed');
+    };
+
+    for (const group of groups) {
+      try {
+        purgeRoom(group.groupId, group.name);
+        for (const member of group.members) {
+          io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_DELETED, {
+            groupId: String(group.groupId),
+            reason: 'selfdestruct',
+            timestamp: Date.now(),
+          });
+        }
+      } catch (error) {
+        logger.error({ err: error, groupId: String(group.groupId) }, 'self-destruct purge failed');
+      }
+    }
+
+    // Orphan rules: the group row died with a restart but its rule and
+    // persisted rows survived in SQLite — purge them the same way. No
+    // fan-out is possible (no member list remains); clients already drop
+    // the room from ACTIVE_GROUPS on reconnect.
+    for (const groupId of orphanIds) {
+      try {
+        purgeRoom(groupId, '');
+      } catch (error) {
+        logger.error({ err: error, groupId: String(groupId) }, 'self-destruct orphan purge failed');
+      }
+    }
+  });
 
   const memberRole = (group: GroupInfo, userId: UserId): GroupRole | undefined =>
     group.members.find((m) => m.userId === userId)?.role;
@@ -1079,6 +1131,66 @@ export function createServer(
       logger.info({ groupId: updated.groupId, name: updated.name }, 'group updated');
     });
 
+    // Item 15.2: self-destruct rules — moderator-only, full-state fan-out
+    // to every member (actor included). A past `destroyAt` is legal: the
+    // sweeper purges the room on its next tick.
+    socket.on(EVENTS.CLIENT.GROUP_SELFDESTRUCT_SET, (payload) => {
+      const rlResult = rateLimiters.check(socket.id);
+      if (!rlResult.allowed) {
+        socket.emit(EVENTS.SERVER.MESSAGE_REJECTED, { reason: 'Rate limit exceeded' });
+        return;
+      }
+
+      const valResult = validateGroupSelfDestructPayload(payload);
+      if (!valResult.success) {
+        socket.emit(EVENTS.SERVER.MESSAGE_REJECTED, { reason: valResult.errors.join(', ') });
+        return;
+      }
+
+      const sender = userRegistry.getUserBySocketId(SocketId(socket.id));
+      if (sender === undefined) return;
+
+      const groupId = GroupId(valResult.data.groupId);
+      const group = groupStore.getGroup(groupId);
+      if (group === undefined) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Group not found' });
+        return;
+      }
+      if (!groupStore.isMember(groupId, sender.userId)) {
+        socket.emit(EVENTS.SERVER.ERROR, { message: 'Not a group member' });
+        return;
+      }
+      if (!roleAtLeast(memberRole(group, sender.userId), 'moderator')) {
+        socket.emit(EVENTS.SERVER.ERROR, {
+          message: 'Only moderators can set self-destruct',
+        });
+        return;
+      }
+
+      const updated = groupStore.setSelfDestruct(groupId, {
+        ...(valResult.data.destroyAt !== undefined ? { destroyAt: valResult.data.destroyAt } : {}),
+        ...(valResult.data.idleDays !== undefined ? { idleDays: valResult.data.idleDays } : {}),
+      });
+      if (updated === undefined) return;
+
+      const changed: GroupSelfDestructChangedPayload = {
+        groupId: String(groupId),
+        destroyAt: updated.destroyAt ?? null,
+        idleDays: updated.idleDays ?? null,
+        u: sender.username,
+        timestamp: Date.now(),
+      };
+      // Full-state apply to every member including the actor: clients
+      // replace both fields and skip optimistic updates.
+      for (const member of updated.members) {
+        io.to(String(member.userId)).emit(EVENTS.SERVER.GROUP_SELFDESTRUCT_CHANGED, changed);
+      }
+      logger.info(
+        { groupId: String(groupId), destroyAt: changed.destroyAt, idleDays: changed.idleDays },
+        'group self-destruct updated',
+      );
+    });
+
     socket.on(EVENTS.CLIENT.GROUP_MEMBER_ADD, (payload) => {
       const rlResult = rateLimiters.check(socket.id);
       if (!rlResult.allowed) {
@@ -1376,6 +1488,8 @@ export function createServer(
         timestamp: Date.now(),
       };
       noteGroupMessageAuthor(groupId, message.id, sender.userId);
+      // Item 15.2: every accepted group message resets the idle clock.
+      groupStore.touchGroup(groupId);
 
       // Persistent rooms: store the ciphertext payload server-side so it can
       // be replayed to members who rejoin (Tier-7). E2EE preserved — the

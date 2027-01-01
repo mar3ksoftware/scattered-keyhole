@@ -45,6 +45,11 @@ export class NotificationPrefsStore {
     );
   }
 
+  // Item 15.2: mute/mention prefs die with a purged conversation.
+  purgeConversation(conversationKey: string): void {
+    this.#db.run('DELETE FROM notification_prefs WHERE conversation_key = ?', [conversationKey]);
+  }
+
   destroy(): void {
     this.#db.close();
   }
