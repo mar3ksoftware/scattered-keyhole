@@ -74,6 +74,11 @@ decyduje, czy trwalosc jest w ogole dozwolona.
   powiadomien - i zawiadamia podlaczonych czlonkow, zeby skasowali pokoj.
   Sama regula przetrwaje restart serwera, wiec pokoj ustawiony przed
   restartem dalej sie przepala.
+- Paniczny PIN (wipe pod przymusem): drugi PIN przechowywany tylko na
+  tym urzadzeniu jako hash z sola. Wpisanie go na ekranie logowania
+  zamiast hasla kasuje klucze i lokalna historie urzadzenia i zostawia
+  widok jak po swiezej instalacji - serwer nigdy sie nie dowiaduje, a
+  konto pozostaje nietkniete; zly PIN to zwykla nieudana proba logowania.
 - Przypiete wiadomosci i opisy grup.
 - Liczniki nieprzeczytanych i wzmianki @.
 - Ankiety w czterech trybach - jednokrotny, wielokrotny (quiz z ujawnianiem
@@ -410,6 +415,7 @@ Wszystko, co serwer moze zobaczyc, po co to istnieje i jak jest ograniczane:
 | Ustawienia timerow znikajacych | Wszyscy czlonkowie musza zgadzac sie na wygasanie | Jeden integer per rozmowa; nic wiecej |
 | Flaga przepalania po odczycie | Redakcja wiadomosci prywatnej po jej obejrzeniu | Nic: flaga i opoznienie jedza w kopercie E2EE, wygasniecie wykorzystuje istniejace zdarzenie redakcji - zadne nowe pole, zadne nowe zdarzenie |
 | Regula samozniszczenia | Zburzenie pokoju grupowego w terminie lub po oknie bezczynnosci | Dwa integer na grupe (`destroyAt`, `idleDays`) plus znacznik ostatniej aktywnosci pokoju potrzebny do oceny bezczynnosci - zadnej tresci wiadomosci, zadnego dziennika aktywnosci czlonkow |
+| Paniczny PIN | Wyczyszczenie urzadzenia pod przymusem | Nic: hash z sola lezy tylko w lokalnym magazynie tego urzadzenia, a wipe wykonuje sie w calosci na urzadzeniu - zadne zdarzenie, zadne zapytanie |
 | Szyfrogram zalacznikow + deskryptory | Pobieranie i odszyfrowywanie mediow | Blok w pamieci/dysku, TTL 24h, usuwany przez LRU pod limitami per pokoj i dla calego serwera; deskryptor (id, klucz, iv, skrot, uklad czesci) wedruje wylacznie w E2EE |
 | Zastrzezenie pokoju mediow | Limity pamieci na pokoj i usuwanie LRU | Przesylania grupowe podaja `?room=` tylko dla pokoju, do ktorego nadawca juz nalezy; DM pozostaja bez przypisania, a serwer widzi tylko nieprzejrzyste liczniki bajtow - nigdy nazw plikow, typow ani tresci |
 | Szyfrogram avatarow | Zdjecia profilowe | Blok w pamieci/dysku, TTL 30 dni, re-kodowany do 256 px na urzadzeniu wiec zadne EXIF go nie opuszcza; klucz wedruje wylacznie w E2EE |
@@ -464,6 +470,11 @@ Co sie dzieje, gdy wiadomosc przychodzi, gdy odbiorca jest offline:
   potrafi sprzatac zapisane wiersze pokoju, ale nie rozesle `group:deleted`
   do czlonkow offline w chwili wygasania - tacy skasuja pokoj przy
   kolejnej synchronizacji.
+- Wipe z panicznym PINem dotyczy tylko tego urzadzenia: nic nie zawiadamia
+  Twoich pozostalych urzadzen, a konto na serwerze pozostaje nietkniete.
+  Po prawdziwym logowaniu to urzadzenie dostaje nowa lokalna tozsamosc,
+  wiec szyfrogram trzymany po stronie serwera (pokoje trwale) jest juz
+  tutaj nieodczytywalny - wlasnie o to chodzi.
 
 ## Jak dziala E2EE
 

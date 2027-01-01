@@ -12,7 +12,9 @@ import { CreateGroupForm } from './CreateGroupModal';
 import { EditGroupForm } from './EditGroupModal';
 import { GroupCallControls } from './GroupCallControls';
 import { GroupCallOverlay } from './GroupCallOverlay';
+import { LoginForm } from './LoginForm';
 import { MessageActionMenu } from './MessageActionMenu';
+import { PanicPinPanel } from './PanicPinPanel';
 import { PinBanner } from './PinBanner';
 import { PinnedMessagesDialog } from './PinnedMessagesModal';
 import { UserList } from './UserList';
@@ -746,4 +748,27 @@ test('apply stays disabled while the prefilled deadline is in the past', () => {
     !future.slice(futureOpen, futureAt).includes('disabled=""'),
     'a valid future deadline applies',
   );
+});
+
+// ── Item 15.3: panic (duress) PIN surface ─────────────────────────────
+
+test('login form carries the fields the duress gate consumes', () => {
+  const html = render(
+    <ChatContext.Provider
+      value={{ login: () => {}, logout: () => {}, error: null } as unknown as ChatContextValue}
+    >
+      <LoginForm />
+    </ChatContext.Provider>,
+  );
+  assert.ok(html.includes('id="login-password"'), 'password field stays');
+  assert.ok(html.includes('id="login-pin"'), 'PIN field doubles as the duress input');
+  assert.ok(html.includes('Sign In'), 'ordinary sign-in path unchanged');
+});
+
+test('panic panel explains the local-only wipe and arms without a server round-trip', () => {
+  const html = render(<PanicPinPanel />);
+  assert.ok(html.includes('Panic PIN (this device)'));
+  assert.ok(html.includes('the server is never told'));
+  assert.ok(html.includes('fresh-install look'));
+  assert.ok(html.includes('Arm'), 'arming entry point present when disarmed');
 });
