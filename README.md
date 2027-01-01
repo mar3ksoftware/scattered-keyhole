@@ -71,6 +71,11 @@ persistence is allowed at all.
   messages, tombstones, invites, pins, notification preferences — and
   notifies the connected members to drop it. The rule itself is stored
   across restarts, so a room armed before a restart still burns.
+- Panic PIN (duress wipe): a second PIN, stored only on this device as a
+  salted hash. Entering it on the sign-in screen with no password wipes
+  this device's keys and local history and leaves a fresh-install look —
+  the server is never told and the account itself is untouched; a wrong
+  PIN is just a failed sign-in.
 - Pinned messages and group descriptions.
 - Unread badges and @mentions.
 - Polls in four modes — single, multiple, quiz (correct answers revealed
@@ -407,6 +412,7 @@ minimum:
 | Disappearing-timer settings | All members must agree on expiry | One integer per conversation; nothing else |
 | Burn-on-read flag | Redacting a direct message after it is viewed | Nothing: the flag and its delay ride inside the E2EE envelope, expiry reuses the existing redact event — no new field, no new event |
 | Self-destruct rule | Tearing a group room down on a deadline or after an idle window | Two integers per group (`destroyAt`, `idleDays`) plus the room's last-activity timestamp used to judge idleness — no message content, no per-member activity log |
+| Panic PIN | Wiping this device under duress | Nothing: the salted hash lives only in this device's local storage and the wipe runs entirely on the device — no event, no request |
 | Attachment ciphertext + descriptors | Fetching and decrypting media | Memory/disk blob, 24 h TTL, LRU-evicted under per-room and server-wide quotas; the descriptor (id, key, iv, digest, chunk layout) travels only inside E2EE |
 | Media room claim | Per-room storage quotas and LRU eviction | Group uploads pass `?room=` for a room the sender already belongs to; DMs stay unattributed, and the server sees only opaque ciphertext byte counts — never file names, types or content |
 | Avatar ciphertext | Profile pictures | Memory/disk blob, 30-day TTL, re-encoded to 256 px on device so no EXIF leaves it; the key travels only inside E2EE |
@@ -460,6 +466,10 @@ What happens when a message arrives while the recipient is away:
   can sweep the room's persisted rows but cannot fan out `group:deleted`
   to members who are offline when the rule fires — they drop the room from
   the next sync.
+- The panic wipe is device-local: nothing signals your other devices and
+  the server account is untouched. After a real sign-in this device starts
+  with a fresh local identity, so ciphertext kept server-side (persistent
+  rooms) is no longer decryptable here — that is the point.
 
 ## How E2EE works
 
