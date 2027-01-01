@@ -1,4 +1,5 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
+import { selfDestructChip } from '../lib/group-meta';
 import type { CallTopology } from '../types';
 import { Avatar } from './Avatar';
 import { ConversationSettingsMenu } from './ConversationSettingsMenu';
@@ -35,6 +36,14 @@ type ChatHeaderProps = {
   readonly onOpenMedia?: (() => void) | undefined;
   // Item 12.1: opens the invite manager (settings menu, moderator+).
   readonly onOpenInvites?: (() => void) | undefined;
+  // Item 15.2: active self-destruct rules of the open group → countdown
+  // chip in the header (absent = no rules, no chip).
+  readonly selfDestruct?:
+    | {
+        readonly destroyAt?: number | null | undefined;
+        readonly idleDays?: number | null | undefined;
+      }
+    | undefined;
 };
 
 function SettingsIcon() {
@@ -78,9 +87,23 @@ export function ChatHeader({
   onSelectPersistent,
   onOpenMedia,
   onOpenInvites,
+  selfDestruct,
 }: ChatHeaderProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const showSettings = onSelectTimer !== undefined;
+
+  // Item 15.2: the fixed-deadline chip counts down; re-render every 30 s
+  // (the label's smallest unit is a minute, so that is enough) and snap
+  // to the wall clock whenever the deadline itself changes.
+  const destroyAt = selfDestruct?.destroyAt ?? null;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    if (destroyAt === null) return;
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, [destroyAt]);
+  const chip = selfDestruct !== undefined ? selfDestructChip(selfDestruct, now) : null;
 
   const pickTimer = (seconds: number) => {
     setSettingsOpen(false);
@@ -125,6 +148,15 @@ export function ChatHeader({
           </p>
         )}
       </div>
+      {chip !== null && (
+        <span
+          aria-label={chip.title}
+          title={chip.title}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-orange-300/60 dark:border-orange-700/60 bg-orange-50/60 dark:bg-orange-950/40 px-2 py-0.5 text-xs font-medium text-orange-700 dark:text-orange-300"
+        >
+          {chip.text}
+        </span>
+      )}
       {callControls}
       {onMembersClick !== undefined && (
         <button

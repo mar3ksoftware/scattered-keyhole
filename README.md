@@ -65,6 +65,12 @@ persistence is allowed at all.
   message; when it runs out, the message is redacted on both devices. The
   delay travels inside the encrypted payload, so the server does not even
   learn that the message burns.
+- Self-destructing group rooms: a moderator arms a fixed deadline (up to
+  400 days out) and/or an idle window (1-365 days without a message). When
+  the rule fires, the server sweeps everything the room left in storage —
+  messages, tombstones, invites, pins, notification preferences — and
+  notifies the connected members to drop it. The rule itself is stored
+  across restarts, so a room armed before a restart still burns.
 - Pinned messages and group descriptions.
 - Unread badges and @mentions.
 - Polls in four modes — single, multiple, quiz (correct answers revealed
@@ -400,6 +406,7 @@ minimum:
 | Group names/descriptions | Shown in group lists | Stored per group only; no other group content |
 | Disappearing-timer settings | All members must agree on expiry | One integer per conversation; nothing else |
 | Burn-on-read flag | Redacting a direct message after it is viewed | Nothing: the flag and its delay ride inside the E2EE envelope, expiry reuses the existing redact event — no new field, no new event |
+| Self-destruct rule | Tearing a group room down on a deadline or after an idle window | Two integers per group (`destroyAt`, `idleDays`) plus the room's last-activity timestamp used to judge idleness — no message content, no per-member activity log |
 | Attachment ciphertext + descriptors | Fetching and decrypting media | Memory/disk blob, 24 h TTL, LRU-evicted under per-room and server-wide quotas; the descriptor (id, key, iv, digest, chunk layout) travels only inside E2EE |
 | Media room claim | Per-room storage quotas and LRU eviction | Group uploads pass `?room=` for a room the sender already belongs to; DMs stay unattributed, and the server sees only opaque ciphertext byte counts — never file names, types or content |
 | Avatar ciphertext | Profile pictures | Memory/disk blob, 30-day TTL, re-encoded to 256 px on device so no EXIF leaves it; the key travels only inside E2EE |
@@ -448,6 +455,11 @@ What happens when a message arrives while the recipient is away:
 - Burn-on-read counts from the first time the recipient actually sees the
   message; a message that is never opened falls back to the offline queue
   TTL (500 messages per recipient, 30 days).
+- Group membership lives only in server memory (the only per-group row in
+  SQLite is the self-destruct rule itself), so a rule kept across restarts
+  can sweep the room's persisted rows but cannot fan out `group:deleted`
+  to members who are offline when the rule fires — they drop the room from
+  the next sync.
 
 ## How E2EE works
 

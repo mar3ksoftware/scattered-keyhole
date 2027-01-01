@@ -61,6 +61,16 @@ export class PersistentMessageStore {
         PRIMARY KEY (group_id, user_id)
       );
     `);
+    // Schema history: MessageStore is constructed before this store on the
+    // boot path and created `room_messages` without `expires_at`; DB files
+    // written by that shape carry it too. Add the column once so the
+    // history SELECTs and the expiry sweep never fail on a legacy table.
+    const columns = this.#db.query('PRAGMA table_info(room_messages)').all() as {
+      name: string;
+    }[];
+    if (!columns.some((c) => c.name === 'expires_at')) {
+      this.#db.exec('ALTER TABLE room_messages ADD COLUMN expires_at INTEGER');
+    }
     if (process.env['WIPE_ON_STARTUP'] === '1') {
       try {
         const { rmSync } = require('node:fs');
@@ -222,6 +232,14 @@ export class PersistentMessageStore {
     const path = join(this.#mediaDir, mediaId);
     if (!existsSync(path)) return undefined;
     return new Uint8Array(require('node:fs').readFileSync(path));
+  }
+
+  // Item 15.2: a self-destructed room loses its history, settings and
+  // read cursors in one pass (idempotent — rows may already be gone).
+  purgeGroup(groupId: string): void {
+    this.#db.run('DELETE FROM room_messages WHERE group_id = ?', [groupId]);
+    this.#db.run('DELETE FROM room_settings WHERE group_id = ?', [groupId]);
+    this.#db.run('DELETE FROM read_cursors WHERE group_id = ?', [groupId]);
   }
 
   destroy(): void {

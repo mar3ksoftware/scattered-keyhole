@@ -48,7 +48,7 @@ const rateLimiters = new RateLimiterRegistry();
 const db = new Database(config.dbPath);
 const accountStore = new AccountStore(db);
 const userDirectory = new UserDirectory(db);
-const groupStore = new GroupStore();
+const groupStore = new GroupStore({ db });
 const groupInviteStore = new GroupInviteStore();
 // Item 12.4: abuse rows are salted hashes only; 90-day retention sweep.
 const abuseReportStore = new AbuseReportStore(db);

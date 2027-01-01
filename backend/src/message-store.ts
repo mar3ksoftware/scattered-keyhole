@@ -29,7 +29,11 @@ export class MessageStore {
         from_user     TEXT NOT NULL,
         from_username TEXT NOT NULL,
         payload_json  TEXT NOT NULL,
-        timestamp     INTEGER NOT NULL
+        timestamp     INTEGER NOT NULL,
+        -- Item 15.2: kept in lockstep with PersistentMessageStore's twin
+        -- schema; both stores share this table and the boot order puts
+        -- this constructor first.
+        expires_at    INTEGER
       );
       CREATE INDEX IF NOT EXISTS idx_room_messages_group ON room_messages(group_id, timestamp);
     `);
@@ -74,5 +78,10 @@ export class MessageStore {
 
   destroy(): void {
     // nothing
+  }
+
+  // Item 15.2: a self-destructed room leaves no ciphertext behind.
+  purgeGroup(groupId: string): void {
+    this.#db.run('DELETE FROM room_messages WHERE group_id = ?', [groupId]);
   }
 }

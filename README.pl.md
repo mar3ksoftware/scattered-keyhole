@@ -67,6 +67,13 @@ decyduje, czy trwalosc jest w ogole dozwolona.
   pierwszego wyswietlenia przez odbiorce; po jego wygasnieciu wiadomosc
   jest kasowana po obu stronach. Opoznienie jedzie w zaszyfrowanej
   kopercie, wiec serwer nawet nie wie, ze wiadomosc sie przepala.
+- Grupy z samozniszczeniem: moderator ustawia staly termin (do 400 dni
+  naprzod) i/lub okno bezczynnosci (1-365 dni bez wiadomosci). Gdy regula
+  wygasa, serwer sprzata wszystko, co pokoj zostawil w magazynie -
+  wiadomosci, tombstone'y, zaproszenia, przypiecia, preferencje
+  powiadomien - i zawiadamia podlaczonych czlonkow, zeby skasowali pokoj.
+  Sama regula przetrwaje restart serwera, wiec pokoj ustawiony przed
+  restartem dalej sie przepala.
 - Przypiete wiadomosci i opisy grup.
 - Liczniki nieprzeczytanych i wzmianki @.
 - Ankiety w czterech trybach - jednokrotny, wielokrotny (quiz z ujawnianiem
@@ -402,6 +409,7 @@ Wszystko, co serwer moze zobaczyc, po co to istnieje i jak jest ograniczane:
 | Nazwy i opisy grup | Pokazywane na listach grup | Zapisywane per grupa; nic wiecej z tresci grup |
 | Ustawienia timerow znikajacych | Wszyscy czlonkowie musza zgadzac sie na wygasanie | Jeden integer per rozmowa; nic wiecej |
 | Flaga przepalania po odczycie | Redakcja wiadomosci prywatnej po jej obejrzeniu | Nic: flaga i opoznienie jedza w kopercie E2EE, wygasniecie wykorzystuje istniejace zdarzenie redakcji - zadne nowe pole, zadne nowe zdarzenie |
+| Regula samozniszczenia | Zburzenie pokoju grupowego w terminie lub po oknie bezczynnosci | Dwa integer na grupe (`destroyAt`, `idleDays`) plus znacznik ostatniej aktywnosci pokoju potrzebny do oceny bezczynnosci - zadnej tresci wiadomosci, zadnego dziennika aktywnosci czlonkow |
 | Szyfrogram zalacznikow + deskryptory | Pobieranie i odszyfrowywanie mediow | Blok w pamieci/dysku, TTL 24h, usuwany przez LRU pod limitami per pokoj i dla calego serwera; deskryptor (id, klucz, iv, skrot, uklad czesci) wedruje wylacznie w E2EE |
 | Zastrzezenie pokoju mediow | Limity pamieci na pokoj i usuwanie LRU | Przesylania grupowe podaja `?room=` tylko dla pokoju, do ktorego nadawca juz nalezy; DM pozostaja bez przypisania, a serwer widzi tylko nieprzejrzyste liczniki bajtow - nigdy nazw plikow, typow ani tresci |
 | Szyfrogram avatarow | Zdjecia profilowe | Blok w pamieci/dysku, TTL 30 dni, re-kodowany do 256 px na urzadzeniu wiec zadne EXIF go nie opuszcza; klucz wedruje wylacznie w E2EE |
@@ -451,6 +459,11 @@ Co sie dzieje, gdy wiadomosc przychodzi, gdy odbiorca jest offline:
 - Przepalanie po odczycie liczy sie od chwili pierwszego wyswietlenia
   wiadomosci przez odbiorce; wiadomosc, ktorej nikt nie otworzyl, wraca do
   limitu kolejki offline (500 wiadomosci na odbiorce, 30 dni).
+- Czlonkostwo grup zyje tylko w pamieci serwera (jedyny wiersz per grupe w
+  SQLite to sama regula samozniszczenia), wiec regula przetrwala restart
+  potrafi sprzatac zapisane wiersze pokoju, ale nie rozesle `group:deleted`
+  do czlonkow offline w chwili wygasania - tacy skasuja pokoj przy
+  kolejnej synchronizacji.
 
 ## Jak dziala E2EE
 

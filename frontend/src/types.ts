@@ -215,6 +215,11 @@ export type GroupInfo = {
   readonly members: readonly GroupMember[];
   readonly createdBy: string;
   readonly createdAt: number;
+  // Item 15.2: self-destruct rules (absent on old servers / off = null).
+  // `destroyAt` fixed epoch-ms deadline, `idleDays` inactivity window.
+  readonly destroyAt?: number | null;
+  readonly idleDays?: number | null;
+  readonly lastActivityAt?: number;
 };
 
 // Wire shape tolerated from old servers: the two Tier-3 fields may be
@@ -457,6 +462,31 @@ export type GroupUpdatedPayload = {
   readonly topology?: CallTopology;
   readonly persistent?: boolean;
   readonly u: string;
+  readonly timestamp: number;
+};
+
+// Item 15.2: self-destruct. Additive optional fields (0/null clear a
+// rule); at least one field is always present on the wire.
+export type GroupSelfDestructSetPayload = {
+  readonly groupId: string;
+  readonly destroyAt?: number | null;
+  readonly idleDays?: number | null;
+};
+
+// Full-state broadcast to every member (actor included) — clients replace
+// both fields and skip optimistic updates.
+export type GroupSelfDestructChangedPayload = {
+  readonly groupId: string;
+  readonly destroyAt: number | null;
+  readonly idleDays: number | null;
+  readonly u: string;
+  readonly timestamp: number;
+};
+
+// S→C: the sweeper purged the room — drop it locally (messages, keys).
+export type GroupDeletedPayload = {
+  readonly groupId: string;
+  readonly reason: 'selfdestruct';
   readonly timestamp: number;
 };
 
@@ -997,6 +1027,9 @@ export const CONSTANTS = {
   MAX_STATUS_LENGTH: 80,
   MAX_GROUP_NAME_LENGTH: 50,
   MAX_GROUP_DESCRIPTION_LENGTH: 256,
+  // Item 15.2: self-destruct bounds (mirrors backend).
+  MAX_SELF_DESTRUCT_IDLE_DAYS: 365,
+  SELF_DESTRUCT_HORIZON_MS: 400 * 24 * 60 * 60 * 1000,
   // Item 14: linked-device policy (mirrors backend).
   MAX_LINKED_DEVICES: 3,
   DEVICE_CERT_LIFETIME_MS: 30 * 24 * 60 * 60 * 1000,
@@ -1024,6 +1057,7 @@ export type ClientToServerEvents = {
     readonly topology?: CallTopology;
   }) => void;
   'group:update': (payload: GroupUpdatePayload) => void;
+  'group:selfdestruct:set': (payload: GroupSelfDestructSetPayload) => void;
   'group:topology': (payload: GroupTopologyPayload) => void;
   'group:persistent:set': (payload: {
     readonly groupId: string;
@@ -1121,6 +1155,8 @@ export type ServerToClientEvents = {
   'group:created': (payload: GroupInfo) => void;
   'group:created_error': (payload: { readonly message: string }) => void;
   'group:updated': (payload: GroupUpdatedPayload) => void;
+  'group:selfdestruct:changed': (payload: GroupSelfDestructChangedPayload) => void;
+  'group:deleted': (payload: GroupDeletedPayload) => void;
   'group:invite:created': (payload: GroupInviteCreatedPayload) => void;
   'group:invite:list:result': (payload: GroupInviteListResultPayload) => void;
   'group:joined': (payload: GroupJoinResultPayload) => void;
@@ -1223,6 +1259,7 @@ export const EVENTS = {
     E2EE_MLKEM_CT: 'e2ee:mlkem_ct',
     GROUP_CREATE: 'group:create',
     GROUP_UPDATE: 'group:update',
+    GROUP_SELFDESTRUCT_SET: 'group:selfdestruct:set',
     GROUP_TOPOLOGY: 'group:topology',
     GROUP_PERSISTENT_SET: 'group:persistent:set',
     GROUP_HISTORY: 'group:history',
@@ -1304,6 +1341,8 @@ export const EVENTS = {
     GROUP_CREATED: 'group:created',
     GROUP_CREATED_ERROR: 'group:created_error',
     GROUP_UPDATED: 'group:updated',
+    GROUP_SELFDESTRUCT_CHANGED: 'group:selfdestruct:changed',
+    GROUP_DELETED: 'group:deleted',
     GROUP_INVITE_CREATED: 'group:invite:created',
     GROUP_INVITE_LIST_RESULT: 'group:invite:list:result',
     GROUP_JOIN_RESULT: 'group:joined',

@@ -969,6 +969,15 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     );
   }
 
+  /// Item 15.2: self-destruct rules (moderator-only server side). Same
+  /// full-state contract as [updateGroup] — both rule fields always travel
+  /// together, and `null` clears that rule, so pass both every time.
+  void setGroupSelfDestruct(String groupId, {int? destroyAt, int? idleDays}) {
+    _socket.sendGroupSelfDestructSet(
+      GroupSelfDestructSetPayload(groupId: groupId, destroyAt: destroyAt, idleDays: idleDays),
+    );
+  }
+
   /// Optimistically pins/unpins [targetId] in the single slot of the
   /// conversation named by [key], rolling back on `message_rejected`.
   void sendPin(String key, String targetId, bool pin) {
@@ -1989,6 +1998,38 @@ class ChatController extends ChangeNotifier implements AvatarSource {
     final next = applyGroupUpdated(_groups, payload);
     if (!identical(next, _groups)) _groups = next;
     _notify();
+  }
+
+  /// Item 15.2: `group:selfdestruct:changed` — both rules replaced on every
+  /// member's copy of the group (full state, actor included); no optimistic
+  /// apply, exactly like [_handleGroupUpdated].
+  void _handleGroupSelfDestructChanged(GroupSelfDestructChangedPayload payload) {
+    final next = applyGroupSelfDestruct(_groups, payload);
+    if (identical(next, _groups)) return;
+    _groups = next;
+    _notify();
+  }
+
+  /// Item 15.2: `group:deleted` — the server's sweeper purged the room, so
+  /// every local trace goes with it: the group row, its timeline, the kick
+  /// tally, invites/join requests, the unread count, the pin and the typing
+  /// stamp. Group messages are pairwise ciphertext, there is no group key
+  /// store to wipe.
+  void _handleGroupDeleted(GroupDeletedPayload payload) {
+    final key = 'group:${payload.groupId}';
+    final index = _groups.indexWhere((group) => group.groupId == payload.groupId);
+    final name = index == -1 ? null : _groups[index].name;
+    if (index != -1) _groups.removeAt(index);
+    _groupByGroup.remove(payload.groupId);
+    _kickTallies.remove(payload.groupId);
+    _groupInvites.remove(payload.groupId);
+    _joinRequests.remove(payload.groupId);
+    _unread.remove(key);
+    _typing.remove(key);
+    _pinned = Map<String, String>.of(_pinned)..remove(key);
+    if (_selectedGroup == payload.groupId) _selectedGroup = null;
+    _notify();
+    _showError('${name ?? 'The room'} has self-destructed.');
   }
 
   void _handleNotifPrefsResult(NotifPrefsResultPayload payload) {
@@ -4646,6 +4687,8 @@ class ChatController extends ChangeNotifier implements AvatarSource {
       _socket.onGroupJoinDecided(_handleJoinDecided),
       _socket.onReportAcked(_handleReportAcked),
       _socket.onGroupUpdated(_handleGroupUpdated),
+      _socket.onGroupSelfDestructChanged(_handleGroupSelfDestructChanged),
+      _socket.onGroupDeleted(_handleGroupDeleted),
       _socket.onNotifPrefsResult(_handleNotifPrefsResult),
       _socket.onStarredResult(_handleStarredResult),
       _socket.onGroupHistoryResult(_handleGroupHistoryResult),

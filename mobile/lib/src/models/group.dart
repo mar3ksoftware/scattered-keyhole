@@ -74,6 +74,9 @@ class GroupInfo {
     this.persistent = false,
     this.topology = CallTopology.mesh,
     this.announceOnly = false,
+    this.destroyAt,
+    this.idleDays,
+    this.lastActivityAt,
   });
 
   factory GroupInfo.fromJson(Map<String, dynamic> json) {
@@ -92,6 +95,16 @@ class GroupInfo {
       persistent: json['persistent'] == true,
       topology: CallTopology.normalize(json['topology']),
       announceOnly: json['announceOnly'] == true,
+      // Item 15.2: self-destruct rules; absent on older servers.
+      destroyAt: json['destroyAt'] is num
+          ? (json['destroyAt'] as num).toInt()
+          : null,
+      idleDays: json['idleDays'] is num
+          ? (json['idleDays'] as num).toInt()
+          : null,
+      lastActivityAt: json['lastActivityAt'] is num
+          ? (json['lastActivityAt'] as num).toInt()
+          : null,
     );
   }
 
@@ -117,6 +130,15 @@ class GroupInfo {
   /// Item 12.3: announce channel — only owner/admin may post when set.
   final bool announceOnly;
 
+  /// Item 15.2: fixed self-destruct deadline (epoch ms); null = no rule.
+  final int? destroyAt;
+
+  /// Item 15.2: destroy after this many idle days; null = no rule.
+  final int? idleDays;
+
+  /// Item 15.2: last time a member spoke (epoch ms); drives the idle rule.
+  final int? lastActivityAt;
+
   List<String> get memberUsernames =>
       members.map((member) => member.username).toList(growable: false);
 
@@ -138,6 +160,9 @@ class GroupInfo {
     'persistent': persistent,
     'topology': topology,
     'announceOnly': announceOnly,
+    if (destroyAt != null) 'destroyAt': destroyAt,
+    if (idleDays != null) 'idleDays': idleDays,
+    if (lastActivityAt != null) 'lastActivityAt': lastActivityAt,
   };
 
   GroupInfo copyWith({
@@ -151,6 +176,9 @@ class GroupInfo {
     bool? persistent,
     String? topology,
     bool? announceOnly,
+    int? destroyAt,
+    int? idleDays,
+    int? lastActivityAt,
   }) {
     return GroupInfo(
       groupId: groupId ?? this.groupId,
@@ -163,6 +191,11 @@ class GroupInfo {
       persistent: persistent ?? this.persistent,
       topology: topology ?? this.topology,
       announceOnly: announceOnly ?? this.announceOnly,
+      // Item 15.2: rules ride along unchanged — `??` cannot clear them,
+      // so apply helpers rebuild via the constructor when a rule is dropped.
+      destroyAt: destroyAt ?? this.destroyAt,
+      idleDays: idleDays ?? this.idleDays,
+      lastActivityAt: lastActivityAt ?? this.lastActivityAt,
     );
   }
 
@@ -178,6 +211,9 @@ class GroupInfo {
         other.persistent == persistent &&
         other.topology == topology &&
         other.announceOnly == announceOnly &&
+        other.destroyAt == destroyAt &&
+        other.idleDays == idleDays &&
+        other.lastActivityAt == lastActivityAt &&
         _membersEqual(other.members, members);
   }
 
@@ -200,6 +236,9 @@ class GroupInfo {
     persistent,
     topology,
     announceOnly,
+    destroyAt,
+    idleDays,
+    lastActivityAt,
     Object.hashAll(members),
   );
 }
@@ -487,6 +526,96 @@ class GroupUpdatedPayload {
 
   /// Optional new persistence flag; absent on older servers (keep current).
   final bool? persistent;
+}
+
+/// Outbound `group:selfdestruct:set` (Item 15.2) — moderator-only. Both
+/// rule fields always travel together (full state, like the web client);
+/// `null` clears that rule. The server rejects an all-empty patch.
+class GroupSelfDestructSetPayload {
+  const GroupSelfDestructSetPayload({
+    required this.groupId,
+    required this.destroyAt,
+    required this.idleDays,
+  });
+
+  factory GroupSelfDestructSetPayload.fromJson(Map<String, dynamic> json) {
+    return GroupSelfDestructSetPayload(
+      groupId: readString(json['groupId']),
+      destroyAt: json['destroyAt'] is num
+          ? (json['destroyAt'] as num).toInt()
+          : null,
+      idleDays: json['idleDays'] is num
+          ? (json['idleDays'] as num).toInt()
+          : null,
+    );
+  }
+
+  final String groupId;
+  final int? destroyAt;
+  final int? idleDays;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'groupId': groupId,
+        // Always both keys: explicit null is how a rule is cleared.
+        'destroyAt': destroyAt,
+        'idleDays': idleDays,
+      };
+}
+
+/// Inbound `group:selfdestruct:changed` — both rules replaced on every
+/// member's copy of the group (spec: full state, actor included).
+class GroupSelfDestructChangedPayload {
+  const GroupSelfDestructChangedPayload({
+    required this.groupId,
+    required this.destroyAt,
+    required this.idleDays,
+    required this.u,
+    required this.timestamp,
+  });
+
+  factory GroupSelfDestructChangedPayload.fromJson(Map<String, dynamic> json) {
+    return GroupSelfDestructChangedPayload(
+      groupId: readString(json['groupId']),
+      destroyAt: json['destroyAt'] is num
+          ? (json['destroyAt'] as num).toInt()
+          : null,
+      idleDays: json['idleDays'] is num
+          ? (json['idleDays'] as num).toInt()
+          : null,
+      u: readString(json['u']),
+      timestamp: readInt(json['timestamp']),
+    );
+  }
+
+  final String groupId;
+  final int? destroyAt;
+  final int? idleDays;
+
+  /// Username of the moderator who changed the rules.
+  final String u;
+  final int timestamp;
+}
+
+/// Inbound `group:deleted` — the sweeper purged the room; drop every
+/// local trace of it (messages, unread, pin, tallies, invites).
+class GroupDeletedPayload {
+  const GroupDeletedPayload({
+    required this.groupId,
+    required this.reason,
+    required this.timestamp,
+  });
+
+  factory GroupDeletedPayload.fromJson(Map<String, dynamic> json) {
+    return GroupDeletedPayload(
+      groupId: readString(json['groupId']),
+      reason: json['reason'] is String ? json['reason'] as String : '',
+      timestamp: readInt(json['timestamp']),
+    );
+  }
+
+  final String groupId;
+  final String reason;
+  final int timestamp;
 }
 
 /// Outbound `group:persistent:set` — admin-only persistence toggle.

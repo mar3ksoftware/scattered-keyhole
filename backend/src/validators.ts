@@ -80,6 +80,27 @@ const groupUpdatePayloadSchema = z
     message: 'at least one of "name" or "description" must be set',
   });
 
+// Item 15.2: self-destruct. Additive optional fields (0/null clear a
+// rule); at least one field must be present so an empty no-op is rejected
+// early, and a deadline may not sit further ahead than the horizon.
+const groupSelfDestructPayloadSchema = z
+  .strictObject({
+    groupId: z.string().min(1),
+    destroyAt: z.number().int().min(0).nullish(),
+    idleDays: z.number().int().min(0).max(CONSTANTS.MAX_SELF_DESTRUCT_IDLE_DAYS).nullish(),
+  })
+  .refine((payload) => payload.destroyAt !== undefined || payload.idleDays !== undefined, {
+    message: 'at least one of "destroyAt" or "idleDays" must be set',
+  })
+  .refine(
+    (payload) =>
+      payload.destroyAt === undefined ||
+      payload.destroyAt === null ||
+      payload.destroyAt === 0 ||
+      payload.destroyAt <= Date.now() + CONSTANTS.SELF_DESTRUCT_HORIZON_MS,
+    { message: '"destroyAt" is too far in the future' },
+  );
+
 const groupMessagePayloadSchema = z.strictObject({
   id: uuidSchema,
   groupId: z.string().min(1),
@@ -404,6 +425,12 @@ export function validateGroupUpdatePayload(
   input: unknown,
 ): ValidationResult<z.infer<typeof groupUpdatePayloadSchema>> {
   return toValidationResult(groupUpdatePayloadSchema, input);
+}
+
+export function validateGroupSelfDestructPayload(
+  input: unknown,
+): ValidationResult<z.infer<typeof groupSelfDestructPayloadSchema>> {
+  return toValidationResult(groupSelfDestructPayloadSchema, input);
 }
 
 export function validateGroupMessagePayload(input: unknown): ValidationResult<{

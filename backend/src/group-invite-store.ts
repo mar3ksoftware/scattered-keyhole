@@ -161,6 +161,16 @@ export class GroupInviteStore {
     }
   }
 
+  // Item 15.2: invites and join requests die with the room.
+  purgeGroup(groupId: GroupId): void {
+    for (const [id, invite] of this.#invites) {
+      if (invite.groupId === groupId) this.#invites.delete(id);
+    }
+    for (const [id, request] of this.#requests) {
+      if (request.groupId === groupId) this.#requests.delete(id);
+    }
+  }
+
   destroy(): void {
     this.#invites.clear();
     this.#requests.clear();

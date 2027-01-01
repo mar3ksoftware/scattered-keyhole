@@ -95,3 +95,103 @@ export function applyGroupUpdated(
   };
   return next;
 }
+
+// ── Item 15.2: self-destruct ──
+
+// Full-state apply from `group:selfdestruct:changed`: both rule fields
+// travel together, so a known group gets them replaced and an unknown
+// groupId leaves the list alone (same contract as applyGroupUpdated).
+export function applyGroupSelfDestruct(
+  groups: readonly GroupInfo[],
+  update: {
+    readonly groupId: string;
+    readonly destroyAt: number | null;
+    readonly idleDays: number | null;
+  },
+): readonly GroupInfo[] {
+  const index = groups.findIndex((g) => g.groupId === update.groupId);
+  if (index === -1) return groups;
+  const current = groups[index];
+  if (current === undefined) return groups;
+  const next = groups.slice();
+  next[index] = { ...current, destroyAt: update.destroyAt, idleDays: update.idleDays };
+  return next;
+}
+
+export type SelfDestructRules = {
+  readonly destroyAt?: number | null | undefined;
+  readonly idleDays?: number | null | undefined;
+};
+
+// Compact countdown for the header chip: the largest two non-zero units
+// (days+hours, hours+minutes, minutes, seconds).
+export function selfDestructCountdown(destroyAt: number, nowMs: number): string {
+  const totalSeconds = Math.max(0, Math.ceil((destroyAt - nowMs) / 1000));
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m`;
+  return `${seconds}s`;
+}
+
+// Header chip label + accessible title; null when no rule is active. A
+// fixed deadline outranks the idle window (it is the harder promise).
+export function selfDestructChip(
+  rules: SelfDestructRules,
+  nowMs: number,
+): { readonly text: string; readonly title: string } | null {
+  const destroyAt = rules.destroyAt ?? null;
+  if (destroyAt !== null) {
+    const countdown = selfDestructCountdown(destroyAt, nowMs);
+    return { text: `🔥 ${countdown}`, title: `Room will self-destruct in ${countdown}` };
+  }
+  const idleDays = rules.idleDays ?? null;
+  if (idleDays !== null && idleDays > 0) {
+    return {
+      text: `🔥 idle ${idleDays}d`,
+      title: `Room will self-destruct after ${idleDays} idle days`,
+    };
+  }
+  return null;
+}
+
+// `datetime-local` value for a deadline in local time (minute precision).
+export function toLocalInputValue(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// Parse the modal's two inputs into a wire patch (empty = clear → null).
+// Returns null when an input is invalid, so Apply can stay disabled
+// instead of silently clearing a mistyped rule: the deadline must be a
+// real future time within the server's horizon, the idle window an
+// integer of 0 (clear) .. MAX_SELF_DESTRUCT_IDLE_DAYS.
+export function parseSelfDestructForm(
+  destroyAtLocal: string,
+  idleInput: string,
+  nowMs: number,
+): { readonly destroyAt: number | null; readonly idleDays: number | null } | null {
+  let destroyAt: number | null = null;
+  if (destroyAtLocal !== '') {
+    const ms = new Date(destroyAtLocal).getTime();
+    if (!Number.isFinite(ms) || ms <= nowMs || ms > nowMs + CONSTANTS.SELF_DESTRUCT_HORIZON_MS) {
+      return null;
+    }
+    destroyAt = ms;
+  }
+
+  let idleDays: number | null = null;
+  if (idleInput !== '') {
+    const n = Number(idleInput);
+    if (!Number.isInteger(n) || n < 0 || n > CONSTANTS.MAX_SELF_DESTRUCT_IDLE_DAYS) {
+      return null;
+    }
+    idleDays = n === 0 ? null : n;
+  }
+
+  return { destroyAt, idleDays };
+}
