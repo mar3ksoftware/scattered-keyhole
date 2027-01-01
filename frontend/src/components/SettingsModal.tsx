@@ -4,6 +4,7 @@ import { useChat } from '../context/ChatContext';
 import { AudioSettingsForm } from './AudioSettingsPanel';
 import { AvatarSettingsPanel } from './AvatarSettingsPanel';
 import { DevicesPanelContainer } from './DevicesPanel';
+import { PanicPinPanel } from './PanicPinPanel';
 
 type Tab = 'account' | 'audio' | 'appearance' | 'privacy' | 'devices';
 
@@ -277,6 +278,9 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                     </ul>
                   )}
                 </div>
+                {/* Item 15.3: local duress PIN — armed here, consumed on
+                    the sign-in screen; never leaves the device. */}
+                <PanicPinPanel />
               </div>
             )}
             {tab === 'devices' && matches('devices') && (

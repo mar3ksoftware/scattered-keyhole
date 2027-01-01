@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useChat } from '../context/ChatContext';
+import { isPanicUnlock, wipeLocalIdentity } from '../lib/panic-pin';
 
 export function LoginForm() {
-  const { login, error: serverError } = useChat();
+  const { login, logout, error: serverError } = useChat();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [pin, setPin] = useState('');
@@ -17,9 +18,30 @@ export function LoginForm() {
     }
   }, [serverError]);
 
-  const handleSubmit = (e: { preventDefault: () => void }) => {
+  const handleSubmit = async (e: { preventDefault: () => void }) => {
     e.preventDefault();
     setClientError(null);
+
+    // Item 15.3: a panic PIN typed with NO password is the duress path.
+    // Wipe this device's local identity (E2EE keys + account traces) and
+    // land on the auth screen — a fresh-install look. The server is never
+    // contacted: no login attempt, no wipe signal. A wrong or unarmed
+    // PIN falls through to the ordinary password check below, so the
+    // duress path is indistinguishable from a plain failed sign-in.
+    if (password === '' && pin !== '') {
+      setLoading(true);
+      const panic = await isPanicUnlock('', pin);
+      if (panic) {
+        await wipeLocalIdentity();
+        logout();
+        setUsername('');
+        setPassword('');
+        setPin('');
+        setLoading(false);
+        return;
+      }
+      setLoading(false);
+    }
 
     if (username.trim() === '') {
       setClientError('Username is required');
